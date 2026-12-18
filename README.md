@@ -1,8 +1,9 @@
 # PayCoach — demo
 
 Demo de cobro y recordatorios para entrenadores personales en Costa Rica. Sirve para **validar la
-idea con entrenadores**, no es el producto: la pasarela de pago, WhatsApp y la base de datos están
-simulados detrás de interfaces que se reemplazan después.
+idea con entrenadores**, no es el producto. Corre completo en el navegador: se instala en el
+teléfono ("Agregar a inicio"), funciona sin conexión y guarda los datos de ejemplo solo en ese
+dispositivo. La pasarela de pago y WhatsApp están simulados.
 
 Especificación y decisiones: [`docs/DEMO_SPEC.md`](docs/DEMO_SPEC.md).
 Cómo se trabaja con los tres agentes (Opus decide, Sonnet programa, Haiku verifica): [`CLAUDE.md`](CLAUDE.md).
@@ -11,36 +12,47 @@ Cómo se trabaja con los tres agentes (Opus decide, Sonnet programa, Haiku verif
 
 ```bash
 npm install
-npm run build && npm start      # http://localhost:3000
+npm run dev                      # http://localhost:3000 (desarrollo)
+npm run build                    # sitio estático en out/
 ```
 
-Elegí un entrenador en la portada: **Andrés** (plan pagado: tarjeta y SINPE automático) o
-**Sofía** (plan gratis: SINPE manual, hasta 3 clientes). La barra de arriba tiene "Avanzar 1 día"
-y "Correr cron diario" para mostrar vencimientos y recordatorios sin esperar.
+Para publicarlo en GitHub Pages: Actions → "Publicar demo" → Run workflow (compila con
+`BASE_PATH=/PayCoach`). Settings → Pages → Source debe estar en "GitHub Actions".
+
+## Instalarlo en el teléfono
+
+- **iPhone (Safari)**: Compartir → Agregar a inicio.
+- **Android (Chrome)**: botón "Instalar app" en la portada, o menú ⋮ → Instalar app.
+
+Cada teléfono tiene su propio demo. El enlace del cliente solo abre en el mismo teléfono, porque
+los datos viven ahí. "Reiniciar demo" vuelve a los datos de ejemplo.
 
 ## Guion de 5 minutos para una entrevista
 
 1. Panel de Andrés: cuánto cobró este mes y quién le debe.
 2. Confirmar el SINPE pendiente de Gabriel (un toque).
 3. "Enviar recordatorio" a Fernanda y mostrar el mensaje en "WhatsApp simulado".
-4. Abrir el enlace del cliente de Fernanda, pagar con tarjeta en la pasarela simulada y volver al
-   panel: pasó a "Al día" sin que Andrés hiciera nada.
+4. "Ver como cliente" de Fernanda, pagar con tarjeta en la pasarela simulada y volver al panel:
+   pasó a "Al día" sin que Andrés hiciera nada.
 5. "Avanzar 1 día" + "Correr cron diario": los recordatorios salen solos.
 6. Preguntar: *¿cuánto pagarías por esto al mes? ¿Me pagás el primer mes por adelantado?*
 
 ## Chequeos
 
 ```bash
-npm run typecheck && npm run lint && npm test     # 45 pruebas unitarias
-PORT=3100 npm start &  BASE_URL=http://localhost:3100 npm run e2e   # 17 casos de punta a punta
+npm run typecheck && npm run lint && npm test
+BASE_PATH=/PayCoach npm run build    # luego servir out/ bajo /PayCoach y:
+BASE_URL=http://localhost:3400/PayCoach npm run e2e
 ```
 
 ## Simulado vs. real
 
 | Pieza | En el demo | Para producción |
 |---|---|---|
-| Datos | Memoria del proceso (se pierden al reiniciar) | Supabase con Row Level Security |
-| Pasarela | `MockGatewayProvider`, tarifas inventadas | Adaptador ONVO o Tilopay según sus respuestas |
+| Datos | `localStorage` del teléfono | Supabase con Row Level Security |
+| Pasarela | Simulada; el webhook se firma y verifica en el navegador; tarifas inventadas | Adaptador ONVO o Tilopay; webhook verificado en el servidor |
 | WhatsApp | Bandeja simulada | WhatsApp Cloud API con plantillas de utilidad |
-| Acceso | Cookie para elegir entrenador | Enlace mágico de Supabase |
-| Cron | Botón / `GET /api/cron/daily` | Cron de Vercel |
+| Acceso | Elegir entrenador en la portada | Enlace mágico de Supabase |
+| Cron | Botón "Correr cron diario" | Cron de Vercel o Supabase |
+
+Los nombres y teléfonos (8888-xxxx) de los datos de ejemplo son inventados.

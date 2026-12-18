@@ -20,11 +20,12 @@ decisiones prioriza las fallas → `coder` corrige → `verifier` vuelve a verif
 
 - `npm run dev` — servidor de desarrollo
 - `npm run typecheck` / `npm run lint` / `npm test` — chequeos
-- `npm run build && npm start` — producción local
-- `npm run e2e` — pruebas de punta a punta (Playwright, contra un servidor ya levantado)
+- `npm run build` — sitio estático en `out/` (`BASE_PATH=/PayCoach` para GitHub Pages)
+- `npm run e2e` — pruebas de punta a punta en tamaño de teléfono (Playwright, `BASE_URL` del sitio estático servido)
 
 ## Reglas
 
 - La UI importa de `src/lib` solo `services`, `domain/types` y `format`.
 - Todo dato de entrenador se filtra por `trainerId` (simula RLS de Supabase).
-- Nunca guardar datos de tarjeta. Pasarela, WhatsApp y base de datos están simulados.
+- Nunca guardar datos de tarjeta. Pasarela y WhatsApp simulados; datos en `localStorage`.
+- Sin servidor: nada de route handlers, server actions, `cookies()` ni `headers()` (export estático).

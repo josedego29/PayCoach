@@ -1,25 +1,19 @@
-// Smoke e2e del demo PayCoach. Uso: BASE_URL=http://localhost:3100 node e2e/smoke.mjs
-// Cada caso imprime PASS/FAIL. Exit code 1 si alguno falla.
+// E2E de la versión estática instalable (v2) de PayCoach: todo corre en el navegador.
+// Uso: BASE_URL=http://localhost:3400/PayCoach node e2e/smoke.mjs
+// Cada caso usa un contexto nuevo (localStorage limpio) y imprime PASS/FAIL. Exit 1 si algo falla.
 import { createRequire } from "node:module";
-import { createHmac } from "node:crypto";
+import { readFileSync } from "node:fs";
 
-let chromium;
-try {
-  ({ chromium } = await import("playwright"));
-} catch {
-  const require = createRequire(import.meta.url);
-  ({ chromium } = require("/opt/node-tools/node_modules/playwright"));
-}
+const require = createRequire(import.meta.url);
+const { chromium, devices } = require("/opt/node-tools/node_modules/playwright");
 
-const BASE = process.env.BASE_URL ?? "http://localhost:3100";
-const SECRET = process.env.MOCK_WEBHOOK_SECRET ?? "demo-secret";
-const CRON = process.env.CRON_SECRET ?? "demo-cron";
-const MONTH = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Costa_Rica", year: "numeric", month: "2-digit", day: "2-digit" })
-  .format(new Date())
-  .slice(0, 7);
+const BASE = (process.env.BASE_URL ?? "http://localhost:3400/PayCoach").replace(/\/$/, "");
+const ORIGIN = new URL(BASE).origin;
+const IPHONE = devices["iPhone 13"];
+const PIXEL = devices["Pixel 7"];
 
-let failed = 0;
-const ids = {}; // ids capturados en runtime
+const results = [];
+const allErrors = []; // {label, text}
 
 function assert(cond, msg) {
   if (!cond) throw new Error(msg);
@@ -28,340 +22,370 @@ function assert(cond, msg) {
 async function check(name, fn) {
   try {
     await fn();
+    results.push({ name, ok: true });
     console.log(`PASS ${name}`);
-  } catch (err) {
-    failed++;
-    console.log(`FAIL ${name}: ${String(err?.message ?? err).split("\n")[0]}`);
+  } catch (e) {
+    const msg = String(e?.message ?? e).split("\n")[0];
+    results.push({ name, ok: false, msg });
+    console.log(`FAIL ${name}: ${msg}`);
   }
 }
 
-async function resetDemo(page) {
-  await page.goto(`${BASE}/`);
-  await page.getByRole("button", { name: "Reiniciar demo" }).click();
-  await page.waitForLoadState("networkidle");
+function instrument(page, label, errs) {
+  page.setDefaultTimeout(10000);
+  page.on("pageerror", (e) => errs.push(`[${label}] pageerror: ${e.message}`));
+  page.on("console", (m) => {
+    if (m.type() === "error") errs.push(`[${label}] console.error: ${m.text()} @ ${m.location().url || "?"}`);
+  });
+  page.on("response", (r) => {
+    if (r.status() >= 400) errs.push(`[${label}] HTTP ${r.status()} ${r.url()}`);
+  });
 }
 
-async function loginAs(page, firstName) {
-  await page.goto(`${BASE}/`);
-  await page.getByRole("button", { name: `Entrar como ${firstName}` }).click();
-  await page.waitForLoadState("networkidle");
+/** Caso con contexto nuevo (localStorage limpio). Los errores de consola se juntan para el caso o. */
+async function caseRun(browser, name, device, label, fn) {
+  const ctx = await browser.newContext({ ...device });
+  const errs = [];
+  ctx.on("page", (p) => instrument(p, label, errs));
+  const page = await ctx.newPage();
+  try {
+    await check(name, () => fn(page, ctx, errs));
+  } finally {
+    allErrors.push(...errs);
+    await ctx.close();
+  }
 }
 
-async function totalNumber(page) {
-  await page.goto(`${BASE}/t`);
-  const txt = await page.locator("p.text-3xl").first().innerText();
-  return Number(txt.replace(/\D/g, ""));
+const goto = (page, path) => page.goto(`${BASE}${path}`, { waitUntil: "load" });
+
+async function login(page, first) {
+  await goto(page, "/");
+  await page.getByRole("button", { name: `Entrar como ${first}` }).click();
+  await page.waitForURL("**/t/");
+  await page.getByText("Cobrado en").first().waitFor();
 }
 
-/** Id de cliente a partir del enlace de su nombre en /t. */
-async function clientIdByName(page, name) {
-  await page.goto(`${BASE}/t`);
-  const href = await page.locator(`a[href^="/t/clientes/"]`, { hasText: name }).first().getAttribute("href");
-  assert(href, `no encontré el enlace de ${name} en /t`);
-  return href.split("/").pop();
+async function openPanel(page) {
+  await goto(page, "/t/");
+  await page.getByText("Cobrado en").first().waitFor();
 }
 
-/** Token del enlace /c/[token] leído del detalle del cliente. */
-async function portalTokenFor(page, clientId) {
-  await page.goto(`${BASE}/t/clientes/${clientId}`);
-  const m = (await page.content()).match(/\/c\/([0-9a-f-]{36})/);
-  assert(m, `no encontré el enlace /c/ en el detalle ${clientId}`);
-  return m[1];
+async function totalCRC(page) {
+  const loc = page.locator("p.text-3xl").first();
+  await loc.waitFor();
+  return Number((await loc.innerText()).replace(/\D/g, ""));
 }
 
-/** Botón de la fila (li) de la lista de pendientes que contiene el nombre. */
-function rowButton(page, name, label) {
+const clientLink = (page, name) => page.locator('a[href*="/t/cliente/?id="]', { hasText: name }).first();
+
+/** Abre el detalle del cliente desde el panel y devuelve el href del "Ver como cliente". */
+async function portalHrefOf(page, name) {
+  await openPanel(page);
+  await clientLink(page, name).click();
+  const link = page.getByRole("link", { name: "Ver como cliente" });
+  await link.waitFor();
+  return link.getAttribute("href");
+}
+
+async function gotoHref(page, href) {
+  await page.goto(new URL(href, ORIGIN).href, { waitUntil: "load" });
+}
+
+/** Fila (li) de pendientes o SINPE que contiene el nombre y tiene el botón indicado. */
+function rowWith(page, name, buttonName) {
   return page
-    .locator("section", { has: page.locator("#sec-pend") })
     .locator("li")
     .filter({ hasText: name })
-    .getByRole("button", { name: label });
+    .filter({ has: page.getByRole("button", { name: buttonName }) })
+    .first();
 }
 
-/** Abre un enlace /c/[token] y falla si la página muestra error del servidor. */
-async function openPortal(page, token) {
-  await page.goto(`${BASE}/c/${token}`);
-  await page.waitForLoadState("networkidle");
-  const txt = await page.locator("body").innerText();
-  assert(!/couldn.t load|A server error occurred/i.test(txt), "el enlace del cliente muestra 'A server error occurred' (error del servidor)");
+function pngSize(buf) {
+  const isPng = buf.subarray(0, 8).toString("hex") === "89504e470d0a1a0a";
+  return isPng ? { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) } : null;
 }
 
-function signedBody(event) {
-  const raw = JSON.stringify(event);
-  return { raw, sig: createHmac("sha256", SECRET).update(raw).digest("hex") };
+async function noHScroll(page, route) {
+  const r = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth }));
+  assert(r.sw <= r.iw, `${route}: scrollWidth ${r.sw} > innerWidth ${r.iw}`);
 }
 
-const browser = await chromium.launch();
-const context = await browser.newContext();
-const page = await context.newPage();
+const browser = await chromium.launch({ headless: true });
 
-// a. Portada, panel de Andrés
-await check("a. Portada carga, panel de Andrés muestra total, SINPE, pendientes y clientes", async () => {
-  await resetDemo(page);
-  const r = await page.goto(`${BASE}/`);
-  assert(r && r.ok(), `portada respondió ${r?.status()}`);
-  await loginAs(page, "Andrés");
-  await page.goto(`${BASE}/t`);
-  const txt = await page.locator("body").innerText();
-  assert(/Cobrado en/i.test(txt), "falta el total cobrado del mes ('Cobrado en <mes>')");
-  assert(txt.includes("SINPE por confirmar"), "falta 'SINPE por confirmar'");
-  assert(txt.includes("Pendientes"), "falta 'Pendientes'");
-  assert(txt.includes("Ana Rojas"), "faltan clientes (no aparece Ana Rojas)");
-});
-
-// b. Confirmar SINPE pendiente
-await check("b. Confirmar SINPE pendiente: sale de la lista y el total sube", async () => {
-  await page.goto(`${BASE}/t`);
-  const before = await totalNumber(page);
-  const sec = page.locator("#sec-sinpe").locator("..");
-  const buttons = sec.getByRole("button", { name: "Confirmar" });
-  const n0 = await buttons.count();
-  assert(n0 > 0, "no hay SINPE pendiente para confirmar");
-  await buttons.first().click();
-  await page.waitForLoadState("networkidle");
-  await page.goto(`${BASE}/t`);
-  const n1 = await page.locator("#sec-sinpe").locator("..").getByRole("button", { name: "Confirmar" }).count();
-  assert(n1 === n0 - 1, `pendientes pasó de ${n0} a ${n1}`);
-  const after = await totalNumber(page);
-  assert(after > before, `total no subió (${before} -> ${after})`);
-});
-
-// c. Pago con tarjeta por el enlace del cliente vencido
-await check("c1. Rechazo de tarjeta en cliente vencido: mensaje de rechazo y sigue vencido", async () => {
-  // Nota: el seed solo tiene un cliente vencido con tarjeta (Fernanda); se prueba el rechazo
-  // antes del pago exitoso porque no hay otro cliente vencido con tarjeta.
-  await loginAs(page, "Andrés");
-  ids.fernanda = await clientIdByName(page, "Fernanda Castro");
-  const token = await portalTokenFor(page, ids.fernanda);
-  await openPortal(page, token);
-  await page.getByText("Pagar con tarjeta", { exact: true }).click();
-  await page.waitForURL(/mock-gateway\/checkout\//);
-  await page.getByRole("button", { name: /Simular tarjeta rechazada/ }).click();
-  await page.waitForURL(/pago=rechazado/);
-  const txt = await page.locator("body").innerText();
-  assert(/rechazado/i.test(txt), "no aparece el mensaje de rechazo");
-  assert(/vencido/i.test(txt), "el cliente no aparece como vencido tras el rechazo");
-});
-
-await check("c2. Pago con tarjeta en pasarela simulada: vuelve con pago ok y estado 'Al día'", async () => {
-  await openPortal(page, await portalTokenFor(page, ids.fernanda));
-  await page.getByText("Pagar con tarjeta", { exact: true }).click();
-  await page.waitForURL(/mock-gateway\/checkout\//);
-  await page.getByRole("button", { name: /^Pagar ₡/ }).click();
-  await page.waitForURL(/pago=ok/);
-  const txt = await page.locator("body").innerText();
-  assert(txt.includes("¡Pago recibido!"), "no aparece el mensaje de pago recibido");
-  assert(/Al día/i.test(txt), "el estado no pasó a 'Al día'");
-});
-
-// d. Recordatorio por WhatsApp
-await check("d. Enviar recordatorio aparece en /demo/whatsapp; segundo envío el mismo día da error", async () => {
-  await loginAs(page, "Andrés");
-  await page.goto(`${BASE}/t`);
-  await rowButton(page, "Daniela Solís", "Enviar recordatorio").click();
-  await page.waitForLoadState("networkidle");
-  await page.goto(`${BASE}/demo/whatsapp`);
-  assert((await page.locator("body").innerText()).includes("Daniela"), "el mensaje no aparece en /demo/whatsapp");
-  await page.goto(`${BASE}/t`);
-  await rowButton(page, "Daniela Solís", "Enviar recordatorio").click();
-  await page.getByText(/Ya le mandaste un recordatorio/).waitFor({ timeout: 5000 });
-});
-
-// e. Reloj y cron
-await check("e. 'Avanzar 1 día' y 'Correr cron diario' reportan recordatorios enviados > 0", async () => {
-  await page.goto(`${BASE}/t`);
-  await page.getByRole("button", { name: "Avanzar 1 día" }).click();
-  await page.waitForLoadState("networkidle");
-  await page.getByRole("button", { name: "Correr cron diario" }).click();
-  const statusMsg = page.getByRole("status").filter({ hasText: /recordatorio/ });
-  await statusMsg.waitFor({ timeout: 15000 }).catch(() => {});
-  const txt = await page.locator("body").innerText();
-  const m = txt.match(/(\d+) recordatorio\(s\) enviado/i);
-  assert(m, "el cron no reporta cantidad de recordatorios enviados");
-  assert(Number(m[1]) > 0, `el cron reportó ${m[1]} enviados`);
-});
-
-// f. Plan gratis (Sofía)
-await check("f1. Sofía no puede agregar un 4.º cliente (error visible)", async () => {
-  await loginAs(page, "Sofía");
-  await page.goto(`${BASE}/t/clientes/nuevo`);
-  const nameInput = page.getByLabel(/nombre/i).first();
-  if (await nameInput.count()) {
-    await nameInput.fill("Cuarto Cliente");
-    await page.getByLabel(/whatsapp/i).first().fill("8888-9999");
-    await page.getByRole("button", { name: /guardar|agregar|crear/i }).first().click();
+try {
+  // a. Portada sin errores de consola; Andrés abre el panel.
+  await caseRun(browser, "a. portada sin errores y panel de Andrés", IPHONE, "a", async (page, ctx, errs) => {
+    await goto(page, "/");
+    await page.getByRole("button", { name: "Entrar como Andrés" }).waitFor();
     await page.waitForLoadState("networkidle");
-  }
-  const txt = await page.locator("body").innerText();
-  assert(/hasta 3 clientes|límite/i.test(txt), "no aparece error ni aviso de límite del plan gratis");
-});
-
-await check("f2. Enlace de cliente de Sofía ofrece solo SINPE manual", async () => {
-  await loginAs(page, "Sofía");
-  ids.marta = await clientIdByName(page, "Marta Fallas");
-  const token = await portalTokenFor(page, ids.marta);
-  ids.martaToken = token;
-  await openPortal(page, token);
-  const txt = await page.locator("body").innerText();
-  assert(!txt.includes("Pagar con tarjeta"), "ofrece pago con tarjeta en plan gratis");
-  assert(!txt.includes("Pagar con SINPE Móvil"), "ofrece SINPE automático en plan gratis");
-  assert(txt.includes("SINPE Móvil"), "no ofrece SINPE manual");
-});
-
-await check("f3. Reportar referencia SINPE crea pago por confirmar visible en el panel de Sofía", async () => {
-  await openPortal(page, ids.martaToken);
-  await page.getByLabel(/Número de referencia/i).fill("SMK123456");
-  await page.getByRole("button", { name: /Ya pagué, enviar referencia/ }).click();
-  await page.waitForLoadState("networkidle");
-  await loginAs(page, "Sofía");
-  await page.goto(`${BASE}/t`);
-  assert((await page.locator("body").innerText()).includes("SMK123456"), "la referencia no aparece en el panel de Sofía");
-});
-
-// g. Sesiones (Andrés)
-await check("g. 'Descontar sesión' reduce el contador", async () => {
-  await loginAs(page, "Andrés");
-  await page.goto(`${BASE}/t`);
-  const hrefs = await page.locator(`a[href^="/t/clientes/"]`).evaluateAll((as) => [...new Set(as.map((a) => a.getAttribute("href")))]);
-  const readCount = (txt) => {
-    const m = txt.match(/Sesiones restantes\D{0,20}(\d+)/i) ?? txt.match(/(\d+)\s*sesiones? restantes?/i);
-    return m ? Number(m[1]) : null;
-  };
-  let done = false;
-  for (const href of hrefs) {
-    await page.goto(`${BASE}${href}`);
-    const btn = page.getByRole("button", { name: "Descontar sesión" });
-    if (!(await btn.count())) continue;
-    const before = readCount(await page.locator("body").innerText());
-    assert(before !== null, "no se muestra el contador de sesiones restantes");
-    await btn.click();
-    await page.waitForLoadState("networkidle");
-    await page.goto(`${BASE}${href}`);
-    const after = readCount(await page.locator("body").innerText());
-    assert(after === before - 1, `contador pasó de ${before} a ${after}`);
-    done = true;
-    break;
-  }
-  assert(done, "no encontré un cliente de sesiones con 'Descontar sesión'");
-});
-
-// h. API
-await check("h1. Webhook con firma inválida responde 401", async () => {
-  const r = await fetch(`${BASE}/api/webhooks/payments`, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-mock-signature": "0".repeat(64) },
-    body: JSON.stringify({ id: "evt_bad", type: "payment.succeeded", data: {} }),
+    assert(errs.length === 0, `errores al cargar la portada: ${errs.join(" | ")}`);
+    await page.getByRole("button", { name: "Entrar como Andrés" }).click();
+    await page.waitForURL("**/t/");
+    for (const t of ["Cobrado en", "SINPE por confirmar"]) await page.getByText(t).first().waitFor();
+    await page.getByRole("heading", { name: /^Pendientes/ }).waitFor();
+    await page.getByRole("heading", { name: /^Clientes \(/ }).waitFor();
+    await page.getByRole("link", { name: "Fernanda Castro" }).first().waitFor();
   });
-  assert(r.status === 401, `respondió ${r.status}`);
-});
 
-await check("h2. /api/cron/daily sin auth 401; con Bearer demo-cron 200", async () => {
-  const noAuth = await fetch(`${BASE}/api/cron/daily`);
-  assert(noAuth.status === 401, `sin auth respondió ${noAuth.status}`);
-  const ok = await fetch(`${BASE}/api/cron/daily`, { headers: { authorization: `Bearer ${CRON}` } });
-  assert(ok.status === 200, `con auth respondió ${ok.status}`);
-});
+  // b. Confirmar SINPE pendiente: sale de la lista y el total sube.
+  await caseRun(browser, "b. confirmar SINPE pendiente sube el total", IPHONE, "b", async (page) => {
+    await login(page, "Andrés");
+    const before = await totalCRC(page);
+    const row = page
+      .locator("li")
+      .filter({ hasText: "Gabriel Chaves" })
+      .filter({ has: page.getByRole("button", { name: "Confirmar" }) });
+    await row.getByRole("button", { name: "Confirmar" }).click();
+    await row.waitFor({ state: "detached" });
+    const after = await totalCRC(page);
+    assert(after > before, `total ${before} -> ${after}, no subió`);
+  });
 
-await check("h3. /api/reports/<mes> con cookie de Andrés 200 text/csv; sin cookie 401", async () => {
-  const ok = await fetch(`${BASE}/api/reports/${MONTH}`, { headers: { cookie: "demo_trainer=trainer_andres" } });
-  assert(ok.status === 200, `con cookie respondió ${ok.status}`);
-  assert((ok.headers.get("content-type") ?? "").startsWith("text/csv"), `content-type ${ok.headers.get("content-type")}`);
-  assert((await ok.text()).includes("Fecha,Cliente"), "el CSV no tiene encabezado");
-  const no = await fetch(`${BASE}/api/reports/${MONTH}`);
-  assert(no.status === 401, `sin cookie respondió ${no.status}`);
-});
+  // c. Cliente vencido con tarjeta: rechazo y luego pago OK -> Al día.
+  await caseRun(browser, "c. pago con tarjeta: rechazo y luego al día", IPHONE, "c", async (page) => {
+    await login(page, "Andrés");
+    await clientLink(page, "Fernanda Castro").click();
+    await page.getByRole("link", { name: "Ver como cliente" }).click();
+    await page.getByText("Vencido", { exact: true }).first().waitFor();
+    await page.getByRole("button", { name: "Pagar con tarjeta" }).click();
+    await page.waitForURL("**/pasarela/**");
+    await page.getByRole("button", { name: "Simular tarjeta rechazada" }).click();
+    await page.waitForURL(/pago=rechazado/);
+    await page.getByText("El pago fue rechazado").waitFor();
+    await page.getByText("Vencido", { exact: true }).first().waitFor();
+    await page.getByRole("button", { name: "Pagar con tarjeta" }).click();
+    await page.waitForURL("**/pasarela/**");
+    await page.getByRole("button", { name: /^Pagar ₡/ }).click();
+    await page.waitForURL(/pago=ok/);
+    await page.getByText("¡Pago recibido!").waitFor();
+    await page.getByText("Al día", { exact: true }).first().waitFor();
+  });
 
-// i. Idempotencia del webhook
-await check("i. Evento firmado válido enviado dos veces: segunda respuesta duplicate, sin segundo pago", async () => {
-  await loginAs(page, "Andrés");
-  ids.ana = await clientIdByName(page, "Ana Rojas");
-  await openPortal(page, await portalTokenFor(page, ids.ana));
-  await page.getByText("Pagar con tarjeta", { exact: true }).click();
-  await page.waitForURL(/mock-gateway\/checkout\//);
-  const sessionId = new URL(page.url()).pathname.split("/").pop();
-  const event = {
-    id: `evt_smoke_${Date.now()}`,
-    type: "payment.succeeded",
-    data: {
-      sessionId,
-      merchantAccountId: "acct_mock_andres",
-      clientId: ids.ana,
-      amountCRC: 35000,
-      method: "card",
-      reference: "ref_smoke_idem",
-      gatewayFeeCRC: 1225,
-      platformFeeCRC: 350,
-    },
-  };
-  const { raw, sig } = signedBody(event);
-  const post = () =>
-    fetch(`${BASE}/api/webhooks/payments`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-mock-signature": sig },
-      body: raw,
+  // d. Recordatorio -> bandeja con enlace absoluto /PayCoach/c/?token=; segundo envío -> error.
+  await caseRun(browser, "d. recordatorio llega a WhatsApp y se repite con error", IPHONE, "d", async (page) => {
+    await login(page, "Andrés");
+    await rowWith(page, "Fernanda Castro", "Enviar recordatorio").getByRole("button", { name: "Enviar recordatorio" }).click();
+    await page.getByText("Recordatorio enviado.").waitFor();
+    await goto(page, "/demo/whatsapp/");
+    const body = await page.locator("main").innerText();
+    assert(body.includes(`${ORIGIN}/PayCoach/c/?token=`), "la bandeja no tiene el enlace absoluto /PayCoach/c/?token=");
+    await openPanel(page);
+    await rowWith(page, "Fernanda Castro", "Enviar recordatorio").getByRole("button", { name: "Enviar recordatorio" }).click();
+    await page.getByText("Ya le mandaste un recordatorio a este cliente hoy.").waitFor();
+  });
+
+  // e. Avanzar 1 día + cron -> recordatorios > 0.
+  await caseRun(browser, "e. avanzar 1 día y correr cron envía recordatorios", IPHONE, "e", async (page) => {
+    await login(page, "Andrés");
+    await page.getByRole("button", { name: "Avanzar 1 día" }).click();
+    await page.getByRole("button", { name: "Correr cron diario" }).click();
+    const msg = page.getByText(/Cron del .*recordatorio/);
+    await msg.waitFor();
+    const n = Number((await msg.innerText()).match(/:\s*(\d+) recordatorio/)?.[1] ?? -1);
+    assert(n > 0, `recordatorios enviados = ${n}`);
+  });
+
+  // f. Sofía: límite de 3 clientes en plan gratis; enlace de cliente solo SINPE manual; referencia visible.
+  await caseRun(browser, "f. plan gratis: límite, SINPE manual y referencia en el panel", IPHONE, "f", async (page) => {
+    await login(page, "Sofía");
+    await page.getByText("3 de 3 clientes").waitFor();
+    await goto(page, "/t/clientes/nuevo/");
+    await page.locator('input[name="name"]').fill("Cuarta Prueba");
+    await page.locator('input[name="whatsapp"]').fill("8888-9999");
+    await page.getByRole("button", { name: "Crear cliente" }).click();
+    await page.getByText("El plan gratis permite hasta 3 clientes").waitFor();
+    await openPanel(page);
+    await page.locator('a[href*="/t/cliente/?id="]').first().click();
+    const link = page.getByRole("link", { name: "Ver como cliente" });
+    await link.waitFor();
+    await gotoHref(page, await link.getAttribute("href"));
+    await page.getByText("SINPE Móvil a tu entrenador").waitFor();
+    assert((await page.getByRole("button", { name: "Pagar con tarjeta" }).count()) === 0, "plan gratis muestra pago con tarjeta");
+    assert((await page.getByRole("button", { name: "Pagar con SINPE Móvil" }).count()) === 0, "plan gratis muestra SINPE automático");
+    await page.locator('input[name="reference"]').fill("SJ2026121801");
+    await page.getByRole("button", { name: "Ya pagué, enviar referencia" }).click();
+    // La UI reemplaza el formulario por el aviso "Ya reportaste...": ese aviso es la confirmación.
+    await page.getByText("Ya reportaste un SINPE de").waitFor();
+    await openPanel(page);
+    await page.getByText("Referencia: SJ2026121801").waitFor();
+  });
+
+  // g. Descontar sesión reduce el contador.
+  await caseRun(browser, "g. descontar sesión baja el contador", IPHONE, "g", async (page) => {
+    await login(page, "Andrés");
+    await clientLink(page, "Hugo Jiménez").click();
+    await page.getByText("1 sesiones restantes").waitFor();
+    await page.getByRole("button", { name: "Descontar sesión" }).click();
+    await page.getByText("0 sesiones restantes").waitFor();
+  });
+
+  // h. Sin pago doble: pendiente -> sin botones de pago; "No me llegó" los devuelve.
+  await caseRun(browser, "h. SINPE pendiente bloquea pagos; 'No me llegó' los devuelve", IPHONE, "h", async (page) => {
+    await login(page, "Andrés");
+    const href = await portalHrefOf(page, "Gabriel Chaves");
+    await gotoHref(page, href);
+    await page.getByText("Ya reportaste un SINPE de").waitFor();
+    for (const b of ["Pagar con tarjeta", "Pagar con SINPE Móvil", "Ya pagué, enviar referencia"]) {
+      assert((await page.getByRole("button", { name: b }).count()) === 0, `aparece "${b}" con pago pendiente`);
+    }
+    await openPanel(page);
+    await rowWith(page, "Gabriel Chaves", "No me llegó").getByRole("button", { name: "No me llegó" }).click();
+    // El mensaje de éxito vive en la fila, que desaparece al rechazar: se verifica por estado más abajo.
+    await page.waitForLoadState("load");
+    await gotoHref(page, href);
+    await page.getByRole("button", { name: "Ya pagué, enviar referencia" }).waitFor();
+    assert((await page.getByText("Ya reportaste un SINPE de").count()) === 0, "sigue el aviso de SINPE pendiente");
+  });
+
+  // i. Persistencia: recargar conserva el cambio; "Reiniciar demo" lo revierte.
+  await caseRun(browser, "i. persistencia tras recargar y reinicio de demo", IPHONE, "i", async (page) => {
+    await login(page, "Andrés");
+    const t0 = await totalCRC(page);
+    const row = rowWith(page, "Gabriel Chaves", "Confirmar");
+    await row.getByRole("button", { name: "Confirmar" }).click();
+    // El mensaje "Pago confirmado." vive en la fila, que desaparece: se verifica por estado.
+    await row.waitFor({ state: "detached" });
+    const t1 = await totalCRC(page);
+    assert(t1 > t0, `total ${t0} -> ${t1}`);
+    await page.reload({ waitUntil: "load" });
+    await page.getByText("Cobrado en").first().waitFor();
+    assert((await totalCRC(page)) === t1, "el total cambió al recargar");
+    assert((await rowWith(page, "Gabriel Chaves", "Confirmar").count()) === 0, "Gabriel sigue por confirmar tras recargar");
+    await page.getByRole("button", { name: "Reiniciar demo" }).click();
+    await page.getByRole("button", { name: "Entrar como Andrés" }).waitFor();
+    await page.getByRole("button", { name: "Entrar como Andrés" }).click();
+    await page.waitForURL("**/t/");
+    await page.getByText("Cobrado en").first().waitFor();
+    assert((await totalCRC(page)) === t0, "Reiniciar demo no devolvió el total inicial");
+    await rowWith(page, "Gabriel Chaves", "Confirmar").waitFor();
+  });
+
+  // j. Reporte: descarga paycoach-YYYY-MM.csv con BOM y encabezado.
+  await caseRun(browser, "j. CSV mensual descarga con BOM y encabezado", IPHONE, "j", async (page) => {
+    await login(page, "Andrés");
+    await goto(page, "/t/reporte/");
+    const btn = page.getByRole("button", { name: /Descargar CSV/ });
+    await btn.waitFor();
+    const [dl] = await Promise.all([page.waitForEvent("download"), btn.click()]);
+    assert(/^paycoach-\d{4}-\d{2}\.csv$/.test(dl.suggestedFilename()), `nombre: ${dl.suggestedFilename()}`);
+    const buf = readFileSync(await dl.path());
+    assert(buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf, "el CSV no empieza con BOM");
+    const header = buf.subarray(3).toString("utf8").split(/\r?\n/)[0];
+    assert(header.includes(","), `encabezado sospechoso: ${header}`);
+  });
+
+  // k. Sin scroll horizontal en las rutas principales.
+  await caseRun(browser, "k. sin scroll horizontal en rutas principales", IPHONE, "k", async (page) => {
+    await login(page, "Andrés");
+    await clientLink(page, "Ana Rojas").waitFor();
+    const anaHref = await clientLink(page, "Ana Rojas").getAttribute("href");
+    const anaId = new URL(anaHref, ORIGIN).searchParams.get("id");
+    const portalHref = await portalHrefOf(page, "Ana Rojas");
+    const token = new URL(portalHref, ORIGIN).searchParams.get("token");
+    await gotoHref(page, portalHref);
+    await page.getByRole("button", { name: "Pagar con tarjeta" }).click();
+    await page.waitForURL("**/pasarela/**");
+    const pasarela = page.url();
+    const routes = [
+      ["/", "/"],
+      ["/t/", "/t/"],
+      [`/t/cliente/?id=${anaId}`, `/t/cliente/?id=…`],
+      [`/c/?token=${token}`, "/c/?token=…"],
+      [pasarela.slice(BASE.length), "/pasarela/?session=…"],
+      ["/demo/whatsapp/", "/demo/whatsapp/"],
+    ];
+    const bad = [];
+    for (const [path, label] of routes) {
+      await goto(page, path);
+      await page.waitForTimeout(400);
+      const r = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth }));
+      if (r.sw > r.iw) bad.push(`${label} (${r.sw}>${r.iw})`);
+    }
+    assert(bad.length === 0, `scroll horizontal en: ${bad.join(", ")}`);
+  });
+
+  // l. PWA: manifest, íconos, meta, service worker activo con scope /PayCoach/.
+  await caseRun(browser, "l. manifest, íconos y service worker", IPHONE, "l", async (page, ctx) => {
+    const html = await (await ctx.request.get(`${BASE}/`)).text();
+    assert(/<link[^>]+rel="manifest"/.test(html), 'falta <link rel="manifest">');
+    assert(/rel="apple-touch-icon"/.test(html), "falta apple-touch-icon");
+    assert(/name="theme-color"/.test(html), "falta meta theme-color");
+    const mr = await ctx.request.get(`${BASE}/manifest.webmanifest`);
+    assert(mr.status() === 200, `manifest HTTP ${mr.status()}`);
+    const m = JSON.parse(await mr.text());
+    assert(m.display === "standalone", `display=${m.display}`);
+    assert(m.start_url === "/PayCoach/", `start_url=${m.start_url}`);
+    assert(m.icons?.length === 3, `íconos declarados: ${m.icons?.length}`);
+    for (const icon of m.icons) {
+      const ir = await ctx.request.get(new URL(icon.src, ORIGIN).href);
+      assert(ir.status() === 200, `${icon.src} HTTP ${ir.status()}`);
+      const [w, h] = icon.sizes.split("x").map(Number);
+      const s = pngSize(await ir.body());
+      assert(s && s.w === w && s.h === h, `${icon.src}: PNG ${s?.w}x${s?.h}, declarado ${icon.sizes}`);
+    }
+    const ar = await ctx.request.get(`${BASE}/apple-touch-icon.png`);
+    assert(ar.status() === 200, `apple-touch-icon HTTP ${ar.status()}`);
+    const as = pngSize(await ar.body());
+    assert(as && as.w === 180 && as.h === 180, `apple-touch-icon ${as?.w}x${as?.h}`);
+    await goto(page, "/");
+    const sw = await page.evaluate(async () => {
+      const reg = await navigator.serviceWorker.ready;
+      for (let i = 0; i < 50 && reg.active?.state !== "activated"; i++) await new Promise((r) => setTimeout(r, 100));
+      return { scope: reg.scope, state: reg.active?.state };
     });
-  const r1 = await post();
-  const j1 = await r1.json().catch(() => ({}));
-  assert(r1.status === 200 && !j1.duplicate, `primer envío respondió ${r1.status} ${JSON.stringify(j1)}`);
-  const r2 = await post();
-  const j2 = await r2.json().catch(() => ({}));
-  assert(r2.status === 200 && j2.duplicate === true, `segundo envío respondió ${r2.status} ${JSON.stringify(j2)}`);
-  const csv = await (await fetch(`${BASE}/api/reports/${MONTH}`, { headers: { cookie: "demo_trainer=trainer_andres" } })).text();
-  const rows = csv.split("\n").filter((l) => l.includes("ref_smoke_idem")).length;
-  assert(rows === 1, `se registraron ${rows} pagos con la misma referencia, se esperaba 1`);
-});
-
-// j. Aislamiento
-await check("j. Andrés no puede abrir un cliente de Sofía (404)", async () => {
-  assert(ids.marta, "no hay id de cliente de Sofía (falló el caso f2)");
-  const r = await fetch(`${BASE}/t/clientes/${ids.marta}`, {
-    headers: { cookie: "demo_trainer=trainer_andres" },
-    redirect: "manual",
+    assert(sw.scope.endsWith("/PayCoach/"), `scope=${sw.scope}`);
+    assert(sw.state === "activated", `estado del SW: ${sw.state}`);
   });
-  assert(r.status === 404, `respondió ${r.status}`);
-});
 
-// k. Móvil
-await check("k. Sin scroll horizontal en 390px: /t y /c/[token]", async () => {
-  const mobile = await browser.newContext({ viewport: { width: 390, height: 844 } });
-  const mp = await mobile.newPage();
-  await loginAs(mp, "Andrés");
-  await mp.goto(`${BASE}/t`);
-  const w1 = await mp.evaluate(() => document.documentElement.scrollWidth);
-  assert(w1 <= 390, `/t scrollWidth ${w1}`);
-  await openPortal(mp, await portalTokenFor(mp, ids.ana));
-  const w2 = await mp.evaluate(() => document.documentElement.scrollWidth);
-  assert(w2 <= 390, `/c scrollWidth ${w2}`);
-  await mobile.close();
-});
+  // m. Offline: tras cargar una vez, / y /t/ cargan sin red.
+  await caseRun(browser, "m. offline: / y /t/ cargan desde caché", IPHONE, "m", async (page, ctx) => {
+    await login(page, "Andrés");
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.reload({ waitUntil: "load" });
+    await page.getByText("Cobrado en").first().waitFor();
+    await goto(page, "/");
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null, null, { timeout: 15000 });
+    await goto(page, "/t/");
+    await page.getByText("Cobrado en").first().waitFor();
+    await ctx.setOffline(true);
+    await goto(page, "/");
+    await page.getByRole("heading", { name: "PayCoach" }).waitFor();
+    await goto(page, "/t/");
+    await page.getByText("Cobrado en").first().waitFor();
+    await ctx.setOffline(false);
+  });
 
-// l. Sin pago doble (SINPE pendiente de Gabriel)
-await check("l. Sin pago doble: con SINPE pendiente no hay métodos de pago; 'No me llegó' los devuelve", async () => {
-  await resetDemo(page); // independiente del caso b, que confirma el primer SINPE de la lista
-  await loginAs(page, "Andrés");
-  const gabrielToken = await portalTokenFor(page, "client_gabriel");
-  await openPortal(page, gabrielToken);
-  let txt = await page.locator("body").innerText();
-  assert(txt.includes("Ya reportaste un SINPE"), "no aparece 'Ya reportaste un SINPE' en el enlace de Gabriel");
-  assert(!txt.includes("Pagar con tarjeta"), "ofrece 'Pagar con tarjeta' con un SINPE pendiente");
-  assert(!txt.includes("Pagar con SINPE Móvil"), "ofrece 'Pagar con SINPE Móvil' con un SINPE pendiente");
-  assert((await page.getByLabel(/Número de referencia/i).count()) === 0, "muestra 'Número de referencia' con un SINPE pendiente");
+  // n. Instalación: Android muestra el componente o no rompe; iPhone muestra la instrucción.
+  await caseRun(browser, "n1. Pixel 7: portada carga (componente de instalar opcional)", PIXEL, "n-android", async (page) => {
+    await goto(page, "/");
+    await page.getByRole("heading", { name: "PayCoach" }).waitFor();
+    const install = await page.getByRole("button", { name: "Instalar app" }).count();
+    if (install === 0) {
+      console.log("NOTE n1: 'Instalar app' no visible: beforeinstallprompt no se disparó en headless (no verificable en headless, no es falla).");
+    }
+  });
 
-  await page.goto(`${BASE}/t`);
-  const row = page.locator("#sec-sinpe").locator("..").locator("li").filter({ hasText: "Gabriel" });
-  assert((await row.count()) > 0, "no aparece el SINPE de Gabriel en /t");
-  await row.getByRole("button", { name: "No me llegó" }).click();
-  await page.waitForLoadState("networkidle");
+  await caseRun(browser, "n2. iPhone: instrucción 'Agregar a inicio'", IPHONE, "n-ios", async (page) => {
+    await goto(page, "/");
+    await page.getByText("Agregar a inicio", { exact: false }).first().waitFor();
+    await page.getByText("Compartir", { exact: false }).first().waitFor();
+  });
 
-  await openPortal(page, gabrielToken);
-  txt = await page.locator("body").innerText();
-  assert(!txt.includes("Ya reportaste un SINPE"), "tras 'No me llegó' sigue apareciendo 'Ya reportaste un SINPE'");
-  assert(
-    txt.includes("Pagar con tarjeta") || txt.includes("Pagar con SINPE Móvil") || txt.includes("SINPE Móvil a tu entrenador"),
-    "tras 'No me llegó' no vuelven los métodos de pago",
-  );
-});
+  // o. Errores de consola y excepciones de todos los casos.
+  // Ruido offline conocido: el <Link> de Next precarga rutas no cacheadas y falla sin red (no afecta la UI).
+  const offlinePrefetch = allErrors.filter((e) => /^\[m\] .*(ERR_INTERNET_DISCONNECTED|ERR_FAILED)/.test(e));
+  if (offlinePrefetch.length) console.log(`NOTE o: ${offlinePrefetch.length} errores ERR_INTERNET_DISCONNECTED durante el caso m (prefetch de Next sin red), no se cuentan`);
+  const real = allErrors.filter((e) => !/favicon/i.test(e) && !offlinePrefetch.includes(e));
+  const favicon404 = allErrors.filter((e) => /favicon/i.test(e));
+  if (favicon404.length) console.log(`NOTE o: ${favicon404.length} 404 de favicon (se ignoran: el sitio no define favicon.ico, el ícono va por <link rel="icon">)`);
+  results.push({ name: "o. sin pageerror ni console.error", ok: real.length === 0 });
+  console.log(`${real.length === 0 ? "PASS" : "FAIL"} o. sin pageerror ni console.error${real.length ? ` (${real.length})` : ""}`);
+  for (const e of real) console.log(`   - ${e}`);
+} finally {
+  await browser.close();
+}
 
-await browser.close();
-console.log(failed === 0 ? "RESULTADO: todos los casos pasaron" : `RESULTADO: ${failed} caso(s) fallaron`);
-process.exit(failed === 0 ? 0 : 1);
+const passed = results.filter((r) => r.ok).length;
+const failed = results.length - passed;
+console.log(`\nRESUMEN: ${passed} PASS, ${failed} FAIL`);
+process.exit(failed > 0 ? 1 : 0);
