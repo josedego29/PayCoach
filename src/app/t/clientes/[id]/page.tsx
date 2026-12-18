@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { formatCRC, formatDate, METHOD_LABEL } from "@/lib/format";
+import { formatCRC, formatDate, formatDateTimeCR, METHOD_LABEL } from "@/lib/format";
 import { getClient, listPayments } from "@/lib/services";
 import { ActionButton } from "@/components/ActionButton";
 import { CopyButton } from "@/components/CopyButton";
@@ -76,7 +76,7 @@ export default async function ClientDetail({ params }: { params: Promise<{ id: s
                   <PaymentStatusBadge status={p.status} />
                 </div>
                 <p className="text-sm text-slate-700">
-                  {METHOD_LABEL[p.method]} · {formatDate(p.createdAt.slice(0, 10))}
+                  {METHOD_LABEL[p.method]} · {formatDateTimeCR(p.createdAt)}
                 </p>
                 <p className="break-all text-xs text-slate-500">Referencia: {p.reference}</p>
                 {p.fees && (

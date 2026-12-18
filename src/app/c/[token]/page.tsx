@@ -1,10 +1,11 @@
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { formatCRC, formatDate, METHOD_LABEL } from "@/lib/format";
+import { formatCRC, formatDate, formatDateTimeCR, METHOD_LABEL } from "@/lib/format";
 import { getClientPortal } from "@/lib/services";
 import { ActionForm, SubmitButton } from "@/components/ActionForm";
 import { PaymentStatusBadge, StatusBadge } from "@/components/StatusBadge";
-import { startCheckoutAction, submitSinpeAction } from "./actions";
+import { startCheckoutAction } from "./actions";
+import { SinpeForm } from "./sinpe-form";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Tu plan" };
@@ -94,28 +95,7 @@ export default async function ClientPortal({
               <li>Copiá el número de referencia del comprobante.</li>
               <li>Escribilo aquí abajo y enviá.</li>
             </ol>
-            <ActionForm action={submitSinpeAction} className="mt-3 space-y-2">
-              {(s) => (
-                <>
-                  <input type="hidden" name="token" value={token} />
-                  <label className="block text-sm font-medium">
-                    Número de referencia
-                    <input
-                      name="reference"
-                      required
-                      minLength={6}
-                      maxLength={30}
-                      defaultValue={s.values?.reference}
-                      autoComplete="off"
-                      className="mt-1 block min-h-11 w-full rounded-lg border border-slate-300 px-3 py-2"
-                    />
-                  </label>
-                  <SubmitButton full variant="secondary">
-                    Ya pagué, enviar referencia
-                  </SubmitButton>
-                </>
-              )}
-            </ActionForm>
+            <SinpeForm token={token} />
           </div>
         )}
       </section>
@@ -131,7 +111,7 @@ export default async function ClientPortal({
                 <span>
                   <span className="block font-medium">{formatCRC(p.amountCRC)}</span>
                   <span className="block text-xs text-slate-600">
-                    {formatDate(p.createdAt.slice(0, 10))} · {METHOD_LABEL[p.method]}
+                    {formatDateTimeCR(p.createdAt)} · {METHOD_LABEL[p.method]}
                   </span>
                 </span>
                 <PaymentStatusBadge status={p.status} />

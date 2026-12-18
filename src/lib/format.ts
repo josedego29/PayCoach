@@ -17,6 +17,16 @@ export function formatDate(date: ISODate): string {
   return `${d}/${m}/${y}`;
 }
 
+/** Fecha y hora ISO (UTC) → fecha de calendario en Costa Rica, "21/12/2026". */
+export function formatDateTimeCR(iso: string): string {
+  return new Intl.DateTimeFormat("es-CR", {
+    timeZone: "America/Costa_Rica",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).format(new Date(iso));
+}
+
 /** "2026-12" → "diciembre 2026" */
 export function formatMonth(month: string): string {
   const [y, m] = month.split("-").map(Number);
