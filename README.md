@@ -1,36 +1,46 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# PayCoach — demo
 
-## Getting Started
+Demo de cobro y recordatorios para entrenadores personales en Costa Rica. Sirve para **validar la
+idea con entrenadores**, no es el producto: la pasarela de pago, WhatsApp y la base de datos están
+simulados detrás de interfaces que se reemplazan después.
 
-First, run the development server:
+Especificación y decisiones: [`docs/DEMO_SPEC.md`](docs/DEMO_SPEC.md).
+Cómo se trabaja con los tres agentes (Opus decide, Sonnet programa, Haiku verifica): [`CLAUDE.md`](CLAUDE.md).
+
+## Correrlo
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run build && npm start      # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Elegí un entrenador en la portada: **Andrés** (plan pagado: tarjeta y SINPE automático) o
+**Sofía** (plan gratis: SINPE manual, hasta 3 clientes). La barra de arriba tiene "Avanzar 1 día"
+y "Correr cron diario" para mostrar vencimientos y recordatorios sin esperar.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Guion de 5 minutos para una entrevista
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. Panel de Andrés: cuánto cobró este mes y quién le debe.
+2. Confirmar el SINPE pendiente de Gabriel (un toque).
+3. "Enviar recordatorio" a Fernanda y mostrar el mensaje en "WhatsApp simulado".
+4. Abrir el enlace del cliente de Fernanda, pagar con tarjeta en la pasarela simulada y volver al
+   panel: pasó a "Al día" sin que Andrés hiciera nada.
+5. "Avanzar 1 día" + "Correr cron diario": los recordatorios salen solos.
+6. Preguntar: *¿cuánto pagarías por esto al mes? ¿Me pagás el primer mes por adelantado?*
 
-## Learn More
+## Chequeos
 
-To learn more about Next.js, take a look at the following resources:
+```bash
+npm run typecheck && npm run lint && npm test     # 42 pruebas unitarias
+PORT=3100 npm start &  BASE_URL=http://localhost:3100 npm run e2e   # 16 casos de punta a punta
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Simulado vs. real
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+| Pieza | En el demo | Para producción |
+|---|---|---|
+| Datos | Memoria del proceso (se pierden al reiniciar) | Supabase con Row Level Security |
+| Pasarela | `MockGatewayProvider`, tarifas inventadas | Adaptador ONVO o Tilopay según sus respuestas |
+| WhatsApp | Bandeja simulada | WhatsApp Cloud API con plantillas de utilidad |
+| Acceso | Cookie para elegir entrenador | Enlace mágico de Supabase |
+| Cron | Botón / `GET /api/cron/daily` | Cron de Vercel |
