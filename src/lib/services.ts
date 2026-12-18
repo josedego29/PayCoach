@@ -72,6 +72,37 @@ function withStatus(client: Client, today: ISODate): ClientWithStatus | null {
   return { client, plan, status: clientStatus(client, plan, today) };
 }
 
+// ---------- Estado en el dispositivo (versión estática) ----------
+const notImplemented = (): never => {
+  throw new Error("No implementado");
+};
+
+// Todo corre en el navegador: el estado se guarda en localStorage (clave "paycoach-demo-v1")
+// y se carga al primer acceso. En el servidor (prerender del export estático) no hay
+// localStorage: se usa la semilla en memoria y la UI no muestra datos hasta montar.
+
+/** Suscribe a cambios del estado (para useSyncExternalStore). Devuelve la función para desuscribirse. */
+export function subscribe(listener: () => void): () => void {
+  void listener;
+  return notImplemented();
+}
+
+/** Número que cambia en cada mutación del estado (snapshot para useSyncExternalStore). */
+export function getStoreVersion(): number {
+  return notImplemented();
+}
+
+/** Entrenador activo en este dispositivo (reemplaza la cookie demo_trainer), o null. */
+export function getActiveTrainerId(): string | null {
+  return notImplemented();
+}
+
+/** Lanza Error si el id no existe. null cierra la sesión del demo. */
+export function setActiveTrainer(trainerId: string | null): void {
+  void trainerId;
+  return notImplemented();
+}
+
 // ---------- Reloj de la demo ----------
 
 /** Hoy en Costa Rica (America/Costa_Rica), con el desfase de días de la demo aplicado. */
@@ -486,13 +517,14 @@ export function getMockCheckout(sessionId: string): MockCheckoutView | null {
 
 /**
  * Simula que la pasarela procesa el pago y ENVÍA el webhook firmado a /api/webhooks/payments
- * (por HTTP real a baseUrl, para ejercitar la verificación de firma e idempotencia).
+ * (en la versión estática no hay servidor: firma el evento y lo pasa por
+ * provider.verifyWebhook + processWebhookEvent en el mismo proceso, para seguir
+ * ejercitando verificación de firma e idempotencia).
  * outcome "fail" simula tarjeta rechazada.
  */
 export async function completeMockCheckout(
   sessionId: string,
   outcome: "succeed" | "fail",
-  baseUrl: string,
 ): Promise<MockCheckoutView> {
   const session = db().checkoutSessions.get(sessionId);
   if (!session) throw new Error("La sesión de pago no existe.");

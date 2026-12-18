@@ -49,3 +49,17 @@ export const METHOD_LABEL = {
 
 /** Costo de Meta por mensaje de utilidad a números de Costa Rica (desde oct 2026). */
 export const WHATSAPP_COST_USD = 0.0113;
+
+/** Subruta donde se publica el sitio estático ("" o p. ej. "/PayCoach"). */
+export const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
+
+/** Ruta del enlace del cliente SIN basePath (para <Link>, que agrega basePath solo). */
+export function clientLinkHref(accessToken: string): string {
+  return `/c/?token=${encodeURIComponent(accessToken)}`;
+}
+
+/** URL absoluta del enlace del cliente para copiar o mandar por WhatsApp. Solo en el navegador. */
+export function clientLinkUrl(accessToken: string): string {
+  const origin = typeof window === "undefined" ? "" : window.location.origin;
+  return `${origin}${BASE_PATH}${clientLinkHref(accessToken)}`;
+}

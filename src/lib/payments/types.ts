@@ -60,9 +60,10 @@ export interface PaymentProvider {
   createSubscription(input: SubscriptionInput): Promise<{ subscriptionId: string; customerId: string }>;
   /**
    * Verifica la firma sobre el cuerpo crudo y devuelve el evento.
-   * Lanza InvalidSignatureError si la firma no calza.
+   * Rechaza con InvalidSignatureError si la firma no calza.
+   * Async porque usa Web Crypto (crypto.subtle), que existe en navegador y en Node 22.
    */
-  verifyWebhook(rawBody: string, headers: Headers): WebhookEvent;
+  verifyWebhook(rawBody: string, headers: Headers): Promise<WebhookEvent>;
 }
 
 /** Header de firma de la pasarela simulada (ONVO real usa X-Onvo-Signature). */

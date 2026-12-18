@@ -101,3 +101,63 @@ Fuera de alcance: agenda, rutinas, panel de ingresos, facturación electrónica,
 - **Verificación (Haiku)**: no edita código de la app; escribe pruebas e2e en `e2e/**` y reporta.
 - Los contratos (`src/lib/domain/types.ts`, `src/lib/payments/types.ts`, firmas de
   `src/lib/services.ts`) los cambia solo el agente de decisiones.
+
+## Versión estática instalable (v2) — reemplaza a la versión con servidor
+
+Objetivo: que cualquier entrenador abra el demo en su teléfono, lo agregue a la pantalla de
+inicio y lo use como una app, sin servidor y sin conexión.
+
+- **Todo corre en el navegador.** `next.config.ts` usa `output: "export"` y `BASE_PATH` opcional.
+  No hay route handlers, server actions, `cookies()` ni `headers()`. Las páginas son client
+  components que leen de `@/lib/services`.
+- **Estado en el dispositivo**: `localStorage`, clave `paycoach-demo-v1`. Se serializa todo
+  (incluidos `processedEvents` y `checkoutSessions`, que hoy son Set/Map). Si el JSON guardado no
+  se puede leer, se vuelve a la semilla. Cada teléfono tiene su propio demo.
+- **Reactividad**: la UI usa `useSyncExternalStore(subscribe, getStoreVersion, () => 0)` y no
+  muestra datos hasta montar en el cliente (en el prerender no hay localStorage).
+- **Entrenador activo**: `getActiveTrainerId()` / `setActiveTrainer()` en localStorage.
+- **Webhook**: la pasarela simulada firma el evento con HMAC-SHA256 (Web Crypto) y lo pasa por
+  `verifyWebhook` + `processWebhookEvent` en el navegador. Firma, idempotencia y validaciones se
+  mantienen y siguen con pruebas unitarias. Sin `node:crypto` en `src/lib` (usar
+  `globalThis.crypto`).
+- **Cron**: solo el botón "Correr cron diario". **Reporte**: CSV descargado con `Blob` (con BOM).
+- **Enlace del cliente**: en el demo solo funciona en el mismo dispositivo (los datos viven ahí).
+  El panel ofrece "Ver como cliente" y la UI lo explica en una línea.
+
+### Rutas v2 (sin segmentos dinámicos: el export estático no puede generarlos en tiempo de ejecución)
+
+| Ruta | Antes |
+|---|---|
+| `/` | `/` |
+| `/t/` | `/t` |
+| `/t/clientes/nuevo/` | igual |
+| `/t/cliente/?id=…` | `/t/clientes/[id]` |
+| `/t/planes/`, `/t/reporte/` | igual |
+| `/c/?token=…` | `/c/[token]` |
+| `/pasarela/?session=…` | `/mock-gateway/checkout/[sessionId]` (vuelve a `/c/?token=…&pago=ok\|rechazado`) |
+| `/demo/whatsapp/` | igual |
+
+`useSearchParams` va dentro de `<Suspense>`. Enlaces con `<Link>` o `router.push` (agregan
+basePath solos); para URLs absolutas, `clientLinkUrl()` de `@/lib/format`.
+`MockGatewayProvider.createCheckout` devuelve `checkoutUrl` = `/pasarela/?session=<id>` (sin basePath).
+
+### PWA
+
+- `src/app/manifest.ts` (`dynamic = "force-static"`): name "PayCoach", short_name "PayCoach",
+  `display: "standalone"`, `start_url` y `scope` = `${BASE_PATH}/`, `theme_color`,
+  `background_color`, íconos PNG 192 y 512 (`purpose: "any"` y uno `"maskable"`).
+- Íconos PNG en `public/icons/` (192, 512, 512 maskable) y `apple-touch-icon` 180×180: iOS no
+  acepta SVG en la pantalla de inicio. Metadata: `appleWebApp` (capable, título, status bar),
+  `viewport` con `themeColor` y `viewportFit: "cover"`. Respetar safe-area en iPhone.
+- Service worker `public/sw.js` registrado desde el cliente (con basePath): precache del shell y
+  cache-first para `/_next/static/`, red primero con respaldo de caché para HTML. Así el demo abre
+  sin señal en el gimnasio. Versión de caché en una constante para invalidar.
+- Componente "Instalar": en Android/Chrome usa `beforeinstallprompt`; en iPhone Safari muestra
+  "Tocá Compartir → Agregar a inicio"; oculto si ya corre en modo standalone.
+
+### Propiedad de archivos v2
+
+- **Backend (Sonnet)**: `src/lib/**` y sus pruebas. Borra `src/app/api/**`.
+- **UI (Sonnet)**: `src/app/**` (salvo api), `src/components/**`, `public/**`. Borra
+  `src/app/_lib/session.ts`, todos los `actions.ts` y las rutas viejas con segmentos dinámicos.
+- **Decisiones (Opus)**: contratos, `next.config.ts`, `src/lib/format.ts`, este documento.
