@@ -1,19 +1,45 @@
-import { notFound } from "next/navigation";
-import type { Metadata } from "next";
-import { formatCRC } from "@/lib/format";
-import { getMockCheckout } from "@/lib/services";
-import { ActionForm, SubmitButton } from "@/components/ActionForm";
-import { completeCheckoutAction } from "./actions";
+"use client";
 
-export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Pasarela simulada" };
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { formatCRC } from "@/lib/format";
+import { completeMockCheckout, getMockCheckout } from "@/lib/services";
+import { ActionButton } from "@/components/ActionButton";
+import { errorMessage } from "@/components/actions";
+import { Skeleton, useDemo } from "@/components/useDemo";
 
 const field = "mt-1 block min-h-11 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-slate-700";
 
-export default async function MockCheckout({ params }: { params: Promise<{ sessionId: string }> }) {
-  const { sessionId } = await params;
+function withPago(returnUrl: string, ok: boolean): string {
+  return `${returnUrl}${returnUrl.includes("?") ? "&" : "?"}pago=${ok ? "ok" : "rechazado"}`;
+}
+
+export function MockCheckout() {
+  const router = useRouter();
+  const sessionId = useSearchParams().get("session") ?? "";
+  const { mounted } = useDemo();
+  if (!mounted) return <Skeleton />;
   const view = getMockCheckout(sessionId);
-  if (!view) notFound();
+  if (!view) {
+    return (
+      <main className="mx-auto w-full max-w-md flex-1 space-y-3 px-4 py-10">
+        <h1 className="text-2xl font-bold">Esta sesión de pago no existe</h1>
+        <Link href="/" className="inline-block font-semibold text-teal-800 underline">
+          Ir al inicio
+        </Link>
+      </main>
+    );
+  }
+
+  const pay = (outcome: "succeed" | "fail") => async () => {
+    try {
+      const done = await completeMockCheckout(sessionId, outcome);
+      router.push(withPago(done.returnUrl, done.status === "completed"));
+      return {};
+    } catch (e) {
+      return { error: errorMessage(e) };
+    }
+  };
 
   return (
     <>
@@ -32,13 +58,15 @@ export default async function MockCheckout({ params }: { params: Promise<{ sessi
             <p className="font-semibold">
               {view.status === "completed" ? "Este pago ya se completó." : "Este pago fue rechazado."}
             </p>
-            <a href={view.returnUrl} className="mt-3 inline-block text-sm font-semibold text-teal-800 underline">
+            <Link
+              href={withPago(view.returnUrl, view.status === "completed")}
+              className="mt-3 inline-block text-sm font-semibold text-teal-800 underline"
+            >
               Volver
-            </a>
+            </Link>
           </section>
         ) : (
-          <ActionForm action={completeCheckoutAction} className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
-            <input type="hidden" name="sessionId" value={sessionId} />
+          <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
             {view.method === "card" ? (
               <>
                 <h1 className="text-lg font-semibold">Pagar con tarjeta</h1>
@@ -57,12 +85,8 @@ export default async function MockCheckout({ params }: { params: Promise<{ sessi
                     <input readOnly defaultValue="123" className={field} tabIndex={-1} />
                   </label>
                 </div>
-                <SubmitButton full name="outcome" value="succeed">
-                  Pagar {formatCRC(view.amountCRC)}
-                </SubmitButton>
-                <SubmitButton full variant="danger" name="outcome" value="fail">
-                  Simular tarjeta rechazada
-                </SubmitButton>
+                <ActionButton full label={`Pagar ${formatCRC(view.amountCRC)}`} run={pay("succeed")} />
+                <ActionButton full variant="danger" label="Simular tarjeta rechazada" run={pay("fail")} />
               </>
             ) : (
               <>
@@ -73,12 +97,10 @@ export default async function MockCheckout({ params }: { params: Promise<{ sessi
                   <li>Cuando la transferencia llegue, el pago se confirma solo.</li>
                 </ol>
                 <p className="text-xs text-slate-500">Simulado: tocá el botón para imitar que la transferencia llegó.</p>
-                <SubmitButton full name="outcome" value="succeed">
-                  Simular transferencia recibida
-                </SubmitButton>
+                <ActionButton full label="Simular transferencia recibida" run={pay("succeed")} />
               </>
             )}
-          </ActionForm>
+          </div>
         )}
       </main>
     </>

@@ -1,4 +1,3 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
 import {
   InvalidSignatureError,
   MOCK_SIGNATURE_HEADER,
@@ -8,7 +7,7 @@ import {
   type SubscriptionInput,
   type WebhookEvent,
 } from "@/lib/payments/types";
-import { db, newId } from "@/lib/store/store";
+import { commit, db, newId } from "@/lib/store/store";
 
 export class WebhookPayloadError extends Error {
   constructor(message = "Payload de webhook inválido") {
@@ -18,19 +17,31 @@ export class WebhookPayloadError extends Error {
 }
 
 export function webhookSecret(): string {
-  return process.env.MOCK_WEBHOOK_SECRET ?? "demo-secret";
+  return "demo-secret";
 }
 
-/** HMAC-SHA256 hex del cuerpo crudo. */
-export function signPayload(rawBody: string, secret = webhookSecret()): string {
-  return createHmac("sha256", secret).update(rawBody).digest("hex");
+const encoder = new TextEncoder();
+
+const toHex = (bytes: Uint8Array): string => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+
+/** HMAC-SHA256 hex del cuerpo crudo (Web Crypto). */
+export async function signPayload(rawBody: string, secret = webhookSecret()): Promise<string> {
+  const subtle = globalThis.crypto.subtle;
+  const key = await subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return toHex(new Uint8Array(await subtle.sign("HMAC", key, encoder.encode(rawBody))));
 }
 
-function signatureMatches(rawBody: string, signature: string | null): boolean {
+/** Comparación en tiempo constante (XOR acumulado) de dos cadenas hex en minúsculas. */
+function constantTimeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+async function signatureMatches(rawBody: string, signature: string | null): Promise<boolean> {
   if (!signature || !/^[0-9a-f]{64}$/i.test(signature)) return false;
-  const expected = Buffer.from(signPayload(rawBody), "hex");
-  const received = Buffer.from(signature, "hex");
-  return received.length === expected.length && timingSafeEqual(received, expected);
+  return constantTimeEqual(await signPayload(rawBody), signature.toLowerCase());
 }
 
 function isEvent(value: unknown): value is WebhookEvent {
@@ -72,7 +83,8 @@ export class MockGatewayProvider implements PaymentProvider {
       returnUrl: input.returnUrl,
       status: "open",
     });
-    return { sessionId, checkoutUrl: `/mock-gateway/checkout/${sessionId}` };
+    commit();
+    return { sessionId, checkoutUrl: `/pasarela/?session=${sessionId}` };
   }
 
   async createSubscription(input: SubscriptionInput): Promise<{ subscriptionId: string; customerId: string }> {
@@ -82,8 +94,8 @@ export class MockGatewayProvider implements PaymentProvider {
     };
   }
 
-  verifyWebhook(rawBody: string, headers: Headers): WebhookEvent {
-    if (!signatureMatches(rawBody, headers.get(MOCK_SIGNATURE_HEADER))) throw new InvalidSignatureError();
+  async verifyWebhook(rawBody: string, headers: Headers): Promise<WebhookEvent> {
+    if (!(await signatureMatches(rawBody, headers.get(MOCK_SIGNATURE_HEADER)))) throw new InvalidSignatureError();
     let parsed: unknown;
     try {
       parsed = JSON.parse(rawBody);

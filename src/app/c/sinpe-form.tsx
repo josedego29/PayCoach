@@ -1,14 +1,25 @@
 "use client";
 
 import { ActionForm, SubmitButton } from "@/components/ActionForm";
-import { submitSinpeAction } from "./actions";
+import { errorMessage } from "@/components/actions";
+import { submitManualSinpe } from "@/lib/services";
 
 export function SinpeForm({ token }: { token: string }) {
   return (
-    <ActionForm action={submitSinpeAction} className="mt-3 space-y-2">
+    <ActionForm
+      className="mt-3 space-y-2"
+      action={(fd) => {
+        const reference = String(fd.get("reference") ?? "").trim();
+        try {
+          submitManualSinpe(token, reference);
+        } catch (e) {
+          return { error: errorMessage(e), values: { reference } };
+        }
+        return { ok: "Tu entrenador va a confirmar el pago." };
+      }}
+    >
       {(s) => (
         <>
-          <input type="hidden" name="token" value={token} />
           <label className="block text-sm font-medium">
             Número de referencia
             <input

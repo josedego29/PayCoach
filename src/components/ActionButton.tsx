@@ -2,24 +2,25 @@
 
 import { ActionForm, SubmitButton, type ActionState } from "./ActionForm";
 
-/** Botón de un solo campo oculto que muestra el error de la acción debajo. */
+/** Botón que corre una acción local y muestra debajo el error o la confirmación. */
 export function ActionButton({
-  action,
-  field,
-  value,
+  run,
   label,
   variant = "primary",
+  full = false,
+  className,
 }: {
-  action: (prev: ActionState, fd: FormData) => Promise<ActionState>;
-  field: string;
-  value: string;
+  run: () => ActionState | Promise<ActionState>;
   label: string;
   variant?: "primary" | "secondary" | "danger";
+  full?: boolean;
+  className?: string;
 }) {
   return (
-    <ActionForm action={action}>
-      <input type="hidden" name={field} value={value} />
-      <SubmitButton variant={variant}>{label}</SubmitButton>
+    <ActionForm action={() => run()}>
+      <SubmitButton variant={variant} full={full} className={className}>
+        {label}
+      </SubmitButton>
     </ActionForm>
   );
 }

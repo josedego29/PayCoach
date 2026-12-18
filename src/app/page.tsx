@@ -1,50 +1,71 @@
-import { DemoBar } from "@/components/DemoBar";
-import { listTrainers } from "@/lib/services";
-import { selectTrainer } from "./actions";
+"use client";
 
-export const dynamic = "force-dynamic";
+import { useRouter } from "next/navigation";
+import { InstallPrompt } from "@/components/InstallPrompt";
+import { useDemo } from "@/components/useDemo";
+import { BASE_PATH } from "@/lib/format";
+import { listTrainers, setActiveTrainer } from "@/lib/services";
 
 export default function Home() {
-  const trainers = listTrainers();
+  const router = useRouter();
+  const { mounted } = useDemo();
+  const trainers = mounted ? listTrainers() : [];
+
+  function enter(id: string) {
+    setActiveTrainer(id);
+    router.push("/t/");
+  }
+
   return (
-    <>
-      <DemoBar />
-      <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-8">
+    <main className="mx-auto w-full max-w-md flex-1 px-4 pb-10 pt-[max(2rem,env(safe-area-inset-top))]">
+      <div className="flex items-center gap-3">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={`${BASE_PATH}/icons/icon-192.png`} alt="" width={48} height={48} className="rounded-xl" />
         <h1 className="text-3xl font-bold tracking-tight">PayCoach</h1>
-        <p className="mt-2 text-lg text-slate-700">
-          Cobrá a tus clientes sin perseguirlos: tarjeta, SINPE Móvil y recordatorios por WhatsApp.
-        </p>
-        <p className="mt-3 text-sm text-slate-600">
-          Esto es un demo para validar la idea con entrenadores. Los pagos, los mensajes de WhatsApp y los datos son
-          simulados: no se cobra nada ni se manda nada de verdad.
-        </p>
+      </div>
+      <p className="mt-4 text-xl font-medium text-slate-800">
+        Cobrá a tus clientes sin perseguirlos: tarjeta, SINPE Móvil y recordatorios por WhatsApp.
+      </p>
+      <p role="note" className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900">
+        Demo — datos simulados, se guardan solo en este teléfono.
+      </p>
 
-        <h2 className="mt-8 text-xl font-semibold">Elegí con quién probar</h2>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2">
-          {trainers.map((t) => (
-            <form key={t.id} action={selectTrainer} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-              <input type="hidden" name="trainerId" value={t.id} />
-              <p className="text-lg font-semibold">{t.name}</p>
-              <p className="text-sm text-slate-600">
-                {t.tier === "paid"
-                  ? "Plan pagado: clientes ilimitados, tarjeta y SINPE automático."
-                  : "Plan gratis: hasta 3 clientes, SINPE manual."}
-              </p>
-              <button className="mt-3 min-h-11 w-full rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800">
-                Entrar como {t.name.split(" ")[0]}
-              </button>
-            </form>
-          ))}
-        </div>
+      <h2 className="mt-8 text-lg font-semibold">Elegí con quién probar</h2>
+      <div className="mt-3 space-y-3">
+        {!mounted && (
+          <>
+            <div className="h-32 animate-pulse rounded-xl bg-slate-200" />
+            <div className="h-32 animate-pulse rounded-xl bg-slate-200" />
+          </>
+        )}
+        {trainers.map((t) => (
+          <div key={t.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <p className="text-lg font-semibold">{t.name}</p>
+            <p className="text-sm text-slate-600">
+              {t.tier === "paid"
+                ? "Plan pagado: clientes ilimitados, tarjeta y SINPE automático."
+                : "Plan gratis: hasta 3 clientes, SINPE manual."}
+            </p>
+            <button
+              type="button"
+              onClick={() => enter(t.id)}
+              className="mt-3 min-h-12 w-full rounded-lg bg-teal-700 px-4 py-2 text-base font-semibold text-white hover:bg-teal-800"
+            >
+              Entrar como {t.name.split(" ")[0]}
+            </button>
+          </div>
+        ))}
+      </div>
 
-        <h2 className="mt-8 text-xl font-semibold">Qué podés probar</h2>
-        <ul className="mt-2 list-disc space-y-1 pl-5 text-slate-700">
-          <li>Ver quién debe plata y mandarle un recordatorio con un toque.</li>
-          <li>Abrir el enlace de un cliente y pagar con la pasarela simulada.</li>
-          <li>Avanzar el reloj del demo para ver vencimientos y correr el cron diario.</li>
-          <li>Revisar la bandeja de WhatsApp simulada y su costo estimado.</li>
-        </ul>
-      </main>
-    </>
+      <InstallPrompt className="mt-6" />
+
+      <h2 className="mt-8 text-lg font-semibold">Qué podés probar</h2>
+      <ul className="mt-2 list-disc space-y-1 pl-5 text-slate-700">
+        <li>Ver quién debe plata y mandarle un recordatorio con un toque.</li>
+        <li>Abrir el enlace de un cliente y pagar con la pasarela simulada.</li>
+        <li>Avanzar el reloj del demo para ver vencimientos y correr el cron diario.</li>
+        <li>Revisar la bandeja de WhatsApp simulada y su costo estimado.</li>
+      </ul>
+    </main>
   );
 }

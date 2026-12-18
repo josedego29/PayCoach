@@ -2,12 +2,13 @@
 
 import { useState } from "react";
 
-export function CopyButton({ path }: { path: string }) {
+/** Copia el texto recibido (por ejemplo, la URL absoluta del enlace del cliente). */
+export function CopyButton({ text }: { text: string }) {
   const [state, setState] = useState<"idle" | "ok" | "error">("idle");
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(`${window.location.origin}${path}`);
+      await navigator.clipboard.writeText(text);
       setState("ok");
     } catch {
       setState("error");

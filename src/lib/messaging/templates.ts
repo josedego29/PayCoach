@@ -1,9 +1,9 @@
-import { formatCRC, formatDate } from "@/lib/format";
+import { clientLinkUrl, formatCRC, formatDate } from "@/lib/format";
 import type { Client, ISODate, Plan, ReminderKind, Trainer } from "@/lib/domain/types";
 
 const firstName = (full: string) => full.trim().split(/\s+/)[0] ?? full;
 
-/** Mensaje de utilidad, corto, con voseo y enlace relativo al portal del cliente. */
+/** Mensaje de utilidad, corto, con voseo y enlace absoluto al portal del cliente. */
 export function reminderBody(input: {
   kind: ReminderKind;
   client: Client;
@@ -14,7 +14,7 @@ export function reminderBody(input: {
   const name = firstName(client.name);
   const coach = firstName(trainer.name);
   const amount = formatCRC(plan.priceCRC);
-  const link = `/c/${client.accessToken}`;
+  const link = clientLinkUrl(client.accessToken);
 
   if (plan.kind === "sessions") {
     return kind === "upcoming"

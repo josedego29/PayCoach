@@ -1,24 +1,32 @@
-import { notFound } from "next/navigation";
-import type { Metadata } from "next";
-import { formatCRC, formatDate, formatDateTimeCR, METHOD_LABEL } from "@/lib/format";
-import { getClient, listPayments } from "@/lib/services";
+"use client";
+
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { ActionButton } from "@/components/ActionButton";
+import { attempt } from "@/components/actions";
 import { CopyButton } from "@/components/CopyButton";
 import { PaymentStatusBadge, StatusBadge } from "@/components/StatusBadge";
-import { requireTrainer } from "../../../_lib/session";
-import { recordSessionAction } from "../../actions";
+import { useRequiredTrainer } from "@/components/useDemo";
+import { clientLinkHref, clientLinkUrl, formatCRC, formatDate, formatDateTimeCR, METHOD_LABEL } from "@/lib/format";
+import { getClient, listPayments, recordSession } from "@/lib/services";
 
-export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Cliente" };
-
-export default async function ClientDetail({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
-  const trainer = await requireTrainer();
+export function ClientDetail() {
+  const id = useSearchParams().get("id") ?? "";
+  const { trainer } = useRequiredTrainer();
+  if (!trainer) return null;
   const data = getClient(trainer.id, id);
-  if (!data) notFound();
+  if (!data) {
+    return (
+      <div className="space-y-3">
+        <h1 className="text-2xl font-bold">Cliente no encontrado</h1>
+        <Link href="/t/" className="font-semibold text-teal-800 underline">
+          Volver al panel
+        </Link>
+      </div>
+    );
+  }
   const { client, plan, status } = data;
   const payments = listPayments(trainer.id, client.id);
-  const link = `/c/${client.accessToken}`;
 
   return (
     <div className="space-y-6">
@@ -43,23 +51,25 @@ export default async function ClientDetail({ params }: { params: Promise<{ id: s
         <section className="rounded-xl border border-slate-200 bg-white p-4">
           <h2 className="font-semibold">Sesiones</h2>
           <p className="mb-3 text-sm text-slate-600">Descontá una sesión cuando el cliente entrene.</p>
-          <ActionButton action={recordSessionAction} field="clientId" value={client.id} label="Descontar sesión" />
+          <ActionButton
+            run={() => attempt(() => recordSession(trainer.id, client.id), "Sesión descontada.")}
+            label="Descontar sesión"
+          />
         </section>
       )}
 
       <section className="rounded-xl border border-slate-200 bg-white p-4">
         <h2 className="font-semibold">Enlace del cliente</h2>
-        <p className="mb-3 break-all text-sm text-slate-600">{link}</p>
+        <p className="mb-1 break-all text-sm text-slate-600">{clientLinkUrl(client.accessToken)}</p>
+        <p className="mb-3 text-xs text-slate-500">En el demo, este enlace abre en este mismo teléfono.</p>
         <div className="flex flex-wrap gap-2">
-          <CopyButton path={link} />
-          <a
-            href={link}
-            target="_blank"
-            rel="noreferrer"
+          <CopyButton text={clientLinkUrl(client.accessToken)} />
+          <Link
+            href={clientLinkHref(client.accessToken)}
             className="inline-flex min-h-11 items-center rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"
           >
-            Abrir como cliente
-          </a>
+            Ver como cliente
+          </Link>
         </div>
       </section>
 

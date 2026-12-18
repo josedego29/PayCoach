@@ -36,11 +36,14 @@ import { getMessageSender } from "@/lib/messaging/sender";
 import { reminderBody } from "@/lib/messaging/templates";
 import { getPaymentProvider, signPayload } from "@/lib/payments/mock-gateway";
 import { MOCK_SIGNATURE_HEADER, type WebhookEvent } from "@/lib/payments/types";
+import { processWebhookEvent } from "@/lib/payments/webhook";
+import { clientLinkHref } from "@/lib/format";
 import {
   applyPaidCoverage,
   clientByToken,
   clientOf,
   clientsOf,
+  commit,
   db,
   newId,
   nowISO,
@@ -51,6 +54,10 @@ import {
   plansOf,
   remindersOf,
   resetStore,
+  getStorage,
+  storeVersion,
+  subscribeStore,
+  TRAINER_KEY,
   todayCR,
 } from "@/lib/store/store";
 
@@ -73,34 +80,40 @@ function withStatus(client: Client, today: ISODate): ClientWithStatus | null {
 }
 
 // ---------- Estado en el dispositivo (versión estática) ----------
-const notImplemented = (): never => {
-  throw new Error("No implementado");
-};
-
 // Todo corre en el navegador: el estado se guarda en localStorage (clave "paycoach-demo-v1")
 // y se carga al primer acceso. En el servidor (prerender del export estático) no hay
 // localStorage: se usa la semilla en memoria y la UI no muestra datos hasta montar.
 
 /** Suscribe a cambios del estado (para useSyncExternalStore). Devuelve la función para desuscribirse. */
 export function subscribe(listener: () => void): () => void {
-  void listener;
-  return notImplemented();
+  return subscribeStore(listener);
 }
 
 /** Número que cambia en cada mutación del estado (snapshot para useSyncExternalStore). */
 export function getStoreVersion(): number {
-  return notImplemented();
+  return storeVersion();
 }
 
 /** Entrenador activo en este dispositivo (reemplaza la cookie demo_trainer), o null. */
 export function getActiveTrainerId(): string | null {
-  return notImplemented();
+  try {
+    return getStorage()?.getItem(TRAINER_KEY) ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /** Lanza Error si el id no existe. null cierra la sesión del demo. */
 export function setActiveTrainer(trainerId: string | null): void {
-  void trainerId;
-  return notImplemented();
+  if (trainerId !== null) requireTrainer(trainerId);
+  const storage = getStorage();
+  try {
+    if (trainerId === null) storage?.removeItem(TRAINER_KEY);
+    else storage?.setItem(TRAINER_KEY, trainerId);
+  } catch {
+    // ignorar: el demo sigue sin persistir el entrenador
+  }
+  commit();
 }
 
 // ---------- Reloj de la demo ----------
@@ -114,6 +127,7 @@ export function today(): ISODate {
 export function advanceDemoClock(days: number): ISODate {
   if (!Number.isInteger(days)) throw new Error("La cantidad de días debe ser un número entero.");
   db().clockOffsetDays += days;
+  commit();
   return todayCR();
 }
 
@@ -166,6 +180,7 @@ export function createPlan(trainerId: string, input: CreatePlanInput): Plan {
     sessionCount: input.kind === "sessions" ? input.sessionCount : null,
   };
   db().plans.push(plan);
+  commit();
   return plan;
 }
 
@@ -232,6 +247,7 @@ export function createClient(trainerId: string, input: CreateClientInput): Clien
     createdAt: nowISO(),
   };
   db().clients.push(client);
+  commit();
   return client;
 }
 
@@ -243,6 +259,7 @@ export function recordSession(trainerId: string, clientId: string): Client {
   const left = found.client.sessionsRemaining ?? 0;
   if (left <= 0) throw new Error("Este cliente no tiene sesiones disponibles.");
   found.client.sessionsRemaining = left - 1;
+  commit();
   return found.client;
 }
 
@@ -293,7 +310,9 @@ export function sendReminderNow(trainerId: string, clientId: string): Reminder {
   const kind = manualReminderKind({ today: t, plan: found.plan, client: found.client });
   if (!kind) throw new Error("Este cliente está al día, no hace falta recordarle.");
   if (sentToday(trainerId, clientId, t)) throw new Error("Ya le mandaste un recordatorio a este cliente hoy.");
-  return dispatchReminder(found.client, found.plan, trainer, kind, false, t);
+  const reminder = dispatchReminder(found.client, found.plan, trainer, kind, false, t);
+  commit();
+  return reminder;
 }
 
 export interface DailyJobResult {
@@ -325,6 +344,7 @@ export async function runDailyJob(): Promise<DailyJobResult> {
       remindersSent++;
     }
   }
+  if (remindersSent > 0) commit();
   return { ranOn: t, remindersSent, skipped };
 }
 
@@ -372,6 +392,7 @@ export function confirmManualPayment(trainerId: string, paymentId: string): Paym
   applyPaidCoverage(trainerId, payment.clientId);
   payment.status = "paid";
   payment.confirmedAt = nowISO();
+  commit();
   return payment;
 }
 
@@ -379,6 +400,7 @@ export function confirmManualPayment(trainerId: string, paymentId: string): Paym
 export function rejectManualPayment(trainerId: string, paymentId: string): Payment {
   const payment = pendingManual(trainerId, paymentId);
   payment.status = "failed";
+  commit();
   return payment;
 }
 
@@ -453,6 +475,7 @@ export function submitManualSinpe(accessToken: string, reference: string): Payme
     confirmedAt: null,
   };
   db().payments.push(payment);
+  commit();
   return payment;
 }
 
@@ -475,13 +498,14 @@ export async function startGatewayCheckout(
     client.gatewayCustomerId = sub.customerId;
     if (method === "card" && plan.kind === "monthly") client.gatewaySubscriptionId = sub.subscriptionId;
   }
+  commit();
   const session = await provider.createCheckout({
     trainer,
     client,
     amountCRC: portal.amountDueCRC,
     method,
     description: `${plan.name} - ${trainer.name}`,
-    returnUrl: `/c/${client.accessToken}`,
+    returnUrl: clientLinkHref(client.accessToken),
   });
   return { checkoutUrl: session.checkoutUrl };
 }
@@ -526,6 +550,7 @@ export async function completeMockCheckout(
   sessionId: string,
   outcome: "succeed" | "fail",
 ): Promise<MockCheckoutView> {
+  const provider = getPaymentProvider();
   const session = db().checkoutSessions.get(sessionId);
   if (!session) throw new Error("La sesión de pago no existe.");
   const view = getMockCheckout(sessionId);
@@ -551,11 +576,8 @@ export async function completeMockCheckout(
     },
   };
   const rawBody = JSON.stringify(event);
-  const res = await fetch(`${baseUrl.replace(/\/$/, "")}/api/webhooks/payments`, {
-    method: "POST",
-    headers: { "content-type": "application/json", [MOCK_SIGNATURE_HEADER]: signPayload(rawBody) },
-    body: rawBody,
-  });
-  if (!res.ok) throw new Error("La pasarela simulada no pudo notificar el pago. Intentá de nuevo.");
+  const headers = new Headers({ [MOCK_SIGNATURE_HEADER]: await signPayload(rawBody) });
+  const verified = await provider.verifyWebhook(rawBody, headers);
+  processWebhookEvent(verified);
   return getMockCheckout(sessionId) ?? view;
 }

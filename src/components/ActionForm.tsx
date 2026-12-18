@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useState } from "react";
 import { useFormStatus } from "react-dom";
 
 export type ActionState = {
@@ -10,7 +10,7 @@ export type ActionState = {
   values?: Record<string, string>;
 };
 
-type Action = (prev: ActionState, formData: FormData) => Promise<ActionState>;
+type Action = (formData: FormData) => ActionState | void | Promise<ActionState | void>;
 
 export function ActionForm({
   action,
@@ -21,7 +21,10 @@ export function ActionForm({
   children: React.ReactNode | ((state: ActionState) => React.ReactNode);
   className?: string;
 }) {
-  const [state, formAction] = useActionState(action, {});
+  const [state, setState] = useState<ActionState>({});
+  async function formAction(fd: FormData) {
+    setState((await action(fd)) ?? {});
+  }
   return (
     <form action={formAction} className={className}>
       {typeof children === "function" ? children(state) : children}
@@ -48,15 +51,11 @@ const VARIANTS = {
 export function SubmitButton({
   children,
   variant = "primary",
-  name,
-  value,
   className = "",
   full = false,
 }: {
   children: React.ReactNode;
   variant?: keyof typeof VARIANTS;
-  name?: string;
-  value?: string;
   className?: string;
   full?: boolean;
 }) {
@@ -64,8 +63,6 @@ export function SubmitButton({
   return (
     <button
       type="submit"
-      name={name}
-      value={value}
       disabled={pending}
       className={`min-h-11 rounded-lg px-4 py-2 text-sm font-semibold transition disabled:opacity-60 ${VARIANTS[variant]} ${full ? "w-full" : ""} ${className}`}
     >

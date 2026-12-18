@@ -2,7 +2,6 @@
 // y compartirse entre route handlers y server components. Toda lectura de datos de un
 // entrenador filtra por trainerId (simula RLS de Supabase).
 
-import { randomUUID } from "node:crypto";
 import { addDays, crDate, extendCoverage, computeFees } from "@/lib/domain/logic";
 import type {
   Client,
@@ -43,22 +42,116 @@ export interface StoreState {
   clockOffsetDays: number;
 }
 
-const KEY = "__paycoach_store__";
-type G = typeof globalThis & { [KEY]?: StoreState };
+export const STORAGE_KEY = "paycoach-demo-v1";
+export const TRAINER_KEY = "paycoach-demo-trainer";
+const STORAGE_VERSION = 1;
 
 export function newId(prefix: string): string {
-  return `${prefix}_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+  return `${prefix}_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
 }
 
+/** localStorage del navegador, o null (prerender / servidor / pruebas sin él). */
+export function getStorage(): Storage | null {
+  try {
+    const w = (globalThis as { window?: { localStorage?: Storage } }).window;
+    return w?.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+let state: StoreState | null = null;
+let version = 0;
+const listeners = new Set<() => void>();
+
+interface PersistedState extends Omit<StoreState, "processedEvents" | "checkoutSessions"> {
+  processedEvents: string[];
+  checkoutSessions: [string, CheckoutSessionRecord][];
+}
+
+function serialize(s: StoreState): string {
+  const persisted: PersistedState = {
+    ...s,
+    processedEvents: [...s.processedEvents],
+    checkoutSessions: [...s.checkoutSessions.entries()],
+  };
+  return JSON.stringify({ v: STORAGE_VERSION, state: persisted });
+}
+
+function deserialize(raw: string): StoreState | null {
+  try {
+    const parsed = JSON.parse(raw) as { v?: unknown; state?: Partial<PersistedState> };
+    const p = parsed?.state;
+    if (parsed?.v !== STORAGE_VERSION || !p || typeof p !== "object") return null;
+    const arrays = [p.trainers, p.plans, p.clients, p.payments, p.reminders, p.processedEvents, p.checkoutSessions];
+    if (!arrays.every(Array.isArray)) return null;
+    if (typeof p.periods !== "object" || p.periods === null || Array.isArray(p.periods)) return null;
+    if (!Number.isInteger(p.clockOffsetDays)) return null;
+    return {
+      trainers: p.trainers!,
+      plans: p.plans!,
+      clients: p.clients!,
+      payments: p.payments!,
+      reminders: p.reminders!,
+      periods: p.periods,
+      processedEvents: new Set(p.processedEvents),
+      checkoutSessions: new Map(p.checkoutSessions),
+      clockOffsetDays: p.clockOffsetDays as number,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function save(s: StoreState): void {
+  try {
+    getStorage()?.setItem(STORAGE_KEY, serialize(s));
+  } catch {
+    // Cuota llena o modo privado: el demo sigue en memoria.
+  }
+}
+
+/** Estado actual. Carga perezosa desde localStorage; si no hay o está corrupto, semilla. */
 export function db(): StoreState {
-  const g = globalThis as G;
-  if (!g[KEY]) g[KEY] = buildSeed(new Date());
-  return g[KEY];
+  if (state) return state;
+  const raw = getStorage()?.getItem(STORAGE_KEY);
+  state = (raw ? deserialize(raw) : null) ?? buildSeed(new Date());
+  return state;
 }
 
-/** Recarga la semilla y el reloj real. */
+function notify(): void {
+  version++;
+  for (const l of [...listeners]) l();
+}
+
+/** Llamar después de CADA mutación: guarda en localStorage, sube la versión y avisa a suscriptores. */
+export function commit(): void {
+  save(db());
+  notify();
+}
+
+export function subscribeStore(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function storeVersion(): number {
+  return version;
+}
+
+/** Recarga la semilla y el reloj real; borra el guardado y el entrenador activo. */
 export function resetStore(): void {
-  (globalThis as G)[KEY] = buildSeed(new Date());
+  state = buildSeed(new Date());
+  try {
+    const storage = getStorage();
+    storage?.removeItem(STORAGE_KEY);
+    storage?.removeItem(TRAINER_KEY);
+  } catch {
+    // ignorar
+  }
+  commit();
 }
 
 // ---------- Reloj ----------
@@ -157,7 +250,7 @@ function buildSeed(now: Date): StoreState {
       name,
       whatsapp,
       planId,
-      accessToken: randomUUID(),
+      accessToken: globalThis.crypto.randomUUID(),
       preferredMethod,
       paidThrough: coverage.paidThrough ?? null,
       sessionsRemaining: coverage.sessionsRemaining ?? null,

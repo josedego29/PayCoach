@@ -2,10 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { signPayload, getPaymentProvider } from "@/lib/payments/mock-gateway";
 import { InvalidSignatureError, MOCK_SIGNATURE_HEADER, type WebhookEvent } from "@/lib/payments/types";
 import { processWebhookEvent } from "@/lib/payments/webhook";
-import { POST as webhookPOST } from "@/app/api/webhooks/payments/route";
-import { GET as cronGET } from "@/app/api/cron/daily/route";
 import { addDays } from "@/lib/domain/logic";
 import * as svc from "@/lib/services";
+import { db } from "@/lib/store/store";
 
 const ANDRES = "trainer_andres";
 const SOFIA = "trainer_sofia";
@@ -16,20 +15,16 @@ function named(trainerId: string, name: string) {
   return c;
 }
 
-/** Simula la pasarela sin red: arma el evento, lo firma y lo entrega al route handler. */
+/** Simula la entrega del webhook: verifica la firma con el proveedor y procesa el evento. */
 async function deliver(event: WebhookEvent, signature?: string) {
   const raw = JSON.stringify(event);
-  const req = new Request("http://localhost/api/webhooks/payments", {
-    method: "POST",
-    headers: { [MOCK_SIGNATURE_HEADER]: signature ?? signPayload(raw) },
-    body: raw,
-  });
-  return webhookPOST(req);
+  const headers = new Headers({ [MOCK_SIGNATURE_HEADER]: signature ?? (await signPayload(raw)) });
+  return processWebhookEvent(await getPaymentProvider().verifyWebhook(raw, headers));
 }
 
 async function checkoutEvent(token: string, type: WebhookEvent["type"] = "payment.succeeded", id = "evt_1") {
   const { checkoutUrl } = await svc.startGatewayCheckout(token, "card");
-  const sessionId = checkoutUrl.split("/").pop()!;
+  const sessionId = new URL(checkoutUrl, "http://x").searchParams.get("session")!;
   const view = svc.getMockCheckout(sessionId)!;
   const portal = svc.getClientPortal(token)!;
   const event: WebhookEvent = {
@@ -66,8 +61,7 @@ describe("semilla", () => {
 describe("webhook", () => {
   it("firma válida crea un pago y extiende cobertura", async () => {
     const fer = named(ANDRES, "Fernanda");
-    const res = await deliver(await checkoutEvent(fer.client.accessToken));
-    expect(res.status).toBe(200);
+    expect(await deliver(await checkoutEvent(fer.client.accessToken))).toEqual({ duplicate: false });
     const payments = svc.listPayments(ANDRES, fer.client.id);
     expect(payments[0]).toMatchObject({ status: "paid", method: "card", reference: "ch_test_1" });
     expect(payments[0].fees?.netToTrainerCRC).toBe(35000 - 1225 - 350);
@@ -75,22 +69,20 @@ describe("webhook", () => {
     expect(svc.getClient(ANDRES, fer.client.id)!.status).toBe("al_dia");
   });
 
-  it("firma inválida responde 401 y no crea nada", async () => {
+  it("firma inválida se rechaza y no crea nada", async () => {
     const ev = await checkoutEvent(named(ANDRES, "Fernanda").client.accessToken);
     const before = svc.listPayments(ANDRES).length;
-    expect((await deliver(ev, "0".repeat(64))).status).toBe(401);
-    expect((await deliver(ev, "zzz")).status).toBe(401);
+    await expect(deliver(ev, "0".repeat(64))).rejects.toThrow(InvalidSignatureError);
+    await expect(deliver(ev, "zzz")).rejects.toThrow(InvalidSignatureError);
+    await expect(getPaymentProvider().verifyWebhook(JSON.stringify(ev), new Headers())).rejects.toThrow(InvalidSignatureError);
     expect(svc.listPayments(ANDRES)).toHaveLength(before);
-    expect(() => getPaymentProvider().verifyWebhook(JSON.stringify(ev), new Headers())).toThrow(InvalidSignatureError);
   });
 
   it("es idempotente: el mismo evento dos veces crea un solo pago", async () => {
     const ev = await checkoutEvent(named(ANDRES, "Fernanda").client.accessToken);
     const before = svc.listPayments(ANDRES).length;
-    const r1 = await deliver(ev);
-    const r2 = await deliver(ev);
-    expect(r1.status).toBe(200);
-    expect(await r2.json()).toEqual({ received: true, duplicate: true });
+    expect(await deliver(ev)).toEqual({ duplicate: false });
+    expect(await deliver(ev)).toEqual({ duplicate: true });
     expect(svc.listPayments(ANDRES)).toHaveLength(before + 1);
   });
 
@@ -101,35 +93,133 @@ describe("webhook", () => {
     expect(svc.getClient(ANDRES, fer.client.id)!.status).toBe("vencido");
   });
 
-  it("rechaza merchantAccountId de otro entrenador (400)", async () => {
+  it("rechaza merchantAccountId de otro entrenador", async () => {
     const ev = await checkoutEvent(named(ANDRES, "Fernanda").client.accessToken);
     ev.data.merchantAccountId = "acct_mock_otro";
-    expect((await deliver(ev)).status).toBe(400);
-    expect(() => processWebhookEvent(ev)).toThrow();
+    await expect(deliver(ev)).rejects.toThrow();
   });
 
-  it("payload inválido con firma correcta responde 400", async () => {
+  it("payload inválido con firma correcta se rechaza", async () => {
     const raw = JSON.stringify({ foo: "bar" });
-    const res = await webhookPOST(new Request("http://x", { method: "POST", headers: { [MOCK_SIGNATURE_HEADER]: signPayload(raw) }, body: raw }));
-    expect(res.status).toBe(400);
+    const headers = new Headers({ [MOCK_SIGNATURE_HEADER]: await signPayload(raw) });
+    await expect(getPaymentProvider().verifyWebhook(raw, headers)).rejects.toThrow(/inválido/);
   });
 
-  it("completeMockCheckout hace POST real firmado al webhook", async () => {
+  it("completeMockCheckout firma y procesa el webhook sin red", async () => {
     const fer = named(ANDRES, "Fernanda");
     const { checkoutUrl } = await svc.startGatewayCheckout(fer.client.accessToken, "card");
-    const sessionId = checkoutUrl.split("/").pop()!;
-    const fetchMock = vi.fn((url: string, init: RequestInit) =>
-      webhookPOST(new Request(url, init)),
-    );
+    expect(checkoutUrl).toMatch(/^\/pasarela\/\?session=cs_/);
+    const sessionId = new URL(checkoutUrl, "http://x").searchParams.get("session")!;
+    const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     try {
-      const view = await svc.completeMockCheckout(sessionId, "succeed", "http://localhost:3000");
-      expect(fetchMock.mock.calls[0][0]).toBe("http://localhost:3000/api/webhooks/payments");
+      const view = await svc.completeMockCheckout(sessionId, "succeed");
+      expect(fetchMock).not.toHaveBeenCalled();
       expect(view.status).toBe("completed");
+      expect(view.returnUrl).toBe(`/c/?token=${fer.client.accessToken}`);
       expect(svc.getClient(ANDRES, fer.client.id)!.status).toBe("al_dia");
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("completeMockCheckout es idempotente: segunda llamada no duplica el pago", async () => {
+    const fer = named(ANDRES, "Fernanda");
+    const { checkoutUrl } = await svc.startGatewayCheckout(fer.client.accessToken, "card");
+    const sessionId = new URL(checkoutUrl, "http://x").searchParams.get("session")!;
+    await svc.completeMockCheckout(sessionId, "succeed");
+    const count = svc.listPayments(ANDRES, fer.client.id).length;
+    await svc.completeMockCheckout(sessionId, "succeed");
+    expect(svc.listPayments(ANDRES, fer.client.id)).toHaveLength(count);
+  });
+});
+
+describe("persistencia y suscripciones", () => {
+  function fakeStorage(): Storage {
+    const m = new Map<string, string>();
+    return {
+      get length() {
+        return m.size;
+      },
+      clear: () => m.clear(),
+      getItem: (k) => m.get(k) ?? null,
+      key: (i) => [...m.keys()][i] ?? null,
+      removeItem: (k) => void m.delete(k),
+      setItem: (k, v) => void m.set(k, String(v)),
+    };
+  }
+  let storage: Storage;
+  beforeEach(() => {
+    storage = fakeStorage();
+    vi.stubGlobal("window", { localStorage: storage });
+    vi.resetModules();
+    return () => {
+      vi.unstubAllGlobals();
+    };
+  });
+
+  it("muta, y una nueva instancia del store lee lo guardado (incluye Set y Map)", async () => {
+    const a = await import("@/lib/services");
+    const store1 = await import("@/lib/store/store");
+    const fer = a.listClients(ANDRES).find((c) => c.client.name.startsWith("Fernanda"))!;
+    const { checkoutUrl } = await a.startGatewayCheckout(fer.client.accessToken, "card");
+    const sessionId = new URL(checkoutUrl, "http://x").searchParams.get("session")!;
+    await a.completeMockCheckout(sessionId, "succeed");
+    a.advanceDemoClock(2);
+    a.setActiveTrainer(ANDRES);
+    const processed = [...store1.db().processedEvents];
+    expect(processed).toHaveLength(1);
+
+    vi.resetModules();
+    const b = await import("@/lib/services");
+    const store2 = await import("@/lib/store/store");
+    expect(store2).not.toBe(store1);
+    expect(store2.db().processedEvents).toBeInstanceOf(Set);
+    expect([...store2.db().processedEvents]).toEqual(processed);
+    expect(store2.db().checkoutSessions).toBeInstanceOf(Map);
+    expect(store2.db().checkoutSessions.get(sessionId)?.status).toBe("completed");
+    expect(b.today()).toBe(a.today());
+    expect(b.listPayments(ANDRES, fer.client.id)[0].status).toBe("paid");
+    expect(b.getActiveTrainerId()).toBe(ANDRES);
+  });
+
+  it("JSON corrupto o versión distinta vuelve a la semilla", async () => {
+    storage.setItem("paycoach-demo-v1", "{no es json");
+    let s = await import("@/lib/services");
+    expect(s.listClients(ANDRES)).toHaveLength(7);
+
+    storage.setItem("paycoach-demo-v1", JSON.stringify({ v: 99, state: {} }));
+    vi.resetModules();
+    s = await import("@/lib/services");
+    expect(s.listClients(ANDRES)).toHaveLength(7);
+  });
+
+  it("subscribe notifica y getStoreVersion cambia solo en mutaciones", async () => {
+    const s = await import("@/lib/services");
+    const listener = vi.fn();
+    const off = s.subscribe(listener);
+    const v0 = s.getStoreVersion();
+    s.listClients(ANDRES);
+    s.listPending(ANDRES);
+    s.getClientPortal(s.listClients(ANDRES)[0].client.accessToken);
+    expect(s.getStoreVersion()).toBe(v0);
+    expect(listener).not.toHaveBeenCalled();
+    s.advanceDemoClock(1);
+    expect(s.getStoreVersion()).toBeGreaterThan(v0);
+    expect(listener).toHaveBeenCalledTimes(1);
+    off();
+    s.advanceDemoClock(1);
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("resetDemo borra lo guardado y el entrenador activo", async () => {
+    const s = await import("@/lib/services");
+    s.setActiveTrainer(SOFIA);
+    s.advanceDemoClock(3);
+    s.resetDemo();
+    expect(s.getActiveTrainerId()).toBeNull();
+    expect(JSON.parse(storage.getItem("paycoach-demo-v1")!).state.clockOffsetDays).toBe(0);
+    expect(() => s.setActiveTrainer("nadie")).toThrow();
   });
 });
 
@@ -194,15 +284,6 @@ describe("SINPE manual", () => {
 });
 
 describe("recordatorios y cron", () => {
-  const cronReq = (auth?: string) =>
-    new Request("http://x/api/cron/daily", { headers: auth ? { authorization: auth } : {} });
-
-  it("el cron exige el secreto", async () => {
-    expect((await cronGET(cronReq())).status).toBe(401);
-    expect((await cronGET(cronReq("Bearer mal"))).status).toBe(401);
-    expect((await cronGET(cronReq("Bearer demo-cron"))).status).toBe(200);
-  });
-
   it("manda lo que toca una sola vez por día", async () => {
     const first = await svc.runDailyJob();
     // Seed: Esteban (+3) upcoming, Hugo (1 sesión) upcoming, Rosa de Sofía (-3) overdue.
@@ -211,7 +292,7 @@ describe("recordatorios y cron", () => {
     expect(second.remindersSent).toBe(0);
     const outbox = svc.listOutbox();
     expect(outbox).toHaveLength(3);
-    expect(outbox.every((r) => r.automatic && r.body.includes("/c/"))).toBe(true);
+    expect(outbox.every((r) => r.automatic && r.body.includes("/c/?token="))).toBe(true);
   });
 
   it("recordatorio manual: uno por día; al día no aplica", () => {
@@ -237,7 +318,6 @@ describe("recordatorios y cron", () => {
     results.push(await sent()); // 7 días: sí (1)
     expect(results).toEqual([0, 1]);
     // Forzar 3 automáticos en el periodo y comprobar tope
-    const { db } = await import("@/lib/store/store");
     for (const kind of ["upcoming", "due_today"] as const) {
       db().reminders.push({ id: kind, trainerId: ANDRES, clientId: fer.client.id, kind, to: "+506", body: "", sentOn: "2020-01-01", providerMessageId: "x", automatic: true, period: 0 });
     }

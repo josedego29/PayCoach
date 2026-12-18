@@ -3,7 +3,7 @@
 import type { Payment } from "@/lib/domain/types";
 import { WebhookPayloadError } from "@/lib/payments/mock-gateway";
 import type { WebhookEvent } from "@/lib/payments/types";
-import { applyPaidCoverage, clientOf, db, newId, nowISO } from "@/lib/store/store";
+import { applyPaidCoverage, clientOf, commit, db, newId, nowISO } from "@/lib/store/store";
 
 export type WebhookResult = { duplicate: boolean };
 
@@ -23,6 +23,7 @@ export function processWebhookEvent(event: WebhookEvent): WebhookResult {
   if (data.amountCRC !== session.amountCRC) throw new WebhookPayloadError("El monto no coincide con la sesión");
   if (session.status !== "open") {
     state.processedEvents.add(event.id);
+    commit();
     return { duplicate: true };
   }
 
@@ -50,5 +51,6 @@ export function processWebhookEvent(event: WebhookEvent): WebhookResult {
   session.status = succeeded ? "completed" : "failed";
   if (succeeded) applyPaidCoverage(trainer.id, client.id);
   state.processedEvents.add(event.id);
+  commit();
   return { duplicate: false };
 }

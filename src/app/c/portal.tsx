@@ -1,31 +1,36 @@
-import { notFound } from "next/navigation";
-import type { Metadata } from "next";
-import {
-  formatCRC,
-  formatDate,
-  formatDateTimeCR,
-  METHOD_LABEL,
-} from "@/lib/format";
-import { getClientPortal } from "@/lib/services";
-import { ActionForm, SubmitButton } from "@/components/ActionForm";
+"use client";
+
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { formatCRC, formatDate, formatDateTimeCR, METHOD_LABEL } from "@/lib/format";
+import { getClientPortal, startGatewayCheckout } from "@/lib/services";
+import { ActionButton } from "@/components/ActionButton";
+import { errorMessage } from "@/components/actions";
 import { PaymentStatusBadge, StatusBadge } from "@/components/StatusBadge";
-import { startCheckoutAction } from "./actions";
+import { Skeleton, useDemo } from "@/components/useDemo";
 import { SinpeForm } from "./sinpe-form";
 
-export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Tu plan" };
-
-export default async function ClientPortal({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ token: string }>;
-  searchParams: Promise<{ pago?: string }>;
-}) {
-  const { token } = await params;
-  const { pago } = await searchParams;
+export function ClientPortal() {
+  const router = useRouter();
+  const params = useSearchParams();
+  const token = params.get("token") ?? "";
+  const pago = params.get("pago");
+  const { mounted } = useDemo();
+  if (!mounted) return <Skeleton />;
   const view = getClientPortal(token);
-  if (!view) notFound();
+  if (!view) {
+    return (
+      <main className="mx-auto w-full max-w-md flex-1 space-y-3 px-4 py-10">
+        <h1 className="text-2xl font-bold">Este enlace no es válido</h1>
+        <p className="text-slate-700">
+          En el demo, los datos viven solo en el teléfono donde se creó el enlace. Abrí PayCoach desde este mismo teléfono.
+        </p>
+        <Link href="/" className="inline-block font-semibold text-teal-800 underline">
+          Ir al inicio
+        </Link>
+      </main>
+    );
+  }
   const {
     trainer,
     client,
@@ -97,22 +102,36 @@ export default async function ClientPortal({
         <section className="space-y-3" aria-label="Formas de pago">
           <h2 className="text-lg font-semibold">Pagá</h2>
           {has("card") && (
-            <ActionForm action={startCheckoutAction}>
-              <input type="hidden" name="token" value={token} />
-              <input type="hidden" name="method" value="card" />
-              <SubmitButton full className="!min-h-12 !text-base">
-                Pagar con tarjeta
-              </SubmitButton>
-            </ActionForm>
+            <ActionButton
+              full
+              className="!min-h-12 !text-base"
+              label="Pagar con tarjeta"
+              run={async () => {
+                try {
+                  const { checkoutUrl } = await startGatewayCheckout(token, "card");
+                  router.push(checkoutUrl);
+                  return {};
+                } catch (e) {
+                  return { error: errorMessage(e) };
+                }
+              }}
+            />
           )}
           {has("sinpe_gateway") && (
-            <ActionForm action={startCheckoutAction}>
-              <input type="hidden" name="token" value={token} />
-              <input type="hidden" name="method" value="sinpe" />
-              <SubmitButton full className="!min-h-12 !text-base">
-                Pagar con SINPE Móvil
-              </SubmitButton>
-            </ActionForm>
+            <ActionButton
+              full
+              className="!min-h-12 !text-base"
+              label="Pagar con SINPE Móvil"
+              run={async () => {
+                try {
+                  const { checkoutUrl } = await startGatewayCheckout(token, "sinpe");
+                  router.push(checkoutUrl);
+                  return {};
+                } catch (e) {
+                  return { error: errorMessage(e) };
+                }
+              }}
+            />
           )}
           {has("sinpe_manual") && (
             <div className="rounded-xl border border-slate-200 bg-white p-4">
