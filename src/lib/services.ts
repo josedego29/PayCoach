@@ -5,58 +5,106 @@
 // Toda función que recibe trainerId filtra por él: simula el Row Level Security de Supabase.
 // Un entrenador nunca puede leer ni tocar datos de otro.
 
-import type {
-  Client,
-  ClientStatus,
-  Colones,
-  ISODate,
-  Payment,
-  PaymentMethod,
-  PendingItem,
-  Plan,
-  PlanKind,
-  Reminder,
-  Trainer,
+import {
+  FREE_TIER_CLIENT_LIMIT,
+  type Client,
+  type ClientStatus,
+  type Colones,
+  type ISODate,
+  type Payment,
+  type PaymentMethod,
+  type PendingItem,
+  type Plan,
+  type PlanKind,
+  type Reminder,
+  type Trainer,
 } from "@/lib/domain/types";
+import {
+  automaticReminderFor,
+  buildCsv,
+  clientStatus,
+  crDate,
+  daysOverdue,
+  isValidMonth,
+  manualReminderKind,
+  monthOf,
+  normalizeSinpeReference,
+  normalizeWhatsapp,
+  computeFees,
+} from "@/lib/domain/logic";
+import { getMessageSender } from "@/lib/messaging/sender";
+import { reminderBody } from "@/lib/messaging/templates";
+import { getPaymentProvider, signPayload } from "@/lib/payments/mock-gateway";
+import { MOCK_SIGNATURE_HEADER, type WebhookEvent } from "@/lib/payments/types";
+import {
+  applyPaidCoverage,
+  clientByToken,
+  clientOf,
+  clientsOf,
+  db,
+  newId,
+  nowISO,
+  paymentOf,
+  paymentsOf,
+  periodRemindersOf,
+  planOf,
+  plansOf,
+  remindersOf,
+  resetStore,
+  todayCR,
+} from "@/lib/store/store";
 
-const notImplemented = (): never => {
-  throw new Error("No implementado");
-};
+const GATEWAY_METHODS: PaymentMethod[] = ["card", "sinpe_gateway", "sinpe_manual"];
+
+function methodsFor(trainer: Trainer): PaymentMethod[] {
+  return trainer.tier === "paid" ? GATEWAY_METHODS : ["sinpe_manual"];
+}
+
+function requireTrainer(trainerId: string): Trainer {
+  const trainer = getTrainer(trainerId);
+  if (!trainer) throw new Error("Entrenador no encontrado.");
+  return trainer;
+}
+
+function withStatus(client: Client, today: ISODate): ClientWithStatus | null {
+  const plan = planOf(client.trainerId, client.planId);
+  if (!plan) return null;
+  return { client, plan, status: clientStatus(client, plan, today) };
+}
 
 // ---------- Reloj de la demo ----------
 
 /** Hoy en Costa Rica (America/Costa_Rica), con el desfase de días de la demo aplicado. */
 export function today(): ISODate {
-  return notImplemented();
+  return todayCR();
 }
 
 /** Avanza el reloj de la demo N días (para mostrar vencimientos y recordatorios). */
 export function advanceDemoClock(days: number): ISODate {
-  void days;
-  return notImplemented();
+  if (!Number.isInteger(days)) throw new Error("La cantidad de días debe ser un número entero.");
+  db().clockOffsetDays += days;
+  return todayCR();
 }
 
 /** Vuelve a los datos semilla y reloj real. */
 export function resetDemo(): void {
-  return notImplemented();
+  resetStore();
 }
 
 // ---------- Entrenadores ----------
 
 export function listTrainers(): Trainer[] {
-  return notImplemented();
+  return db().trainers;
 }
 
 export function getTrainer(trainerId: string): Trainer | null {
-  void trainerId;
-  return notImplemented();
+  return db().trainers.find((t) => t.id === trainerId) ?? null;
 }
 
 // ---------- Planes ----------
 
 export function listPlans(trainerId: string): Plan[] {
-  void trainerId;
-  return notImplemented();
+  return plansOf(trainerId);
 }
 
 export interface CreatePlanInput {
@@ -68,9 +116,26 @@ export interface CreatePlanInput {
 
 /** Lanza Error con mensaje en español si los datos no son válidos. */
 export function createPlan(trainerId: string, input: CreatePlanInput): Plan {
-  void trainerId;
-  void input;
-  return notImplemented();
+  requireTrainer(trainerId);
+  const name = input.name?.trim();
+  if (!name) throw new Error("Ponele un nombre al plan.");
+  if (input.kind !== "monthly" && input.kind !== "sessions") throw new Error("Tipo de plan inválido.");
+  if (!Number.isInteger(input.priceCRC) || input.priceCRC <= 0) {
+    throw new Error("El precio debe ser un monto en colones mayor a cero.");
+  }
+  if (input.kind === "sessions" && (!Number.isInteger(input.sessionCount) || (input.sessionCount ?? 0) <= 0)) {
+    throw new Error("Indicá cuántas sesiones incluye el paquete.");
+  }
+  const plan: Plan = {
+    id: newId("plan"),
+    trainerId,
+    name,
+    kind: input.kind,
+    priceCRC: input.priceCRC,
+    sessionCount: input.kind === "sessions" ? input.sessionCount : null,
+  };
+  db().plans.push(plan);
+  return plan;
 }
 
 // ---------- Clientes ----------
@@ -82,14 +147,15 @@ export interface ClientWithStatus {
 }
 
 export function listClients(trainerId: string): ClientWithStatus[] {
-  void trainerId;
-  return notImplemented();
+  const t = todayCR();
+  return clientsOf(trainerId)
+    .map((c) => withStatus(c, t))
+    .filter((x): x is ClientWithStatus => x !== null);
 }
 
 export function getClient(trainerId: string, clientId: string): ClientWithStatus | null {
-  void trainerId;
-  void clientId;
-  return notImplemented();
+  const client = clientOf(trainerId, clientId);
+  return client ? withStatus(client, todayCR()) : null;
 }
 
 export interface CreateClientInput {
@@ -105,31 +171,98 @@ export interface CreateClientInput {
  * en plan gratis, plan de otro entrenador, o WhatsApp inválido.
  */
 export function createClient(trainerId: string, input: CreateClientInput): Client {
-  void trainerId;
-  void input;
-  return notImplemented();
+  const trainer = requireTrainer(trainerId);
+  const name = input.name?.trim();
+  if (!name) throw new Error("Ponele el nombre al cliente.");
+  const whatsapp = normalizeWhatsapp(input.whatsapp ?? "");
+  if (!whatsapp) throw new Error("El WhatsApp no es válido. Usá 8 dígitos, por ejemplo 8888-7777.");
+  const plan = planOf(trainerId, input.planId);
+  if (!plan) throw new Error("El plan elegido no existe.");
+  if (!GATEWAY_METHODS.includes(input.preferredMethod)) throw new Error("Método de pago inválido.");
+  if (!methodsFor(trainer).includes(input.preferredMethod)) {
+    throw new Error("El plan gratis solo permite SINPE manual. Pasate al plan pagado para cobrar con tarjeta o SINPE automático.");
+  }
+  if (trainer.tier === "free" && clientsOf(trainerId).length >= FREE_TIER_CLIENT_LIMIT) {
+    throw new Error(`El plan gratis permite hasta ${FREE_TIER_CLIENT_LIMIT} clientes. Pasate al plan pagado para agregar más.`);
+  }
+  const id = newId("client");
+  const client: Client = {
+    id,
+    trainerId,
+    name,
+    whatsapp,
+    planId: plan.id,
+    accessToken: crypto.randomUUID(),
+    preferredMethod: input.preferredMethod,
+    paidThrough: null,
+    sessionsRemaining: plan.kind === "sessions" ? 0 : null,
+    gatewayCustomerId: input.preferredMethod === "sinpe_manual" ? null : `cus_mock_${id}`,
+    gatewaySubscriptionId: null,
+    createdAt: nowISO(),
+  };
+  db().clients.push(client);
+  return client;
 }
 
 /** Descuenta una sesión (planes de sesiones). Lanza Error si no quedan. */
 export function recordSession(trainerId: string, clientId: string): Client {
-  void trainerId;
-  void clientId;
-  return notImplemented();
+  const found = getClient(trainerId, clientId);
+  if (!found) throw new Error("Cliente no encontrado.");
+  if (found.plan.kind !== "sessions") throw new Error("Este cliente tiene mensualidad, no paquete de sesiones.");
+  const left = found.client.sessionsRemaining ?? 0;
+  if (left <= 0) throw new Error("Este cliente no tiene sesiones disponibles.");
+  found.client.sessionsRemaining = left - 1;
+  return found.client;
 }
 
 // ---------- Pendientes y recordatorios ----------
 
 /** Vencidos primero (más días de atraso arriba), luego por vencer. */
 export function listPending(trainerId: string): PendingItem[] {
-  void trainerId;
-  return notImplemented();
+  const t = todayCR();
+  const items: PendingItem[] = [];
+  for (const { client, plan, status } of listClients(trainerId)) {
+    if (status === "al_dia") continue;
+    const reminders = remindersOf(trainerId, client.id);
+    items.push({
+      client,
+      plan,
+      status,
+      daysOverdue: daysOverdue(client, plan, t),
+      amountDueCRC: plan.priceCRC,
+      lastReminder: reminders.length ? reminders[reminders.length - 1] : null,
+    });
+  }
+  const rank = (i: PendingItem) => (i.status === "vencido" ? 0 : 1);
+  return items.sort((a, b) => rank(a) - rank(b) || (b.daysOverdue ?? 0) - (a.daysOverdue ?? 0));
+}
+
+function sentToday(trainerId: string, clientId: string, t: ISODate): boolean {
+  return remindersOf(trainerId, clientId).some((r) => r.sentOn === t);
+}
+
+function dispatchReminder(client: Client, plan: Plan, trainer: Trainer, kind: Reminder["kind"], automatic: boolean, t: ISODate) {
+  return getMessageSender().send({
+    trainerId: trainer.id,
+    clientId: client.id,
+    kind,
+    to: client.whatsapp,
+    body: reminderBody({ kind, client, plan, trainer }),
+    sentOn: t,
+    automatic,
+  });
 }
 
 /** Recordatorio manual desde la lista. Respeta el límite de uno por cliente por día. */
 export function sendReminderNow(trainerId: string, clientId: string): Reminder {
-  void trainerId;
-  void clientId;
-  return notImplemented();
+  const trainer = requireTrainer(trainerId);
+  const found = getClient(trainerId, clientId);
+  if (!found) throw new Error("Cliente no encontrado.");
+  const t = todayCR();
+  const kind = manualReminderKind({ today: t, plan: found.plan, client: found.client });
+  if (!kind) throw new Error("Este cliente está al día, no hace falta recordarle.");
+  if (sentToday(trainerId, clientId, t)) throw new Error("Ya le mandaste un recordatorio a este cliente hoy.");
+  return dispatchReminder(found.client, found.plan, trainer, kind, false, t);
 }
 
 export interface DailyJobResult {
@@ -139,55 +272,90 @@ export interface DailyJobResult {
 }
 
 /** Cron diario: arma pendientes de TODOS los entrenadores y manda los recordatorios que tocan. */
-export function runDailyJob(): Promise<DailyJobResult> {
-  return notImplemented();
+export async function runDailyJob(): Promise<DailyJobResult> {
+  const t = todayCR();
+  let remindersSent = 0;
+  let skipped = 0;
+  for (const trainer of listTrainers()) {
+    for (const { client, plan, status } of listClients(trainer.id)) {
+      if (status === "al_dia") continue;
+      const kind = automaticReminderFor({
+        today: t,
+        plan,
+        client,
+        periodReminders: periodRemindersOf(trainer.id, client.id),
+        sentToday: sentToday(trainer.id, client.id, t),
+      });
+      if (!kind) {
+        skipped++;
+        continue;
+      }
+      dispatchReminder(client, plan, trainer, kind, true, t);
+      remindersSent++;
+    }
+  }
+  return { ranOn: t, remindersSent, skipped };
 }
 
 /** Bandeja simulada de WhatsApp (todos los mensajes salientes), más recientes primero. */
 export function listOutbox(): Reminder[] {
-  return notImplemented();
+  return [...db().reminders].reverse();
 }
 
 // ---------- Pagos ----------
 
 export function listPayments(trainerId: string, clientId?: string): Payment[] {
-  void trainerId;
-  void clientId;
-  return notImplemented();
+  return paymentsOf(trainerId)
+    .filter((p) => !clientId || p.clientId === clientId)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
 /** Pagos con status "pending_confirmation" (SINPE manual por confirmar). */
 export function listAwaitingConfirmation(trainerId: string): Payment[] {
-  void trainerId;
-  return notImplemented();
+  return paymentsOf(trainerId).filter((p) => p.status === "pending_confirmation");
 }
 
 /** Total cobrado (status paid) en el mes YYYY-MM, por fecha de confirmación. */
 export function monthTotal(trainerId: string, month: string): Colones {
-  void trainerId;
-  void month;
-  return notImplemented();
+  return paidInMonth(trainerId, month).reduce((sum, p) => sum + p.amountCRC, 0);
+}
+
+function paidInMonth(trainerId: string, month: string): Payment[] {
+  return paymentsOf(trainerId)
+    .filter((p) => p.status === "paid" && p.confirmedAt !== null && monthOf(crDate(p.confirmedAt)) === month)
+    .sort((a, b) => (a.confirmedAt ?? "").localeCompare(b.confirmedAt ?? ""));
+}
+
+function pendingManual(trainerId: string, paymentId: string): Payment {
+  const payment = paymentOf(trainerId, paymentId);
+  if (!payment) throw new Error("Pago no encontrado.");
+  if (payment.method !== "sinpe_manual" || payment.status !== "pending_confirmation") {
+    throw new Error("Este pago ya no está pendiente de confirmación.");
+  }
+  return payment;
 }
 
 /** El entrenador confirma un SINPE manual: marca pagado y extiende cobertura. */
 export function confirmManualPayment(trainerId: string, paymentId: string): Payment {
-  void trainerId;
-  void paymentId;
-  return notImplemented();
+  const payment = pendingManual(trainerId, paymentId);
+  applyPaidCoverage(trainerId, payment.clientId);
+  payment.status = "paid";
+  payment.confirmedAt = nowISO();
+  return payment;
 }
 
 /** El entrenador rechaza un SINPE manual (no le llegó). */
 export function rejectManualPayment(trainerId: string, paymentId: string): Payment {
-  void trainerId;
-  void paymentId;
-  return notImplemented();
+  const payment = pendingManual(trainerId, paymentId);
+  payment.status = "failed";
+  return payment;
 }
 
 /** CSV del mes YYYY-MM: fecha, cliente, monto, método, referencia, comisiones. */
 export function monthlyReportCsv(trainerId: string, month: string): string {
-  void trainerId;
-  void month;
-  return notImplemented();
+  if (!isValidMonth(month)) throw new Error("El mes debe tener el formato AAAA-MM.");
+  const names = new Map(clientsOf(trainerId).map((c) => [c.id, c.name]));
+  return buildCsv(paidInMonth(trainerId, month).map((payment) => ({ payment, clientName: names.get(payment.clientId) ?? "" })));
 }
 
 // ---------- Enlace del cliente (/c/[token]) ----------
@@ -204,25 +372,78 @@ export interface ClientPortalView {
 }
 
 export function getClientPortal(accessToken: string): ClientPortalView | null {
-  void accessToken;
-  return notImplemented();
+  const client = accessToken ? clientByToken(accessToken) : undefined;
+  if (!client) return null;
+  const trainer = getTrainer(client.trainerId);
+  const found = withStatus(client, todayCR());
+  if (!trainer || !found) return null;
+  return {
+    trainer,
+    client,
+    plan: found.plan,
+    status: found.status,
+    amountDueCRC: found.plan.priceCRC,
+    availableMethods: methodsFor(trainer),
+    payments: listPayments(trainer.id, client.id),
+  };
 }
 
 /** El cliente reporta un SINPE al número del entrenador. Crea Payment pending_confirmation. */
 export function submitManualSinpe(accessToken: string, reference: string): Payment {
-  void accessToken;
-  void reference;
-  return notImplemented();
+  const portal = getClientPortal(accessToken);
+  if (!portal) throw new Error("Este enlace no es válido.");
+  const ref = normalizeSinpeReference(reference ?? "");
+  if (!ref) throw new Error("La referencia debe tener entre 6 y 30 letras o números.");
+  const mine = paymentsOf(portal.trainer.id);
+  if (mine.some((p) => p.status !== "failed" && p.method === "sinpe_manual" && p.reference.toLowerCase() === ref.toLowerCase())) {
+    throw new Error("Esa referencia ya fue usada. Revisá el comprobante de tu SINPE.");
+  }
+  if (mine.some((p) => p.clientId === portal.client.id && p.status === "pending_confirmation")) {
+    throw new Error("Ya tenés un pago esperando confirmación de tu entrenador.");
+  }
+  const payment: Payment = {
+    id: newId("pay"),
+    trainerId: portal.trainer.id,
+    clientId: portal.client.id,
+    amountCRC: portal.amountDueCRC,
+    method: "sinpe_manual",
+    status: "pending_confirmation",
+    reference: ref,
+    fees: null,
+    createdAt: nowISO(),
+    confirmedAt: null,
+  };
+  db().payments.push(payment);
+  return payment;
 }
 
 /** El cliente inicia pago con tarjeta o SINPE vía pasarela. Devuelve la URL del checkout. */
-export function startGatewayCheckout(
+export async function startGatewayCheckout(
   accessToken: string,
   method: "card" | "sinpe",
 ): Promise<{ checkoutUrl: string }> {
-  void accessToken;
-  void method;
-  return notImplemented();
+  const portal = getClientPortal(accessToken);
+  if (!portal) throw new Error("Este enlace no es válido.");
+  if (method !== "card" && method !== "sinpe") throw new Error("Método de pago inválido.");
+  const { trainer, client, plan } = portal;
+  if (trainer.tier !== "paid" || !trainer.merchantAccountId) {
+    throw new Error("Tu entrenador no tiene activado el pago con tarjeta ni SINPE automático. Pagá por SINPE manual.");
+  }
+  const provider = getPaymentProvider();
+  if (!client.gatewayCustomerId || (method === "card" && plan.kind === "monthly" && !client.gatewaySubscriptionId)) {
+    const sub = await provider.createSubscription({ trainer, client, plan });
+    client.gatewayCustomerId = sub.customerId;
+    if (method === "card" && plan.kind === "monthly") client.gatewaySubscriptionId = sub.subscriptionId;
+  }
+  const session = await provider.createCheckout({
+    trainer,
+    client,
+    amountCRC: portal.amountDueCRC,
+    method,
+    description: `${plan.name} - ${trainer.name}`,
+    returnUrl: `/c/${client.accessToken}`,
+  });
+  return { checkoutUrl: session.checkoutUrl };
 }
 
 // ---------- Pasarela simulada (/mock-gateway/checkout/[sessionId]) ----------
@@ -238,8 +459,20 @@ export interface MockCheckoutView {
 }
 
 export function getMockCheckout(sessionId: string): MockCheckoutView | null {
-  void sessionId;
-  return notImplemented();
+  const s = db().checkoutSessions.get(sessionId);
+  if (!s) return null;
+  const trainer = getTrainer(s.trainerId);
+  const client = clientOf(s.trainerId, s.clientId);
+  if (!trainer || !client) return null;
+  return {
+    sessionId: s.sessionId,
+    trainerName: trainer.name,
+    clientName: client.name,
+    amountCRC: s.amountCRC,
+    method: s.method,
+    returnUrl: s.returnUrl,
+    status: s.status,
+  };
 }
 
 /**
@@ -247,13 +480,41 @@ export function getMockCheckout(sessionId: string): MockCheckoutView | null {
  * (por HTTP real a baseUrl, para ejercitar la verificación de firma e idempotencia).
  * outcome "fail" simula tarjeta rechazada.
  */
-export function completeMockCheckout(
+export async function completeMockCheckout(
   sessionId: string,
   outcome: "succeed" | "fail",
   baseUrl: string,
 ): Promise<MockCheckoutView> {
-  void sessionId;
-  void outcome;
-  void baseUrl;
-  return notImplemented();
+  const session = db().checkoutSessions.get(sessionId);
+  if (!session) throw new Error("La sesión de pago no existe.");
+  const view = getMockCheckout(sessionId);
+  if (!view) throw new Error("La sesión de pago no existe.");
+  if (session.status !== "open") return view;
+
+  const fees = computeFees(session.amountCRC);
+  const event: WebhookEvent = {
+    id: `evt_${crypto.randomUUID()}`,
+    type: outcome === "succeed" ? "payment.succeeded" : "payment.failed",
+    data: {
+      sessionId,
+      merchantAccountId: session.merchantAccountId,
+      clientId: session.clientId,
+      amountCRC: session.amountCRC,
+      method: session.method,
+      reference:
+        session.method === "card"
+          ? `ch_mock_${crypto.randomUUID().replace(/-/g, "").slice(0, 14)}`
+          : `SINPE${Math.floor(10_000_000 + Math.random() * 89_999_999)}`,
+      gatewayFeeCRC: fees.gatewayFeeCRC,
+      platformFeeCRC: fees.platformFeeCRC,
+    },
+  };
+  const rawBody = JSON.stringify(event);
+  const res = await fetch(`${baseUrl.replace(/\/$/, "")}/api/webhooks/payments`, {
+    method: "POST",
+    headers: { "content-type": "application/json", [MOCK_SIGNATURE_HEADER]: signPayload(rawBody) },
+    body: rawBody,
+  });
+  if (!res.ok) throw new Error("La pasarela simulada no pudo notificar el pago. Intentá de nuevo.");
+  return getMockCheckout(sessionId) ?? view;
 }

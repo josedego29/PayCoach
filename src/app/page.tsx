@@ -1,69 +1,50 @@
-import Image from "next/image";
+import { DemoBar } from "@/components/DemoBar";
+import { listTrainers } from "@/lib/services";
+import { selectTrainer } from "./actions";
+
+export const dynamic = "force-dynamic";
 
 export default function Home() {
+  const trainers = listTrainers();
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <>
+      <DemoBar />
+      <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-8">
+        <h1 className="text-3xl font-bold tracking-tight">PayCoach</h1>
+        <p className="mt-2 text-lg text-slate-700">
+          Cobrá a tus clientes sin perseguirlos: tarjeta, SINPE Móvil y recordatorios por WhatsApp.
+        </p>
+        <p className="mt-3 text-sm text-slate-600">
+          Esto es un demo para validar la idea con entrenadores. Los pagos, los mensajes de WhatsApp y los datos son
+          simulados: no se cobra nada ni se manda nada de verdad.
+        </p>
+
+        <h2 className="mt-8 text-xl font-semibold">Elegí con quién probar</h2>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          {trainers.map((t) => (
+            <form key={t.id} action={selectTrainer} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+              <input type="hidden" name="trainerId" value={t.id} />
+              <p className="text-lg font-semibold">{t.name}</p>
+              <p className="text-sm text-slate-600">
+                {t.tier === "paid"
+                  ? "Plan pagado: clientes ilimitados, tarjeta y SINPE automático."
+                  : "Plan gratis: hasta 3 clientes, SINPE manual."}
+              </p>
+              <button className="mt-3 min-h-11 w-full rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800">
+                Entrar como {t.name.split(" ")[0]}
+              </button>
+            </form>
+          ))}
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
+
+        <h2 className="mt-8 text-xl font-semibold">Qué podés probar</h2>
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-slate-700">
+          <li>Ver quién debe plata y mandarle un recordatorio con un toque.</li>
+          <li>Abrir el enlace de un cliente y pagar con la pasarela simulada.</li>
+          <li>Avanzar el reloj del demo para ver vencimientos y correr el cron diario.</li>
+          <li>Revisar la bandeja de WhatsApp simulada y su costo estimado.</li>
+        </ul>
       </main>
-    </div>
+    </>
   );
 }
