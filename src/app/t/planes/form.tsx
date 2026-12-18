@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ActionForm, SubmitButton } from "@/components/ActionForm";
-import { errorMessage } from "@/components/actions";
+import { errorMessage } from "@/components/run-action";
 import { useRequiredTrainer } from "@/components/useDemo";
 import type { PlanKind } from "@/lib/domain/types";
 import { formatCRC } from "@/lib/format";
@@ -53,7 +53,7 @@ export function Plans() {
               return { error: errorMessage(e), values };
             }
             setKind("monthly");
-            return { ok: "Plan creado.", values: { kind: "monthly" } };
+            return { ok: "Plan creado", values: { kind: "monthly" } };
           }}
         >
           {(s) => (

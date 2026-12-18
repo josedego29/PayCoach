@@ -17,7 +17,7 @@ export function WhatsAppInbox() {
       <DemoBar />
       <main className="mx-auto w-full max-w-md flex-1 px-4 py-6">
         <h1 className="text-2xl font-bold">WhatsApp simulado</h1>
-        <Link href="/t/" className="text-sm font-semibold text-teal-800 underline">
+        <Link prefetch={false} href="/t/" className="text-sm font-semibold text-teal-800 underline">
           Volver al panel
         </Link>
         <p className="mt-1 text-sm text-slate-700">

@@ -165,7 +165,8 @@ try {
   await caseRun(browser, "d. recordatorio llega a WhatsApp y se repite con error", IPHONE, "d", async (page) => {
     await login(page, "Andrés");
     await rowWith(page, "Fernanda Castro", "Enviar recordatorio").getByRole("button", { name: "Enviar recordatorio" }).click();
-    await page.getByText("Recordatorio enviado.").waitFor();
+    // El éxito ahora sale en el toast global (role="status"), no inline.
+    await page.getByRole("status").getByText("Recordatorio enviado a Fernanda Castro").waitFor();
     await goto(page, "/demo/whatsapp/");
     const body = await page.locator("main").innerText();
     assert(body.includes(`${ORIGIN}/PayCoach/c/?token=`), "la bandeja no tiene el enlace absoluto /PayCoach/c/?token=");

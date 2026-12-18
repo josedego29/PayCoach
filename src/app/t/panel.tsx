@@ -14,7 +14,7 @@ import {
   today,
 } from "@/lib/services";
 import { ActionButton } from "@/components/ActionButton";
-import { attempt } from "@/components/actions";
+import { attempt } from "@/components/run-action";
 import { InstallPrompt } from "@/components/InstallPrompt";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useRequiredTrainer } from "@/components/useDemo";
@@ -63,11 +63,11 @@ export function Panel() {
                 <p className="mb-3 text-sm text-slate-600">Revisá que te haya llegado a tu SINPE antes de confirmar.</p>
                 <div className="flex flex-wrap items-start gap-2">
                   <ActionButton
-                    run={() => attempt(() => confirmManualPayment(trainer.id, p.id), "Pago confirmado.")}
+                    run={() => attempt(() => confirmManualPayment(trainer.id, p.id), `Pago confirmado: ${formatCRC(p.amountCRC)} de ${nameById.get(p.clientId) ?? "cliente"}`)}
                     label="Confirmar"
                   />
                   <ActionButton
-                    run={() => attempt(() => rejectManualPayment(trainer.id, p.id), "Listo, lo marcamos como no recibido.")}
+                    run={() => attempt(() => rejectManualPayment(trainer.id, p.id), "Marcado como no recibido")}
                     label="No me llegó"
                     variant="danger"
                   />
@@ -99,7 +99,7 @@ export function Panel() {
               return (
                 <li key={p.client.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
                   <div className="flex items-start justify-between gap-2">
-                    <Link href={`/t/cliente/?id=${p.client.id}`} className="font-semibold text-teal-800 underline-offset-2 hover:underline">
+                    <Link prefetch={false} href={`/t/cliente/?id=${p.client.id}`} className="font-semibold text-teal-800 underline-offset-2 hover:underline">
                       {p.client.name}
                     </Link>
                     <StatusBadge status={p.status} />
@@ -113,7 +113,7 @@ export function Panel() {
                       : "Sin recordatorios todavía"}
                   </p>
                   <ActionButton
-                    run={() => attempt(() => sendReminderNow(trainer.id, p.client.id), "Recordatorio enviado.")}
+                    run={() => attempt(() => sendReminderNow(trainer.id, p.client.id), `Recordatorio enviado a ${p.client.name}`)}
                     label="Enviar recordatorio"
                     variant="secondary"
                   />
@@ -129,14 +129,14 @@ export function Panel() {
           <h2 id="sec-clients" className="text-lg font-semibold">
             Clientes ({clients.length})
           </h2>
-          <Link href="/t/clientes/nuevo/" className="text-sm font-semibold text-teal-800 hover:underline">
+          <Link prefetch={false} href="/t/clientes/nuevo/" className="text-sm font-semibold text-teal-800 hover:underline">
             + Nuevo cliente
           </Link>
         </div>
         <ul className="mt-2 divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
           {clients.map(({ client, plan, status }) => (
             <li key={client.id}>
-              <Link href={`/t/cliente/?id=${client.id}`} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50">
+              <Link prefetch={false} href={`/t/cliente/?id=${client.id}`} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50">
                 <span>
                   <span className="block font-medium">{client.name}</span>
                   <span className="block text-xs text-slate-600">

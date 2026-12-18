@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useFormStatus } from "react-dom";
+import { showToast } from "./toast";
 
 export type ActionState = {
   error?: string;
@@ -23,7 +24,9 @@ export function ActionForm({
 }) {
   const [state, setState] = useState<ActionState>({});
   async function formAction(fd: FormData) {
-    setState((await action(fd)) ?? {});
+    const next = (await action(fd)) ?? {};
+    if (next.ok) showToast(next.ok);
+    setState(next.ok ? { ...next, ok: undefined } : next);
   }
   return (
     <form action={formAction} className={className}>
@@ -31,11 +34,6 @@ export function ActionForm({
       {state.error && (
         <p role="alert" className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-800">
           {state.error}
-        </p>
-      )}
-      {state.ok && (
-        <p role="status" className="mt-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-800">
-          {state.ok}
         </p>
       )}
     </form>

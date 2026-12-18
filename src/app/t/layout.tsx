@@ -22,6 +22,7 @@ export default function TrainerLayout({ children }: { children: React.ReactNode 
             <div className="mx-auto flex max-w-3xl gap-1 overflow-x-auto px-2">
               {NAV.map((n) => (
                 <Link
+                  prefetch={false}
                   key={n.href}
                   href={n.href}
                   className="whitespace-nowrap px-3 py-3 text-sm font-medium text-slate-700 hover:text-teal-800"

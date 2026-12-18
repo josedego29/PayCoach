@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ActionButton } from "@/components/ActionButton";
-import { attempt } from "@/components/actions";
+import { attempt } from "@/components/run-action";
 import { CopyButton } from "@/components/CopyButton";
 import { PaymentStatusBadge, StatusBadge } from "@/components/StatusBadge";
 import { useRequiredTrainer } from "@/components/useDemo";
@@ -19,7 +19,7 @@ export function ClientDetail() {
     return (
       <div className="space-y-3">
         <h1 className="text-2xl font-bold">Cliente no encontrado</h1>
-        <Link href="/t/" className="font-semibold text-teal-800 underline">
+        <Link prefetch={false} href="/t/" className="font-semibold text-teal-800 underline">
           Volver al panel
         </Link>
       </div>
@@ -52,7 +52,7 @@ export function ClientDetail() {
           <h2 className="font-semibold">Sesiones</h2>
           <p className="mb-3 text-sm text-slate-600">Descontá una sesión cuando el cliente entrene.</p>
           <ActionButton
-            run={() => attempt(() => recordSession(trainer.id, client.id), "Sesión descontada.")}
+            run={() => attempt(() => recordSession(trainer.id, client.id), "Sesión descontada")}
             label="Descontar sesión"
           />
         </section>

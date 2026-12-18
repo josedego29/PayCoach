@@ -2,7 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/ActionForm";
-import { errorMessage } from "@/components/actions";
+import { errorMessage } from "@/components/run-action";
+import { showToast } from "@/components/toast";
 import { useRequiredTrainer } from "@/components/useDemo";
 import type { PaymentMethod } from "@/lib/domain/types";
 import { FREE_TIER_CLIENT_LIMIT } from "@/lib/domain/types";
@@ -49,6 +50,7 @@ export function NewClient() {
             } catch (e) {
               return { error: errorMessage(e), values };
             }
+            showToast("Cliente agregado");
             router.push(`/t/cliente/?id=${id}`);
           }}
         >

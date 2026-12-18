@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { formatCRC, formatDate, formatDateTimeCR, METHOD_LABEL } from "@/lib/format";
 import { getClientPortal, startGatewayCheckout } from "@/lib/services";
 import { ActionButton } from "@/components/ActionButton";
-import { errorMessage } from "@/components/actions";
+import { errorMessage } from "@/components/run-action";
 import { PaymentStatusBadge, StatusBadge } from "@/components/StatusBadge";
 import { Skeleton, useDemo } from "@/components/useDemo";
 import { SinpeForm } from "./sinpe-form";

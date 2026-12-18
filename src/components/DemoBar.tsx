@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { formatDate } from "@/lib/format";
 import { advanceDemoClock, listTrainers, resetDemo, runDailyJob, setActiveTrainer, today } from "@/lib/services";
 import { ActionForm, SubmitButton, type ActionState } from "./ActionForm";
-import { errorMessage } from "./actions";
+import { errorMessage } from "./run-action";
+import { showToast } from "./toast";
 import { useTrainer } from "./useDemo";
 
 async function runCron(): Promise<ActionState> {
@@ -60,12 +61,13 @@ export function DemoBar() {
             className={btn}
             onClick={() => {
               resetDemo();
+              showToast("Demo reiniciado");
               router.replace("/");
             }}
           >
             Reiniciar demo
           </button>
-          <Link href="/demo/whatsapp/" className={`${btn} inline-flex items-center`}>
+          <Link prefetch={false} href="/demo/whatsapp/" className={`${btn} inline-flex items-center`}>
             WhatsApp simulado
           </Link>
         </div>

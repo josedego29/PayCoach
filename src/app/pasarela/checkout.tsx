@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { formatCRC } from "@/lib/format";
 import { completeMockCheckout, getMockCheckout } from "@/lib/services";
 import { ActionButton } from "@/components/ActionButton";
-import { errorMessage } from "@/components/actions";
+import { errorMessage } from "@/components/run-action";
 import { Skeleton, useDemo } from "@/components/useDemo";
 
 const field = "mt-1 block min-h-11 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-slate-700";

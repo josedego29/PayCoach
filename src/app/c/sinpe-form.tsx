@@ -1,7 +1,7 @@
 "use client";
 
 import { ActionForm, SubmitButton } from "@/components/ActionForm";
-import { errorMessage } from "@/components/actions";
+import { errorMessage } from "@/components/run-action";
 import { submitManualSinpe } from "@/lib/services";
 
 export function SinpeForm({ token }: { token: string }) {
@@ -15,7 +15,7 @@ export function SinpeForm({ token }: { token: string }) {
         } catch (e) {
           return { error: errorMessage(e), values: { reference } };
         }
-        return { ok: "Tu entrenador va a confirmar el pago." };
+        return { ok: "Listo: tu entrenador va a confirmar el pago" };
       }}
     >
       {(s) => (
