@@ -335,6 +335,33 @@ await check("k. Sin scroll horizontal en 390px: /t y /c/[token]", async () => {
   await mobile.close();
 });
 
+// l. Sin pago doble (SINPE pendiente de Gabriel)
+await check("l. Sin pago doble: con SINPE pendiente no hay métodos de pago; 'No me llegó' los devuelve", async () => {
+  await resetDemo(page); // independiente del caso b, que confirma el primer SINPE de la lista
+  await loginAs(page, "Andrés");
+  const gabrielToken = await portalTokenFor(page, "client_gabriel");
+  await openPortal(page, gabrielToken);
+  let txt = await page.locator("body").innerText();
+  assert(txt.includes("Ya reportaste un SINPE"), "no aparece 'Ya reportaste un SINPE' en el enlace de Gabriel");
+  assert(!txt.includes("Pagar con tarjeta"), "ofrece 'Pagar con tarjeta' con un SINPE pendiente");
+  assert(!txt.includes("Pagar con SINPE Móvil"), "ofrece 'Pagar con SINPE Móvil' con un SINPE pendiente");
+  assert((await page.getByLabel(/Número de referencia/i).count()) === 0, "muestra 'Número de referencia' con un SINPE pendiente");
+
+  await page.goto(`${BASE}/t`);
+  const row = page.locator("#sec-sinpe").locator("..").locator("li").filter({ hasText: "Gabriel" });
+  assert((await row.count()) > 0, "no aparece el SINPE de Gabriel en /t");
+  await row.getByRole("button", { name: "No me llegó" }).click();
+  await page.waitForLoadState("networkidle");
+
+  await openPortal(page, gabrielToken);
+  txt = await page.locator("body").innerText();
+  assert(!txt.includes("Ya reportaste un SINPE"), "tras 'No me llegó' sigue apareciendo 'Ya reportaste un SINPE'");
+  assert(
+    txt.includes("Pagar con tarjeta") || txt.includes("Pagar con SINPE Móvil") || txt.includes("SINPE Móvil a tu entrenador"),
+    "tras 'No me llegó' no vuelven los métodos de pago",
+  );
+});
+
 await browser.close();
 console.log(failed === 0 ? "RESULTADO: todos los casos pasaron" : `RESULTADO: ${failed} caso(s) fallaron`);
 process.exit(failed === 0 ? 0 : 1);

@@ -366,8 +366,13 @@ export interface ClientPortalView {
   plan: Plan;
   status: ClientStatus;
   amountDueCRC: Colones;
-  /** Métodos que el cliente puede usar según el plan del entrenador. */
+  /**
+   * Métodos que el cliente puede usar según el plan del entrenador.
+   * VACÍO mientras haya un pago pendingConfirmation: no se ofrece pagar dos veces.
+   */
   availableMethods: PaymentMethod[];
+  /** SINPE manual reportado y aún sin confirmar por el entrenador, o null. */
+  pendingPayment: Payment | null;
   payments: Payment[];
 }
 
@@ -377,14 +382,17 @@ export function getClientPortal(accessToken: string): ClientPortalView | null {
   const trainer = getTrainer(client.trainerId);
   const found = withStatus(client, todayCR());
   if (!trainer || !found) return null;
+  const payments = listPayments(trainer.id, client.id);
+  const pendingPayment = payments.find((p) => p.status === "pending_confirmation") ?? null;
   return {
     trainer,
     client,
     plan: found.plan,
     status: found.status,
     amountDueCRC: found.plan.priceCRC,
-    availableMethods: methodsFor(trainer),
-    payments: listPayments(trainer.id, client.id),
+    availableMethods: pendingPayment ? [] : methodsFor(trainer),
+    pendingPayment,
+    payments,
   };
 }
 
@@ -425,6 +433,7 @@ export async function startGatewayCheckout(
   const portal = getClientPortal(accessToken);
   if (!portal) throw new Error("Este enlace no es válido.");
   if (method !== "card" && method !== "sinpe") throw new Error("Método de pago inválido.");
+  if (portal.pendingPayment) throw new Error("Ya tenés un pago por confirmar. Esperá a que tu entrenador lo revise.");
   const { trainer, client, plan } = portal;
   if (trainer.tier !== "paid" || !trainer.merchantAccountId) {
     throw new Error("Tu entrenador no tiene activado el pago con tarjeta ni SINPE automático. Pagá por SINPE manual.");

@@ -60,6 +60,11 @@ Fuera de alcance: agenda, rutinas, panel de ingresos, facturación electrónica,
   aquí: {enlace}". Costo estimado mostrado: US$0,0113 por mensaje.
 - **SINPE manual**: el cliente envía la referencia (6 a 30 caracteres alfanuméricos); se crea un
   pago `pending_confirmation`. Una referencia ya usada por el mismo entrenador se rechaza.
+- **Sin pago doble**: mientras el cliente tenga un pago `pending_confirmation`, su enlace no ofrece
+  ningún método de pago (`availableMethods` vacío) y muestra "Ya reportaste un SINPE de ₡X el
+  DD/MM. Tu entrenador lo está revisando." El servidor también lo impone: `startGatewayCheckout`
+  y `submitManualSinpe` lanzan Error. Si el entrenador lo rechaza ("No me llegó"), los métodos
+  vuelven a aparecer.
 
 ## Datos semilla
 

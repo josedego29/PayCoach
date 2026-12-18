@@ -31,8 +31,8 @@ y "Correr cron diario" para mostrar vencimientos y recordatorios sin esperar.
 ## Chequeos
 
 ```bash
-npm run typecheck && npm run lint && npm test     # 42 pruebas unitarias
-PORT=3100 npm start &  BASE_URL=http://localhost:3100 npm run e2e   # 16 casos de punta a punta
+npm run typecheck && npm run lint && npm test     # 45 pruebas unitarias
+PORT=3100 npm start &  BASE_URL=http://localhost:3100 npm run e2e   # 17 casos de punta a punta
 ```
 
 ## Simulado vs. real

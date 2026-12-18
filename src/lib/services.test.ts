@@ -279,3 +279,30 @@ describe("reportes y reloj", () => {
     expect(() => svc.recordSession(ANDRES, hugo.client.id)).toThrow();
   });
 });
+
+describe("sin pago doble", () => {
+  it("con pendiente no hay métodos y el servidor lo impone", async () => {
+    const token = named(ANDRES, "Gabriel").client.accessToken;
+    const view = svc.getClientPortal(token)!;
+    expect(view.availableMethods).toEqual([]);
+    expect(view.pendingPayment?.status).toBe("pending_confirmation");
+    await expect(svc.startGatewayCheckout(token, "card")).rejects.toThrow(/pago por confirmar/);
+    expect(() => svc.submitManualSinpe(token, "OTRA123456")).toThrow(/esperando confirmación/);
+  });
+  it("al rechazar vuelven los métodos", () => {
+    const gabriel = named(ANDRES, "Gabriel");
+    const pending = svc.listAwaitingConfirmation(ANDRES).find((p) => p.clientId === gabriel.client.id)!;
+    svc.rejectManualPayment(ANDRES, pending.id);
+    const view = svc.getClientPortal(gabriel.client.accessToken)!;
+    expect(view.pendingPayment).toBeNull();
+    expect(view.availableMethods.length).toBeGreaterThan(0);
+  });
+  it("al confirmar vuelven los métodos", () => {
+    const gabriel = named(ANDRES, "Gabriel");
+    const pending = svc.listAwaitingConfirmation(ANDRES).find((p) => p.clientId === gabriel.client.id)!;
+    svc.confirmManualPayment(ANDRES, pending.id);
+    const view = svc.getClientPortal(gabriel.client.accessToken)!;
+    expect(view.pendingPayment).toBeNull();
+    expect(view.availableMethods.length).toBeGreaterThan(0);
+  });
+});
