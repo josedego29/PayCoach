@@ -57,7 +57,7 @@ import { reminderBody } from "@/lib/messaging/templates";
 import { getPaymentProvider, signPayload } from "@/lib/payments/mock-gateway";
 import { MOCK_SIGNATURE_HEADER, type WebhookEvent } from "@/lib/payments/types";
 import { processWebhookEvent } from "@/lib/payments/webhook";
-import { clientLinkHref } from "@/lib/format";
+import { clientLinkHref, parseYouTubeId } from "@/lib/format";
 import {
   buildPrescription,
   applyPaidCoverage,
@@ -929,17 +929,13 @@ export function getRoutineInput(trainerId: string, routineId: string): RoutineIn
 
 // ---------- v5: videos de YouTube por ejercicio ----------
 
-const notImplementedV5 = (): never => {
-  throw new Error("No implementado");
-};
-
 /**
  * Video que ve este coach para un ejercicio: el que pegó el coach (si hay) o el precargado.
  */
 export function getExerciseVideo(trainerId: string, exerciseId: string): ExerciseVideo | null {
-  void trainerId;
-  void exerciseId;
-  return notImplementedV5();
+  const own = db().exerciseVideos[trainerId]?.[exerciseId];
+  if (own) return own;
+  return findExercise(exerciseId)?.video ?? null;
 }
 
 /**
@@ -948,15 +944,24 @@ export function getExerciseVideo(trainerId: string, exerciseId: string): Exercis
  * el video del coach (vuelve al precargado). Se guarda en los datos locales del demo.
  */
 export function setExerciseVideo(trainerId: string, exerciseId: string, url: string | null): ExerciseVideo | null {
-  void trainerId;
-  void exerciseId;
-  void url;
-  return notImplementedV5();
+  const raw = (url ?? "").trim();
+  if (!raw) {
+    const mine = db().exerciseVideos[trainerId];
+    if (mine) delete mine[exerciseId];
+    commit();
+    return getExerciseVideo(trainerId, exerciseId);
+  }
+  const youtubeId = parseYouTubeId(raw);
+  if (!youtubeId) throw new Error("Ese link no es de YouTube");
+  const video: ExerciseVideo = { youtubeId, title: null, channel: "Agregado por el coach", source: "coach" };
+  const all = db().exerciseVideos;
+  (all[trainerId] ??= {})[exerciseId] = video;
+  commit();
+  return video;
 }
 
 /** Video que ve el cliente en "Cómo hacerlo": el de su coach para ese ejercicio. */
 export function getExerciseVideoForClient(accessToken: string, exerciseId: string): ExerciseVideo | null {
-  void accessToken;
-  void exerciseId;
-  return notImplementedV5();
+  const client = clientByTokenOrThrow(accessToken);
+  return getExerciseVideo(client.trainerId, exerciseId);
 }

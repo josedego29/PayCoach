@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
+import { ExerciseVideoField } from "@/components/ExerciseVideoField";
 import { MuscleIcon } from "@/components/MuscleIcon";
 import { errorMessage } from "@/components/run-action";
 import { showToast } from "@/components/toast";
@@ -281,6 +282,14 @@ function RoutineEditor({
                     className={field}
                   />
                 </label>
+                <details>
+                  <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold text-accent">
+                    Video de {title}
+                  </summary>
+                  <div className="pt-2">
+                    <ExerciseVideoField trainerId={trainerId} exerciseId={it.exerciseId} exerciseName={title} />
+                  </div>
+                </details>
                 <div className="flex flex-wrap gap-2">
                   <button type="button" className={smallBtn} disabled={idx === 0} aria-label={`Subir ${title}`} onClick={() => move(idx, -1)}>
                     Subir
@@ -334,7 +343,7 @@ function RoutineEditor({
         </div>
       </div>
 
-      {sheet && <LibrarySheet onAdd={addExercise} onClose={() => setSheet(false)} />}
+      {sheet && <LibrarySheet trainerId={trainerId} onAdd={addExercise} onClose={() => setSheet(false)} />}
     </div>
   );
 }

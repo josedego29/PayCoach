@@ -4,6 +4,7 @@ import { InvalidSignatureError, MOCK_SIGNATURE_HEADER, type WebhookEvent } from 
 import { processWebhookEvent } from "@/lib/payments/webhook";
 import { addDays, changePct, crDate, previousMonthRange } from "@/lib/domain/logic";
 import { MUSCLE_GROUPS, type RoutineExerciseInput, type RoutineInput } from "@/lib/domain/types";
+import { parseYouTubeId, youTubeEmbedUrl } from "@/lib/format";
 import * as svc from "@/lib/services";
 import { db } from "@/lib/store/store";
 
@@ -184,12 +185,21 @@ describe("persistencia y suscripciones", () => {
     expect(b.getActiveTrainerId()).toBe(ANDRES);
   });
 
+  it("persiste los videos del coach", async () => {
+    const a = await import("@/lib/services");
+    a.setExerciseVideo(ANDRES, "Plank", "https://youtu.be/dQw4w9WgXcQ");
+    vi.resetModules();
+    const b = await import("@/lib/services");
+    expect(b.getExerciseVideo(ANDRES, "Plank")?.youtubeId).toBe("dQw4w9WgXcQ");
+    expect(b.getExerciseVideo(SOFIA, "Plank")?.source).not.toBe("coach");
+  });
+
   it("JSON corrupto o versión distinta vuelve a la semilla", async () => {
-    storage.setItem("paycoach-demo-v3", "{no es json");
+    storage.setItem("paycoach-demo-v4", "{no es json");
     let s = await import("@/lib/services");
     expect(s.listClients(ANDRES)).toHaveLength(7);
 
-    storage.setItem("paycoach-demo-v3", JSON.stringify({ v: 99, state: {} }));
+    storage.setItem("paycoach-demo-v4", JSON.stringify({ v: 99, state: {} }));
     vi.resetModules();
     s = await import("@/lib/services");
     expect(s.listClients(ANDRES)).toHaveLength(7);
@@ -200,7 +210,7 @@ describe("persistencia y suscripciones", () => {
     const token = a.listDemoClients()[0].accessToken;
     a.setActiveClientToken(token);
     a.updateClientSettings(token, { paymentReminders: false });
-    expect(JSON.parse(storage.getItem("paycoach-demo-v3")!).state.scheduleSlots.length).toBeGreaterThan(20);
+    expect(JSON.parse(storage.getItem("paycoach-demo-v4")!).state.scheduleSlots.length).toBeGreaterThan(20);
     vi.resetModules();
     const b = await import("@/lib/services");
     expect(b.getActiveClientToken()).toBe(token);
@@ -213,7 +223,7 @@ describe("persistencia y suscripciones", () => {
     // Datos de la v1 (clave vieja o versión 1 bajo la clave nueva): se ignoran y se resiembra.
     storage.clear();
     storage.setItem("paycoach-demo-v1", JSON.stringify({ v: 1, state: { trainers: [] } }));
-    storage.setItem("paycoach-demo-v3", JSON.stringify({ v: 1, state: { trainers: [] } }));
+    storage.setItem("paycoach-demo-v4", JSON.stringify({ v: 1, state: { trainers: [] } }));
     vi.resetModules();
     const c = await import("@/lib/services");
     expect(c.listClients(ANDRES)).toHaveLength(7);
@@ -222,7 +232,7 @@ describe("persistencia y suscripciones", () => {
     // Datos v2 (clave anterior o versión 2 bajo la clave nueva): se ignoran y se resiembra.
     storage.clear();
     storage.setItem("paycoach-demo-v2", JSON.stringify({ v: 2, state: { trainers: [] } }));
-    storage.setItem("paycoach-demo-v3", JSON.stringify({ v: 2, state: { trainers: [] } }));
+    storage.setItem("paycoach-demo-v4", JSON.stringify({ v: 2, state: { trainers: [] } }));
     vi.resetModules();
     const d = await import("@/lib/services");
     expect(d.listClients(ANDRES)).toHaveLength(7);
@@ -269,7 +279,7 @@ describe("persistencia y suscripciones", () => {
     s.advanceDemoClock(3);
     s.resetDemo();
     expect(s.getActiveTrainerId()).toBeNull();
-    expect(JSON.parse(storage.getItem("paycoach-demo-v3")!).state.clockOffsetDays).toBe(0);
+    expect(JSON.parse(storage.getItem("paycoach-demo-v4")!).state.clockOffsetDays).toBe(0);
     expect(() => s.setActiveTrainer("nadie")).toThrow();
   });
 });
@@ -682,5 +692,72 @@ describe("rutinas asignadas v4", () => {
     const si = svc.getRoutineInput(ANDRES, seeded.id)!;
     expect(si.exercises).toHaveLength(seeded.exercises.length);
     expect(() => svc.updateRoutine(ANDRES, seeded.id, si)).not.toThrow();
+  });
+});
+
+describe("v5: videos de YouTube", () => {
+  const ID = "dQw4w9WgXcQ";
+  const ID2 = "9bZkp7q19f0";
+
+  it("parseYouTubeId acepta las formas habituales", () => {
+    const ok = [
+      `https://www.youtube.com/watch?v=${ID}`,
+      `https://youtu.be/${ID}`,
+      `https://www.youtube.com/shorts/${ID}`,
+      `https://www.youtube.com/embed/${ID}`,
+      `https://www.youtube-nocookie.com/embed/${ID}`,
+      `https://m.youtube.com/watch?v=${ID}`,
+      `https://www.youtube.com/watch?v=${ID}&t=30s`,
+      `https://youtu.be/${ID}?si=abcDEF123`,
+      `youtube.com/watch?v=${ID}`,
+      `youtu.be/${ID}`,
+      `  https://youtu.be/${ID}  `,
+    ];
+    for (const u of ok) expect(parseYouTubeId(u), u).toBe(ID);
+  });
+
+  it("parseYouTubeId rechaza lo que no es YouTube válido", () => {
+    const bad = [
+      `https://vimeo.com/${ID}`,
+      "https://www.youtube.com/",
+      "https://www.youtube.com/watch",
+      "https://www.youtube.com/watch?v=abcdefghij",
+      "https://youtu.be/abcdefghij",
+      "hola mundo",
+      "",
+      `javascript:alert("${ID}")`,
+    ];
+    for (const u of bad) expect(parseYouTubeId(u), u).toBeNull();
+    expect(youTubeEmbedUrl(ID)).toContain(`youtube-nocookie.com/embed/${ID}`);
+  });
+
+  it("el override del coach gana al precargado y quitarlo vuelve al precargado", () => {
+    const pre = svc.getLibraryExercise("Plank")?.video ?? null;
+    expect(svc.getExerciseVideo(ANDRES, "Plank")).toEqual(pre);
+    const v = svc.setExerciseVideo(ANDRES, "Plank", `https://youtu.be/${ID}`);
+    expect(v).toEqual({ youtubeId: ID, title: null, channel: "Agregado por el coach", source: "coach" });
+    expect(svc.getExerciseVideo(ANDRES, "Plank")).toEqual(v);
+    expect(svc.setExerciseVideo(ANDRES, "Plank", null)).toEqual(pre);
+    expect(svc.getExerciseVideo(ANDRES, "Plank")).toEqual(pre);
+    svc.setExerciseVideo(ANDRES, "Plank", `https://youtu.be/${ID}`);
+    svc.setExerciseVideo(ANDRES, "Plank", "");
+    expect(svc.getExerciseVideo(ANDRES, "Plank")).toEqual(pre);
+  });
+
+  it("link inválido lanza error en español y no cambia nada", () => {
+    expect(() => svc.setExerciseVideo(ANDRES, "Plank", "https://vimeo.com/123")).toThrow("Ese link no es de YouTube");
+    expect(svc.getExerciseVideo(ANDRES, "Plank")?.source).not.toBe("coach");
+  });
+
+  it("el cliente ve el video de SU coach y Sofía no afecta a Andrés", () => {
+    const ana = named(ANDRES, "Ana").client;
+    const sofiaClient = svc.listClients(SOFIA)[0].client;
+    svc.setExerciseVideo(ANDRES, "Plank", `https://youtu.be/${ID}`);
+    svc.setExerciseVideo(SOFIA, "Plank", `https://youtu.be/${ID2}`);
+    expect(svc.getExerciseVideoForClient(ana.accessToken, "Plank")?.youtubeId).toBe(ID);
+    expect(svc.getExerciseVideoForClient(sofiaClient.accessToken, "Plank")?.youtubeId).toBe(ID2);
+    svc.setExerciseVideo(SOFIA, "Plank", null);
+    expect(svc.getExerciseVideo(ANDRES, "Plank")?.youtubeId).toBe(ID);
+    expect(() => svc.getExerciseVideoForClient("token-falso", "Plank")).toThrow();
   });
 });

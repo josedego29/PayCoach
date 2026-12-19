@@ -4,7 +4,10 @@
 import type { LibraryExercise, MuscleGroup } from "@/lib/domain/types";
 import data from "./exercises.json";
 
-const ALL = data as LibraryExercise[];
+// `video` puede faltar en el JSON: se normaliza a null.
+const ALL: LibraryExercise[] = (data as unknown as (Omit<LibraryExercise, "video"> & { video?: LibraryExercise["video"] })[]).map(
+  (x) => ({ ...x, video: x.video ?? null }),
+);
 
 /** Minúsculas y sin acentos. */
 export function normalizeText(s: string): string {

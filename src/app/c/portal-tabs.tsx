@@ -5,6 +5,7 @@ import type { PaymentMethod } from "@/lib/domain/types";
 import { formatDate, METHOD_LABEL } from "@/lib/format";
 import {
   getClientSettings,
+  getExerciseVideoForClient,
   getLibraryExercise,
   listMeasurements,
   listRoutines,
@@ -16,6 +17,7 @@ import { LineChart } from "@/components/charts/LineChart";
 import { shortDay } from "@/components/charts/labels";
 import { errorMessage } from "@/components/run-action";
 import { MuscleIcon } from "@/components/MuscleIcon";
+import { YouTubeEmbed } from "@/components/YouTubeEmbed";
 import { showToast } from "@/components/toast";
 import { weekdayAbbr } from "./dates";
 
@@ -48,6 +50,7 @@ export function Routines({ token }: { token: string }) {
           <ul className="mt-4 divide-y divide-line">
             {r.exercises.map((e, i) => {
               const lib = e.exerciseId ? getLibraryExercise(e.exerciseId) : null;
+              const video = e.exerciseId ? getExerciseVideoForClient(token, e.exerciseId) : null;
               return (
                 <li key={`${e.name}-${i}`} className="py-3 first:pt-0 last:pb-0">
                   <div className="flex items-start gap-3">
@@ -62,11 +65,16 @@ export function Routines({ token }: { token: string }) {
                         <span className="shrink-0 text-sm font-semibold tabular-nums text-teal">{e.prescription}</span>
                       </div>
                       {e.note && <p className="mt-0.5 text-xs text-muted">Nota del coach: {e.note}</p>}
-                      {lib && lib.instructions.length > 0 && (
+                      {lib && (lib.instructions.length > 0 || video) && (
                         <details className="mt-1">
                           <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold text-accent">
                             Cómo hacerlo
                           </summary>
+                          {video && (
+                            <div className="pb-3">
+                              <YouTubeEmbed video={video} exerciseName={e.name} />
+                            </div>
+                          )}
                           <ol className="list-decimal space-y-1.5 pb-2 pl-5 text-sm">
                             {lib.instructions.map((step, k) => (
                               <li key={k}>{step}</li>

@@ -17,6 +17,7 @@ import type {
   ScheduleSlot,
   Trainer,
   Weekday,
+  ExerciseVideo,
 } from "@/lib/domain/types";
 
 /** "3 × 10" (+ " · 60 s descanso" si hay restSec). */
@@ -57,12 +58,14 @@ export interface StoreState {
   routineInputs: Record<string, RoutineExerciseInput[]>;
   measurements: Measurement[];
   clientSettings: ClientSettings[];
+  /** Videos que pegó cada coach (trainerId → exerciseId → video). */
+  exerciseVideos: Record<string, Record<string, ExerciseVideo>>;
 }
 
-export const STORAGE_KEY = "paycoach-demo-v3";
+export const STORAGE_KEY = "paycoach-demo-v4";
 export const TRAINER_KEY = "paycoach-demo-trainer";
 export const CLIENT_KEY = "paycoach-demo-client";
-const STORAGE_VERSION = 3;
+const STORAGE_VERSION = 4;
 
 export function newId(prefix: string): string {
   return `${prefix}_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
@@ -106,7 +109,10 @@ function deserialize(raw: string): StoreState | null {
     if (typeof p.periods !== "object" || p.periods === null || Array.isArray(p.periods)) return null;
     if (!Number.isInteger(p.clockOffsetDays)) return null;
     if (typeof p.routineInputs !== "object" || p.routineInputs === null || Array.isArray(p.routineInputs)) return null;
+    const ev = p.exerciseVideos;
+    if (typeof ev !== "object" || ev === null || Array.isArray(ev)) return null;
     return {
+      exerciseVideos: ev,
       trainers: p.trainers!,
       plans: p.plans!,
       clients: p.clients!,
@@ -519,5 +525,6 @@ function buildSeed(now: Date): StoreState {
     routineInputs,
     measurements,
     clientSettings,
+    exerciseVideos: {},
   };
 }

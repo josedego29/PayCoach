@@ -1,0 +1,63 @@
+"use client";
+
+import { useState } from "react";
+import type { ExerciseVideo } from "@/lib/domain/types";
+import { youTubeEmbedUrl } from "@/lib/format";
+
+/**
+ * Video de YouTube con el reproductor oficial. El iframe se crea solo al tocar "Ver video"
+ * (privacidad, datos móviles y modo sin conexión).
+ */
+export function YouTubeEmbed({ video, exerciseName }: { video: ExerciseVideo; exerciseName: string }) {
+  const [playing, setPlaying] = useState(false);
+  const [offline, setOffline] = useState(false);
+
+  function play() {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      setOffline(true);
+      return;
+    }
+    setOffline(false);
+    setPlaying(true);
+  }
+
+  if (playing) {
+    return (
+      <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-black">
+        <iframe
+          src={youTubeEmbedUrl(video.youtubeId)}
+          title={`Video: ${exerciseName}`}
+          allow="accelerometer; encrypted-media; gyroscope; picture-in-picture"
+          allowFullScreen
+          loading="lazy"
+          referrerPolicy="strict-origin-when-cross-origin"
+          className="absolute inset-0 h-full w-full border-0"
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={play}
+        aria-label={`Ver video de ${exerciseName}, canal ${video.channel}`}
+        className="flex min-h-11 w-full items-center gap-3 rounded-xl border border-edge bg-surface2 px-4 py-3 text-left hover:bg-white/10"
+      >
+        <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-bg">
+          ▶
+        </span>
+        <span className="min-w-0">
+          <span className="block text-sm font-semibold">Ver video</span>
+          <span className="block truncate text-xs text-muted">{video.channel}</span>
+        </span>
+      </button>
+      {offline && (
+        <p role="status" className="mt-1 text-sm text-muted">
+          El video necesita internet
+        </p>
+      )}
+    </div>
+  );
+}

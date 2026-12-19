@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { ExerciseVideoField } from "@/components/ExerciseVideoField";
 import { MuscleIcon } from "@/components/MuscleIcon";
 import { MUSCLE_GROUPS, type LibraryExercise, type MuscleGroup } from "@/lib/domain/types";
 import { listEquipmentOptions, listExerciseLibrary } from "@/lib/services";
@@ -10,9 +11,11 @@ const field =
   "min-h-11 w-full rounded-lg border border-edge bg-surface2 px-3 py-2 text-base text-ink placeholder:text-muted";
 
 export function LibrarySheet({
+  trainerId,
   onAdd,
   onClose,
 }: {
+  trainerId: string;
   onAdd: (exercise: LibraryExercise) => void;
   onClose: () => void;
 }) {
@@ -108,6 +111,7 @@ export function LibrarySheet({
               ))}
             </ol>
           </div>
+          <ExerciseVideoField trainerId={trainerId} exerciseId={selected.id} exerciseName={selected.nameEs} />
           <button
             type="button"
             onClick={() => add(selected)}
