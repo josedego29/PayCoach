@@ -92,10 +92,17 @@ async function totalCRC(page) {
 
 const clientLink = (page, name) => page.locator('a[href*="/t/cliente/?id="]', { hasText: name }).first();
 
-/** Abre el detalle del cliente desde el panel y devuelve el href del "Ver como cliente". */
-async function portalHrefOf(page, name) {
-  await openPanel(page);
-  await clientLink(page, name).click();
+/**
+ * Abre el detalle del cliente y devuelve el href del "Ver como cliente". Ana Rojas no está en la
+ * lista del panel (vive en /t/clientes/), así que se entra directo por id.
+ */
+async function portalHrefOf(page, name, id) {
+  if (id) {
+    await goto(page, `/t/cliente/?id=${id}`);
+  } else {
+    await openPanel(page);
+    await clientLink(page, name).click();
+  }
   const link = page.getByRole("link", { name: "Ver como cliente" });
   await link.waitFor();
   return link.getAttribute("href");
@@ -332,10 +339,8 @@ try {
   // k. Sin scroll horizontal en las rutas principales (incluye v3 y cada pestaña del portal).
   await caseRun(browser, "k. sin scroll horizontal en rutas principales", IPHONE, "k", async (page) => {
     await login(page, "Andrés");
-    await clientLink(page, "Ana Rojas").waitFor();
-    const anaHref = await clientLink(page, "Ana Rojas").getAttribute("href");
-    const anaId = new URL(anaHref, ORIGIN).searchParams.get("id");
-    const portalHref = await portalHrefOf(page, "Ana Rojas");
+    const anaId = "client_ana";
+    const portalHref = await portalHrefOf(page, "Ana Rojas", anaId);
     const token = new URL(portalHref, ORIGIN).searchParams.get("token");
     await gotoHref(page, portalHref);
     await openPayOptions(page);
@@ -522,7 +527,7 @@ try {
     const empty0 = await emptyLabels();
     if (empty0) bad.push(`/t/: ${empty0} svg sin aria-label`);
 
-    const portalHref = await portalHrefOf(page, "Ana Rojas");
+    const portalHref = await portalHrefOf(page, "Ana Rojas", "client_ana");
     const token = new URL(portalHref, ORIGIN).searchParams.get("token");
     await gotoHref(page, `/PayCoach/c/?token=${encodeURIComponent(token)}&tab=medidas`);
     await page.getByText("Peso actual", { exact: true }).waitFor();
@@ -579,6 +584,216 @@ try {
     await page.getByText("Adelantar pago", { exact: true }).click();
     await card.waitFor();
     assert(await card.isVisible(), "al tocar 'Adelantar pago' no aparece 'Pagar con tarjeta'");
+  });
+
+  // ---------- v4: biblioteca de ejercicios y rutinas asignadas por el coach ----------
+  const RUT = "Piernas QA v4";
+  const ANA_DETAIL = "/t/cliente/?id=client_ana";
+  const EXERCISES = JSON.parse(readFileSync(new URL("../src/lib/exercises/exercises.json", import.meta.url), "utf8"));
+  const sheetOf = (page) => page.getByRole("dialog", { name: "Biblioteca de ejercicios" });
+  const exerciseItems = (page) => page.locator('section[aria-labelledby="sec-ejercicios"] li');
+  const routineArticles = (page) => page.locator("section[aria-labelledby='sec-rut'] article");
+  const closeSheet = async (page) => {
+    const sheet = sheetOf(page);
+    await sheet.getByRole("button", { name: /^(Listo|Cerrar)$/ }).click();
+    await sheet.waitFor({ state: "hidden" });
+  };
+
+  const openEditorFromDetail = async (page) => {
+    await goto(page, ANA_DETAIL);
+    await page.getByRole("link", { name: "Asignar rutina" }).click();
+    await page.waitForURL(/\/t\/rutina\//);
+    await page.getByLabel("Nombre de la rutina").waitFor();
+  };
+
+  /** Abre la biblioteca, busca, toca la primera tarjeta que cumple nameRe y la agrega. */
+  const addFromLibrary = async (page, query, nameRe) => {
+    await page.getByRole("button", { name: "Agregar ejercicio" }).click();
+    const sheet = sheetOf(page);
+    await sheet.waitFor();
+    await sheet.getByPlaceholder("Buscar ejercicio").fill(query);
+    await sheet.getByRole("button", { name: nameRe }).first().click();
+    await sheet.getByRole("button", { name: "Agregar", exact: true }).click();
+    if (await sheet.isVisible()) await closeSheet(page);
+  };
+
+  /** Crea y asigna a Ana: 2 días, "Sentadilla" (4 series) y "Remo", con nota opcional. */
+  const createRoutine = async (page, name, note) => {
+    await openEditorFromDetail(page);
+    await page.getByLabel("Nombre de la rutina").fill(name);
+    await page.getByRole("button", { name: "Lunes", exact: true }).click();
+    await page.getByRole("button", { name: "Jueves", exact: true }).click();
+    await addFromLibrary(page, "sentadilla", /sentadilla/i);
+    await addFromLibrary(page, "remo", /remo/i);
+    const first = exerciseItems(page).nth(0);
+    let n = Number(await first.locator("output").innerText());
+    while (n < 4) {
+      await first.getByRole("button", { name: /^Más series de/ }).click();
+      n++;
+    }
+    if (note) await first.getByLabel(/^Nota para/).fill(note);
+    await page.getByRole("button", { name: "Guardar y asignar" }).click();
+    await page.getByRole("status").getByText("Rutina asignada a Ana Rojas").waitFor();
+    await page.waitForURL(/\/t\/cliente\//);
+  };
+
+  /** Portal de Ana, pestaña Rutinas. Devuelve el locator de las rutinas. */
+  const anaPortalRoutines = async (page) => {
+    const href = await portalHrefOf(page, "Ana Rojas", "client_ana");
+    const url = new URL(href, ORIGIN);
+    url.searchParams.set("tab", "rutinas");
+    await page.goto(url.href, { waitUntil: "load" });
+    await routineArticles(page).first().waitFor();
+    return routineArticles(page);
+  };
+
+  // u. Asignar: 2 días, 2 ejercicios, series 1→4, nota; el portal la muestra primera con instrucciones.
+  await caseRun(browser, "u. asignar rutina y verla primera en el portal", IPHONE, "u", async (page) => {
+    await login(page, "Andrés");
+    await createRoutine(page, RUT, "Bajá despacio");
+    await page.getByText(RUT).first().waitFor();
+    const arts = await anaPortalRoutines(page);
+    const txt = await arts.first().innerText();
+    assert(txt.includes(RUT), `la primera rutina del portal no es la nueva: "${txt.split("\n")[0]}"`);
+    assert(txt.includes("4 ×"), `no aparece "4 ×" en la rutina: "${txt.slice(0, 200)}"`);
+    assert(txt.includes("Nota del coach: Bajá despacio"), "falta 'Nota del coach: Bajá despacio'");
+    assert(/remo/i.test(txt), "la rutina no lista el ejercicio Remo");
+    await arts.first().getByText("Cómo hacerlo").first().click();
+    const sentadillas = EXERCISES.filter((e) => e.nameEs.toLowerCase().includes("sentadilla"));
+    const after = await arts.first().innerText();
+    assert(
+      sentadillas.some((e) => after.includes(e.instructions[0].slice(0, 30))),
+      "'Cómo hacerlo' no despliega las instrucciones en español de la sentadilla",
+    );
+  });
+
+  // v. Validación: sin ejercicios o sin nombre, error visible y sin navegar.
+  await caseRun(browser, "v. validación: sin nombre o sin ejercicios muestra error y no navega", IPHONE, "v", async (page) => {
+    await login(page, "Andrés");
+    await openEditorFromDetail(page);
+    const save = page.getByRole("button", { name: "Guardar y asignar" });
+    await save.click();
+    await page.locator('p[role="alert"]').first().waitFor();
+    assert(page.url().includes("/t/rutina/"), "sin nombre ni ejercicios salió del editor");
+    await page.getByLabel("Nombre de la rutina").fill("Sin ejercicios");
+    await save.click();
+    await page.locator('p[role="alert"]').first().waitFor();
+    assert(page.url().includes("/t/rutina/"), "sin ejercicios salió del editor");
+    await page.getByLabel("Nombre de la rutina").fill("");
+    await addFromLibrary(page, "remo", /remo/i);
+    await save.click();
+    await page.locator('p[role="alert"]').first().waitFor();
+    assert(page.url().includes("/t/rutina/"), "sin nombre salió del editor");
+  });
+
+  // w. Editar (renombrar → toast → portal) y eliminar (detalle y portal).
+  await caseRun(browser, "w. editar nombre y eliminar rutina", IPHONE, "w", async (page) => {
+    await login(page, "Andrés");
+    await createRoutine(page, RUT, "");
+    const NEW = `${RUT} editada`;
+    await goto(page, ANA_DETAIL);
+    await page.getByRole("link", { name: `Editar ${RUT}` }).click();
+    await page.getByRole("heading", { name: "Editar rutina" }).waitFor();
+    await page.getByLabel("Nombre de la rutina").fill(NEW);
+    await page.getByRole("button", { name: "Guardar cambios" }).click();
+    await page.getByRole("status").getByText("Rutina actualizada").waitFor();
+    const names = await (await anaPortalRoutines(page)).allInnerTexts();
+    assert(names.some((t) => t.includes(NEW)), "el portal no muestra el nombre nuevo");
+    assert(!names.some((t) => t.includes(RUT) && !t.includes(NEW)), "el portal sigue mostrando el nombre anterior");
+
+    await goto(page, ANA_DETAIL);
+    await page.getByRole("button", { name: `Eliminar ${NEW}` }).click();
+    await page.getByRole("button", { name: "Sí, eliminar" }).click();
+    await page.getByRole("status").getByText("Rutina eliminada").waitFor();
+    assert((await page.getByText(NEW).count()) === 0, "el detalle sigue listando la rutina eliminada");
+    const after = await (await anaPortalRoutines(page)).allInnerTexts();
+    assert(!after.some((t) => t.includes(NEW)), "el portal sigue mostrando la rutina eliminada");
+  });
+
+  // x. Persistencia: tras recargar el detalle y el portal, la rutina sigue.
+  await caseRun(browser, "x. rutina persiste tras recargar", IPHONE, "x", async (page) => {
+    await login(page, "Andrés");
+    await createRoutine(page, RUT, "Persistente");
+    await page.reload({ waitUntil: "load" });
+    await page.getByText(RUT).first().waitFor();
+    const arts = await anaPortalRoutines(page);
+    await page.reload({ waitUntil: "load" });
+    await routineArticles(page).first().waitFor();
+    assert((await arts.first().innerText()).includes(RUT), "tras recargar el portal, la rutina no es la primera o no está");
+  });
+
+  // y. Biblioteca: búsqueda sin acento, filtro Pecho, sin red a raw.githubusercontent ni .jpg/.gif.
+  await caseRun(browser, "y. biblioteca: sin acento, filtro Pecho, sin imágenes de red", IPHONE, "y", async (page, ctx) => {
+    const requests = [];
+    ctx.on("request", (r) => requests.push(r.url()));
+    await login(page, "Andrés");
+    await openEditorFromDetail(page);
+    await page.getByRole("button", { name: "Agregar ejercicio" }).click();
+    const sheet = sheetOf(page);
+    await sheet.waitFor();
+    const cardTexts = async () =>
+      (await sheet.locator("button:not([aria-pressed])").allInnerTexts()).map((t) => t.replace(/\s+/g, " "));
+    const matches = (texts) => EXERCISES.filter((e) => texts.some((t) => t.includes(e.nameEs)));
+
+    await sheet.getByPlaceholder("Buscar ejercicio").fill("biceps");
+    const expectedBiceps = EXERCISES.filter((e) =>
+      `${e.nameEs} ${e.nameEn}`.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().includes("biceps"),
+    );
+    const bicepsFound = matches(await cardTexts());
+    assert(bicepsFound.length > 0, `"biceps" no da resultados (esperados ${expectedBiceps.length} en el dataset)`);
+
+    await sheet.getByPlaceholder("Buscar ejercicio").fill("");
+    await sheet.getByRole("button", { name: "Pecho", exact: true }).click();
+    assert((await sheet.getByRole("button", { name: "Pecho", exact: true }).getAttribute("aria-pressed")) === "true", "el chip Pecho no quedó activo");
+    const pecho = matches(await cardTexts());
+    assert(pecho.length > 0, "el filtro Pecho no muestra tarjetas");
+    const notPecho = pecho.filter((e) => e.muscle !== "Pecho").map((e) => e.nameEs);
+    assert(notPecho.length === 0, `el filtro Pecho muestra: ${notPecho.join(", ")}`);
+    assert((await sheet.getByText("Ejercicios basados en free-exercise-db (dominio público)").count()) > 0, "falta el pie de licencia");
+    assert((await sheet.getByLabel("Equipo").count()) > 0, "falta el select Equipo");
+    await closeSheet(page);
+
+    const bad = requests.filter((u) => /raw\.githubusercontent\.com/i.test(u) || /\.(jpe?g|gif)(\?|#|$)/i.test(u));
+    assert(bad.length === 0, `requests de imágenes externas: ${bad.slice(0, 3).join(" | ")}`);
+  });
+
+  // hs. /t/rutina/ sin scroll horizontal con la hoja abierta y cerrada.
+  await caseRun(browser, "hs. /t/rutina/ sin scroll horizontal con la hoja abierta y cerrada", IPHONE, "hs", async (page) => {
+    await login(page, "Andrés");
+    await openEditorFromDetail(page);
+    await noHScroll(page, "/t/rutina/ cerrada");
+    await page.getByRole("button", { name: "Agregar ejercicio" }).click();
+    await sheetOf(page).waitFor();
+    await page.waitForTimeout(300);
+    await noHScroll(page, "/t/rutina/ con hoja abierta");
+    await closeSheet(page);
+    await noHScroll(page, "/t/rutina/ con hoja cerrada");
+  });
+
+  // z. Aislamiento: Sofía no puede asignar a Ana; Ana no recibe nada.
+  await caseRun(browser, "z. aislamiento: Sofía no asigna a Ana", IPHONE, "z", async (page) => {
+    await login(page, "Andrés");
+    const before = (await (await anaPortalRoutines(page)).allInnerTexts()).length;
+    await login(page, "Sofía");
+    await goto(page, "/t/rutina/?cliente=client_ana");
+    await page.waitForLoadState("load");
+    const redirected = !page.url().includes("/t/rutina/?cliente=client_ana");
+    const notFound = await page.getByRole("heading", { name: "Cliente no encontrado" }).isVisible();
+    const formVisible = (await page.getByLabel("Nombre de la rutina").count()) > 0;
+    if (!formVisible) {
+      assert(redirected || notFound, "Sofía ve el editor de Ana sin error ni redirección");
+    } else {
+      await page.getByLabel("Nombre de la rutina").fill("Intruso");
+      await addFromLibrary(page, "remo", /remo/i);
+      await page.getByRole("button", { name: "Guardar y asignar" }).click();
+      await page.locator('p[role="alert"]').first().waitFor();
+      assert((await page.getByRole("status").getByText("Rutina asignada").count()) === 0, "Sofía asignó una rutina a Ana");
+      assert(page.url().includes("/t/rutina/"), "Sofía salió del editor sin error");
+    }
+    await login(page, "Andrés");
+    const after = await (await anaPortalRoutines(page)).allInnerTexts();
+    assert(after.length === before, `Ana tiene ${after.length} rutinas, antes ${before}`);
+    assert(!after.some((t) => t.includes("Intruso")), "la rutina de Sofía aparece en el portal de Ana");
   });
 
   // o. Errores de consola y excepciones de todos los casos.

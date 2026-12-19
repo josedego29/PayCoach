@@ -37,9 +37,10 @@ Antes de empezar: botón **Demo** → "Reiniciar demo".
 4. Abrir a Fernanda → "Ver como cliente" → pagar con tarjeta en la pasarela simulada. Volver al
    panel: pasó a "Al día" sin que Andrés hiciera nada.
 5. Demo → "Avanzar 1 día" + "Correr cron diario": los recordatorios salen solos.
-6. **Soy cliente**: lo que ve el cliente (próximo pago, rutinas, medidas). Agenda, rutinas y
+6. Abrir a Ana → "Asignar rutina" → elegir ejercicios de la biblioteca → guardar.
+7. **Soy cliente**: lo que ve el cliente (próximo pago, rutinas, medidas). Agenda, rutinas y
    medidas son datos de ejemplo; el producto que se valida es el cobro.
-7. Preguntar: *¿cuánto pagarías por esto al mes? ¿Me pagás el primer mes por adelantado?*
+8. Preguntar: *¿cuánto pagarías por esto al mes? ¿Me pagás el primer mes por adelantado?*
 
 ## Chequeos
 
@@ -60,3 +61,10 @@ BASE_URL=http://localhost:3400/PayCoach npm run e2e
 | Cron | Botón "Correr cron diario" | Cron de Vercel o Supabase |
 
 Los nombres y teléfonos (8888-xxxx) de los datos de ejemplo son inventados.
+
+## Datos de ejercicios
+
+104 ejercicios basados en [free-exercise-db](https://github.com/yuhonas/free-exercise-db), cuyos
+datos están en dominio público (Unlicense); traducidos al español en `src/lib/exercises/`. **No se
+usan las imágenes del dataset**: su autor advierte que no son de dominio público. Para fotos o
+videos en el producto real hay que licenciarlos o producirlos.
