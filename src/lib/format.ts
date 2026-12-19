@@ -63,3 +63,34 @@ export function clientLinkUrl(accessToken: string): string {
   const origin = typeof window === "undefined" ? "" : window.location.origin;
   return `${origin}${BASE_PATH}${clientLinkHref(accessToken)}`;
 }
+
+/**
+ * Extrae el id de un link de YouTube: youtube.com/watch?v=, youtu.be/, youtube.com/shorts/,
+ * youtube.com/embed/, youtube-nocookie.com/embed/, m.youtube.com, music.youtube.com no.
+ * Devuelve null si no es un link de YouTube válido.
+ */
+export function parseYouTubeId(input: string): string | null {
+  const ID = /^[A-Za-z0-9_-]{11}$/;
+  let url: URL;
+  try {
+    url = new URL(input.trim().startsWith("http") ? input.trim() : `https://${input.trim()}`);
+  } catch {
+    return null;
+  }
+  const host = url.hostname.replace(/^www\./, "").replace(/^m\./, "");
+  let id: string | null = null;
+  if (host === "youtu.be") id = url.pathname.slice(1).split("/")[0];
+  else if (host === "youtube.com" || host === "youtube-nocookie.com") {
+    if (url.pathname === "/watch") id = url.searchParams.get("v");
+    else {
+      const m = url.pathname.match(/^\/(shorts|embed|live)\/([^/]+)/);
+      if (m) id = m[2];
+    }
+  }
+  return id && ID.test(id) ? id : null;
+}
+
+/** URL del reproductor oficial (modo de privacidad mejorada). */
+export function youTubeEmbedUrl(youtubeId: string): string {
+  return `https://www.youtube-nocookie.com/embed/${youtubeId}?rel=0&modestbranding=1&playsinline=1`;
+}

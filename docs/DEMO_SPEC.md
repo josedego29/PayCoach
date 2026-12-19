@@ -270,3 +270,23 @@ el cliente la ve en su pestaña Rutinas. Todo en el navegador, guardado en el di
 
 - `STORAGE_VERSION` → 3, clave `paycoach-demo-v3`; `CACHE_VERSION` del service worker → `v3`.
 - Rutinas de la semilla pasan a usar ejercicios de la biblioteca (con `exerciseId`).
+
+## v5 — videos de YouTube por ejercicio
+
+- **Solo el reproductor oficial**: iframe `https://www.youtube-nocookie.com/embed/{id}` (helper
+  `youTubeEmbedUrl`). Nunca descargar, recortar ni alojar videos. Sin miniaturas propias.
+- **Carga al tocar**: en "Cómo hacerlo" se ve un botón "Ver video" (con canal); el iframe se crea
+  solo al tocarlo (privacidad, datos móviles y modo sin conexión). Sin conexión: "El video
+  necesita internet". `loading="lazy"`, `allow="accelerometer; encrypted-media; gyroscope;
+  picture-in-picture"`, `allowFullScreen`, `title` con el nombre del ejercicio, contenedor 16:9.
+- **Coach**: en el detalle del ejercicio de la biblioteca y en cada ejercicio del editor de rutinas,
+  campo "Link de YouTube" con "Guardar video" y "Quitar". Valida con `parseYouTubeId`; error
+  "Ese link no es de YouTube". Aplica a ese ejercicio en todas las rutinas del coach. Muestra el
+  canal ("Agregado por el coach" o el canal precargado).
+- **Precargados**: `video` en `src/lib/exercises/exercises.json`, solo para videos verificados por
+  oEmbed (existen y permiten embeber) cuyo título corresponde al ejercicio; preferencia: cortos,
+  en español, de canales de fitness reconocidos. Si no hay uno confiable: `null`. Se anota canal y
+  título según oEmbed. Registro de verificación en `docs/videos-verificacion.md` (fecha, id,
+  canal, título, ejercicio).
+- **Service worker**: no cachear nada de YouTube (solo mismo origen).
+- `STORAGE_VERSION` → 4 (`paycoach-demo-v4`); `CACHE_VERSION` → `v4`.

@@ -27,6 +27,7 @@ import {
   MuscleGroup,
   RoutineInput,
   RoutineExerciseInput,
+  ExerciseVideo,
 } from "@/lib/domain/types";
 import {
   automaticReminderFor,
@@ -924,4 +925,38 @@ export function getRoutineInput(trainerId: string, routineId: string): RoutineIn
     weekdays: [...routine.weekdays],
     exercises: (db().routineInputs[routine.id] ?? []).map((e) => ({ ...e })),
   };
+}
+
+// ---------- v5: videos de YouTube por ejercicio ----------
+
+const notImplementedV5 = (): never => {
+  throw new Error("No implementado");
+};
+
+/**
+ * Video que ve este coach para un ejercicio: el que pegó el coach (si hay) o el precargado.
+ */
+export function getExerciseVideo(trainerId: string, exerciseId: string): ExerciseVideo | null {
+  void trainerId;
+  void exerciseId;
+  return notImplementedV5();
+}
+
+/**
+ * El coach pega un link de YouTube para un ejercicio (aplica a todas sus rutinas y clientes).
+ * Usa parseYouTubeId; Error en español si no es un link de YouTube válido. url null o "" quita
+ * el video del coach (vuelve al precargado). Se guarda en los datos locales del demo.
+ */
+export function setExerciseVideo(trainerId: string, exerciseId: string, url: string | null): ExerciseVideo | null {
+  void trainerId;
+  void exerciseId;
+  void url;
+  return notImplementedV5();
+}
+
+/** Video que ve el cliente en "Cómo hacerlo": el de su coach para ese ejercicio. */
+export function getExerciseVideoForClient(accessToken: string, exerciseId: string): ExerciseVideo | null {
+  void accessToken;
+  void exerciseId;
+  return notImplementedV5();
 }

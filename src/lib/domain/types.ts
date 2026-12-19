@@ -231,6 +231,8 @@ export interface LibraryExercise {
   secondaryMuscles: MuscleGroup[];
   /** Pasos en español. */
   instructions: string[];
+  /** Video precargado (verificado por oEmbed), o null si no se encontró uno confiable. */
+  video: ExerciseVideo | null;
 }
 
 export const MUSCLE_GROUPS = [
@@ -267,4 +269,20 @@ export interface RoutineInput {
   name: string;
   weekdays: Weekday[];
   exercises: RoutineExerciseInput[];
+}
+
+// ---------- v5: videos de YouTube por ejercicio ----------
+
+/**
+ * Video de YouTube. Se muestra SOLO con el reproductor oficial
+ * (iframe https://www.youtube-nocookie.com/embed/{youtubeId}); nunca se descarga ni se aloja.
+ */
+export interface ExerciseVideo {
+  /** 11 caracteres [A-Za-z0-9_-]. */
+  youtubeId: string;
+  /** Título según oEmbed (o null si lo pegó el coach y no se verificó). */
+  title: string | null;
+  /** Canal según oEmbed (author_name), o "Agregado por el coach". */
+  channel: string;
+  source: "precargado" | "coach";
 }
