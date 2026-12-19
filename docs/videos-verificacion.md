@@ -4,7 +4,9 @@
 - Método: búsqueda en YouTube por ejercicio (nombre en español e inglés) + verificación de cada candidato con oEmbed (`https://www.youtube.com/oembed?url=...&format=json`): se acepta solo con respuesta 200 (existe y permite embeber) y título que corresponde al ejercicio. `title` y `channel` (`author_name`) son los de oEmbed.
 - Re-verificación final: todos los ids se volvieron a consultar por oEmbed, 0 fallas.
 
-**Conteo final: 82 con video (38 en español, 44 en inglés), 22 sin video (`null`), de 104 ejercicios.**
+**Conteo final: 79 con video (≈36 en español, ≈42 en inglés, 1 mixto; idioma estimado por el título), 25 sin video (`null`), de 104 ejercicios.**
+
+Revisión independiente (Haiku, oEmbed 82/82 OK) marcó 3 como dudosos; se quitaron para no adivinar: `Barbell_Squat` (el video es de sentadilla sin barra), `Front_Leg_Raises` (puede ser otro movimiento de movilidad) y `Chair_Squat` (estaba mal traducido como "Sentadilla en máquina Smith" y el video seguía esa traducción; ahora se llama "Sentadilla a la silla").
 
 | id | Ejercicio | youtubeId | Canal | Título (oEmbed) | Idioma |
 |---|---|---|---|---|---|
@@ -26,7 +28,6 @@
 | Arm_Circles | Círculos de brazos | YTueIW_xapc | Your House Fitness | Cómo Hacer Círculos con los Brazos (Tutorial Paso a Paso) | es |
 | Barbell_Curl | Curl de bíceps con barra | N5x5M1x1Gd0 | PureGym | How To Do A Barbell Bicep Curl | en |
 | Barbell_Shrug | Encogimientos de hombros con barra | M_MjF5Nm_h4 | Renaissance Periodization | Barbell Shrug | en |
-| Barbell_Squat | Sentadilla con barra | qsAkuNORgmk | Jeremy Ethier en Español | Cómo hacer sentadillas CORRECTAMENTE (4 pasos sencillos) | es |
 | Bench_Dips | Fondos en banca | H6r0fh2-YNU | Javi NewBody | 🔴 Cómo hacer FONDOS en banco para TRICEPS  ✅ | es |
 | Bicycling_Stationary | Bicicleta estática | NwwDBARCGgo | PureGym | How To Use The Stationary Bike | en |
 | Bodyweight_Squat | Sentadilla con peso corporal | P-yaD24bUE8 | Runna | Bodyweight Squat Tutorial - Proper Form and Technique | en |
@@ -36,7 +37,6 @@
 | Cable_Shrugs | Encogimientos de hombros en polea | mqTvt5xLFIY | Sergio Tejeda | Encogimientos en polea: trapecio de VERDAD | es |
 | Calf_Press | Elevación de talones en prensa | dhRz1Ns60Zg | PureGym | How To Do Calf Raises On The Leg Press | en |
 | Cat_Stretch | Estiramiento del gato | FvrUJja1PFI | FisioOnline | Ejercicio para el dolor de espalda  Ejercicio del gato | es |
-| Chair_Squat | Sentadilla en máquina Smith | IkultBvIbIw | Vitar Club | 🟢 Sentadilla en MULTIPOWER (SMITH): Técnica Segura para Piernas y Glúteos | es |
 | Childs_Pose | Postura del niño | CLlAUN_r75k | DaleYogaATuVida | BALASANA - POSTURA DEL NIÑO \| Yoga para Principiantes | es |
 | Concentration_Curls | Curl concentrado con mancuerna | FrOJpldJWC4 | EresFitness | Curl concentrado con mancuerna: Cómo hacerlo correctamente | es |
 | Cross-Body_Crunch | Crunch cruzado | ypnN7fB9Qdk | Elliott Upton - Elements Online Coaching | Alternating Cross Body Crunch: Proper Form for Your Abs | en |
@@ -81,7 +81,6 @@
 | Butt_Lift_Bridge | Puente de glúteos | OUgsJ8-Vi0E | Airrosti Rehab Centers | How to Perform the Perfect Glute Bridge | en |
 | Dumbbell_Bicep_Curl | Curl de bíceps con mancuernas | cBSD6mQIPQk | Nuffield Health | Dumbbell Bicep Curl \| Nuffield Health | en |
 | Dumbbell_Incline_Row | Remo con mancuernas en banca inclinada | radVWm-e81I | DrVíctorLópez | Tutorial Remo Inclinado con Mancuernas / Rutina Espalda | es |
-| Front_Leg_Raises | Balanceo de pierna al frente | nJxfSzASuCA | Estudio Training  | Cómo hacer el balanceo de piernas | es |
 | Incline_Bench_Pull | Remo en banca inclinada boca abajo | D6lpHgyDItk | Zonapablo | Remo con 2 Mancuernas en Banco Inclinado | es |
 | Knee_Tuck_Jump | Salto con rodillas al pecho | BDA3DERQKFk | FitnessBlender | Knee Tuck Jumps | en |
 | Leg-Up_Hamstring_Stretch | Estiramiento de isquiotibiales acostado | 5P3E8Pec_L8 | PureGym | How To Do Lying Hamstring Stretch | en |

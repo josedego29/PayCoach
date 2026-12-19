@@ -42,14 +42,41 @@ function instrument(page, label, errs) {
   });
 }
 
+/** Hosts de YouTube: nunca se llega a red real; se responde vacío y se registra cada request. */
+const YT_HOST = /(^|\.)(youtube\.com|youtube-nocookie\.com|youtu\.be|ytimg\.com|googlevideo\.com|ggpht\.com)$/i;
+const ytRequests = []; // {label, host, type}
+async function routeYouTube(ctx, label) {
+  ctx.on("request", (r) => {
+    const host = new URL(r.url()).hostname;
+    if (YT_HOST.test(host)) ytRequests.push({ label, host, type: r.resourceType() });
+  });
+  await ctx.route((url) => YT_HOST.test(url.hostname), (route) => route.fulfill({ status: 200, contentType: "text/html", body: "" }));
+}
+
 /** Caso con contexto nuevo (localStorage limpio). Los errores de consola se juntan para el caso o. */
 async function caseRun(browser, name, device, label, fn) {
   const ctx = await browser.newContext({ ...device });
+  await routeYouTube(ctx, label);
   const errs = [];
   ctx.on("page", (p) => instrument(p, label, errs));
   const page = await ctx.newPage();
   try {
     await check(name, () => fn(page, ctx, errs));
+  } finally {
+    allErrors.push(...errs);
+    await ctx.close();
+  }
+}
+
+/** Varios pasos en un mismo contexto (estado compartido); cada paso es un check aparte. */
+async function caseSteps(browser, device, label, steps) {
+  const ctx = await browser.newContext({ ...device });
+  await routeYouTube(ctx, label);
+  const errs = [];
+  ctx.on("page", (p) => instrument(p, label, errs));
+  const page = await ctx.newPage();
+  try {
+    for (const [name, fn] of steps) await check(name, () => fn(page, ctx, errs));
   } finally {
     allErrors.push(...errs);
     await ctx.close();
@@ -794,6 +821,198 @@ try {
     const after = await (await anaPortalRoutines(page)).allInnerTexts();
     assert(after.length === before, `Ana tiene ${after.length} rutinas, antes ${before}`);
     assert(!after.some((t) => t.includes("Intruso")), "la rutina de Sofía aparece en el portal de Ana");
+  });
+
+  // ---------- v5: videos de YouTube por ejercicio ----------
+  const COACH_ID = "dQw4w9WgXcQ";
+  const COACH_LINK = `https://youtu.be/${COACH_ID}`;
+  const PLANK_LINK = "https://www.youtube.com/watch?v=jNQXAC9IVRw";
+  const libVideo = (id) => EXERCISES.find((e) => e.id === id)?.video ?? null;
+  const libName = (id) => EXERCISES.find((e) => e.id === id)?.nameEs;
+  const videoRow = (page, name) => page.locator("section[aria-labelledby='sec-rut'] article li").filter({ hasText: name }).first();
+  const videoBtn = (row) => row.getByRole("button", { name: /^Ver video de / });
+  const howTo = (row) => row.getByText("Cómo hacerlo", { exact: true }).click();
+  const openRoutinesTab = async (page) => {
+    const url = new URL(page.url());
+    url.searchParams.set("tab", "rutinas");
+    await page.goto(url.href, { waitUntil: "load" });
+    await routineArticles(page).first().waitFor();
+  };
+  /** Biblioteca (dentro del editor): sale del detalle si hace falta, busca y abre la tarjeta. */
+  const openCard = async (page, nameEs) => {
+    const sheet = sheetOf(page);
+    const back = sheet.getByRole("button", { name: "Volver a la biblioteca" });
+    if ((await back.count()) > 0) await back.click();
+    await sheet.getByPlaceholder("Buscar ejercicio").fill(nameEs);
+    // La búsqueda es por subcadena ("Plancha" trae también "Limpiaparabrisas en plancha"): elige la tarjeta exacta.
+    const cards = sheet.getByRole("button");
+    let clicked = false;
+    for (let i = 0, n = await cards.count(); i < n && !clicked; i++) {
+      const first = (await cards.nth(i).innerText()).split("\n")[0].trim();
+      if (first === nameEs) {
+        await cards.nth(i).click();
+        clicked = true;
+      }
+    }
+    assert(clicked, `no hay tarjeta exacta para "${nameEs}" en la biblioteca`);
+    await sheet.getByRole("heading", { name: nameEs, level: 3 }).waitFor();
+  };
+  const closeLib = async (page) => {
+    const back = sheetOf(page).getByRole("button", { name: "Volver a la biblioteca" });
+    if ((await back.count()) > 0) await back.click();
+    await closeSheet(page);
+  };
+  const saveLink = async (page, link) => {
+    const sheet = sheetOf(page);
+    await sheet.getByLabel("Link de YouTube").fill(link);
+    await sheet.getByRole("button", { name: "Guardar video", exact: true }).click();
+  };
+  /** Portal público de Ana (sin login): /cliente/ → Ana → pestaña Rutinas. */
+  const openAnaPublicRoutines = async (page) => {
+    await goto(page, "/cliente/");
+    await page.locator("button", { hasText: "Ana Rojas" }).first().click();
+    await page.waitForURL("**/c/?token=**");
+    await page.getByRole("navigation", { name: "Secciones" }).getByRole("link", { name: "Rutinas" }).click();
+    await page.waitForURL(/tab=rutinas/);
+    await routineArticles(page).first().waitFor();
+  };
+
+  // ab + ac comparten localStorage: el coach pega el video y luego lo ven sus clientes.
+  await caseSteps(browser, IPHONE, "ab-ac", [
+    ["ab. coach: link de YouTube en la biblioteca → 'Video guardado' y 'Canal: Agregado por el coach'", async (page) => {
+      await login(page, "Andrés");
+      await openEditorFromDetail(page);
+      await page.getByRole("button", { name: "Agregar ejercicio" }).click();
+      await sheetOf(page).waitFor();
+      await openCard(page, libName("Pushups"));
+      await saveLink(page, COACH_LINK);
+      await page.getByText("Video guardado", { exact: true }).waitFor();
+      await sheetOf(page).getByText("Canal: Agregado por el coach").waitFor();
+    }],
+    ["ab. link que no es de YouTube → 'Ese link no es de YouTube' y el video no cambia", async (page) => {
+      await saveLink(page, "https://vimeo.com/123");
+      await page.getByRole("alert").getByText("Ese link no es de YouTube").waitFor();
+      await sheetOf(page).getByText("Canal: Agregado por el coach").waitFor();
+    }],
+    ["ab. Quitar → 'Video quitado' y vuelve el precargado; sin video → 'Este ejercicio todavía no tiene video.'", async (page) => {
+      const sheet = sheetOf(page);
+      await openCard(page, libName("Plank"));
+      await saveLink(page, PLANK_LINK);
+      await sheet.getByText("Canal: Agregado por el coach").waitFor();
+      await sheet.getByRole("button", { name: "Quitar", exact: true }).click();
+      await page.getByText("Video quitado", { exact: true }).waitFor();
+      await sheet.getByText(`Canal: ${libVideo("Plank").channel}`).waitFor();
+      await openCard(page, libName("Cable_Deadlifts"));
+      await sheet.getByText("Este ejercicio todavía no tiene video.").waitFor();
+      assert(await sheet.getByRole("button", { name: "Quitar", exact: true }).isDisabled(), "Quitar debería estar deshabilitado sin video del coach");
+    }],
+    ["ab. editor: 'Video de Flexiones de pecho' muestra el video del coach", async (page) => {
+      await closeLib(page);
+      await addFromLibrary(page, "flexiones", new RegExp(libName("Pushups"), "i"));
+      const det = page.locator("details", { hasText: `Video de ${libName("Pushups")}` }).first();
+      await det.locator("> summary").click();
+      await det.getByText("Canal: Agregado por el coach").waitFor();
+    }],
+    ["ac. cliente de Ana ve el video del coach en 'Cómo hacerlo' (iframe con dQw4w9WgXcQ)", async (page) => {
+      const href = await portalHrefOf(page, "Ana Rojas", "client_ana");
+      await gotoHref(page, href);
+      await openRoutinesTab(page);
+      const row = videoRow(page, libName("Pushups"));
+      assert((await row.count()) > 0, "Ana no tiene 'Flexiones de pecho' en sus rutinas");
+      await howTo(row);
+      const btn = videoBtn(row);
+      await btn.waitFor();
+      assert((await btn.innerText()).includes("Agregado por el coach"), `canal visible: ${(await btn.innerText()).replace(/\n/g, " | ")}`);
+      await btn.click();
+      const frame = row.locator("iframe");
+      await frame.waitFor({ state: "attached" });
+      const src = await frame.getAttribute("src");
+      assert(src?.startsWith(`https://www.youtube-nocookie.com/embed/${COACH_ID}`), `src del iframe = ${src}`);
+    }],
+    ["ac. cliente de Sofía (Marta) NO ve el video de Andrés: ve el precargado de su canal", async (page) => {
+      await login(page, "Sofía");
+      const href = await portalHrefOf(page, "Marta Fallas", "client_marta");
+      await gotoHref(page, href);
+      await openRoutinesTab(page);
+      const pv = libVideo("Pushups");
+      const row = videoRow(page, libName("Pushups"));
+      assert((await row.count()) > 0, "Marta no tiene 'Flexiones de pecho' en sus rutinas");
+      await howTo(row);
+      const btn = videoBtn(row);
+      await btn.waitFor();
+      const txt = await btn.innerText();
+      assert(txt.includes(pv.channel) && !txt.includes("Agregado por el coach"), `canal visible: ${txt.replace(/\n/g, " | ")}`);
+      await btn.click();
+      const frame = row.locator("iframe");
+      await frame.waitFor({ state: "attached" });
+      const src = (await frame.getAttribute("src")) ?? "";
+      assert(src.includes(`/embed/${pv.youtubeId}`) && !src.includes(COACH_ID), `src del iframe = ${src}`);
+    }],
+  ]);
+
+  // aa. Portal: "Ver video" y canal; sin iframe ni request a YouTube hasta tocar.
+  await caseRun(browser, "aa. portal: 'Cómo hacerlo' muestra 'Ver video' y canal; iframe solo al tocar (youtube-nocookie)", IPHONE, "aa", async (page) => {
+    const v = libVideo("Dumbbell_Lunges");
+    await openAnaPublicRoutines(page);
+    const row = videoRow(page, libName("Dumbbell_Lunges"));
+    assert((await row.count()) > 0, "Ana no tiene 'Zancadas con mancuernas' en sus rutinas");
+    assert((await page.locator("iframe").count()) === 0, "hay iframes antes de tocar");
+    assert(ytRequests.filter((r) => r.label === "aa").length === 0, "hay requests a YouTube antes de tocar");
+    await howTo(row);
+    const btn = videoBtn(row);
+    await btn.waitFor();
+    const txt = await btn.innerText();
+    assert(txt.includes("Ver video") && txt.includes(v.channel), `botón: ${txt.replace(/\n/g, " | ")}`);
+    assert((await row.locator("iframe").count()) === 0, "el iframe aparece sin tocar 'Ver video'");
+    assert(ytRequests.filter((r) => r.label === "aa").length === 0, "request a YouTube sin tocar 'Ver video'");
+    await btn.click();
+    const frame = row.locator("iframe");
+    await frame.waitFor({ state: "attached" });
+    const src = (await frame.getAttribute("src")) ?? "";
+    assert(src.startsWith(`https://www.youtube-nocookie.com/embed/${v.youtubeId}`), `src = ${src}`);
+    assert((await frame.getAttribute("title")) === `Video: ${libName("Dumbbell_Lunges")}`, "title del iframe no es el nombre del ejercicio");
+    assert(/picture-in-picture/.test((await frame.getAttribute("allow")) ?? ""), "falta allow picture-in-picture");
+    assert((await frame.getAttribute("loading")) === "lazy", "el iframe no es loading=lazy");
+    assert((await frame.getAttribute("allowfullscreen")) !== null, "falta allowFullScreen");
+  });
+
+  // ad. Offline: "El video necesita internet" y ningún iframe.
+  await caseRun(browser, "ad. offline: 'Ver video' → 'El video necesita internet' y sin iframe", IPHONE, "ad", async (page, ctx) => {
+    await openAnaPublicRoutines(page);
+    const row = videoRow(page, libName("Dumbbell_Lunges"));
+    await howTo(row);
+    const btn = videoBtn(row);
+    await btn.waitFor();
+    await ctx.setOffline(true);
+    await btn.click();
+    await page.getByText("El video necesita internet", { exact: true }).waitFor();
+    assert((await row.locator("iframe").count()) === 0, "se creó un iframe estando offline");
+    assert(ytRequests.filter((r) => r.label === "ad").length === 0, "hubo request a YouTube estando offline");
+  });
+
+  // ae. Service worker: caché solo del mismo origen; sin requests a ytimg/googlevideo en toda la suite.
+  await caseRun(browser, "ae. service worker no cachea nada fuera del origen; caches revisado", IPHONE, "ae", async (page) => {
+    await openAnaPublicRoutines(page);
+    const row = videoRow(page, libName("Dumbbell_Lunges"));
+    await howTo(row);
+    await videoBtn(row).click();
+    await row.locator("iframe").waitFor({ state: "attached" });
+    const cache = await page.evaluate(async () => {
+      const sw = navigator.serviceWorker ? await navigator.serviceWorker.ready.then(() => true, () => false) : false;
+      const keys = await caches.keys();
+      const urls = [];
+      for (const k of keys) for (const r of await (await caches.open(k)).keys()) urls.push(r.url);
+      return { sw, keys, urls };
+    });
+    console.log(`NOTE ae: service worker=${cache.sw}; caches=${JSON.stringify(cache.keys)}; entradas=${cache.urls.length}`);
+    const foreign = cache.urls.filter((u) => new URL(u).origin !== ORIGIN || YT_HOST.test(new URL(u).hostname));
+    assert(foreign.length === 0, `caché fuera del origen o de YouTube: ${foreign.slice(0, 3).join(", ")}`);
+  });
+
+  await check("ae. toda la suite: ninguna request a ytimg/googlevideo; a YouTube solo en aa, ab-ac o ae", async () => {
+    const bad = ytRequests.filter((r) => /ytimg|googlevideo|ggpht/.test(r.host) || !["aa", "ab-ac", "ae"].includes(r.label));
+    assert(bad.length === 0, `requests no permitidas: ${bad.slice(0, 5).map((r) => `[${r.label}] ${r.host} (${r.type})`).join(", ")}`);
+    console.log(`NOTE ae: requests a YouTube registradas=${ytRequests.length} (todas tras tocar 'Ver video')`);
   });
 
   // o. Errores de consola y excepciones de todos los casos.

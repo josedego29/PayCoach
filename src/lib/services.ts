@@ -105,7 +105,7 @@ function withStatus(client: Client, today: ISODate): ClientWithStatus | null {
 }
 
 // ---------- Estado en el dispositivo (versión estática) ----------
-// Todo corre en el navegador: el estado se guarda en localStorage (clave "paycoach-demo-v2")
+// Todo corre en el navegador: el estado se guarda en localStorage (clave "paycoach-demo-v4")
 // y se carga al primer acceso. En el servidor (prerender del export estático) no hay
 // localStorage: se usa la semilla en memoria y la UI no muestra datos hasta montar.
 
