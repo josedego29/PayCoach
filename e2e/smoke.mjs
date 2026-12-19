@@ -1,4 +1,4 @@
-// E2E de la versión estática instalable (v2) de PayCoach: todo corre en el navegador.
+// E2E de PayCoach (v3): todo corre en el navegador, contra el sitio estático.
 // Uso: BASE_URL=http://localhost:3400/PayCoach node e2e/smoke.mjs
 // Cada caso usa un contexto nuevo (localStorage limpio) y imprime PASS/FAIL. Exit 1 si algo falla.
 import { createRequire } from "node:module";
@@ -58,8 +58,9 @@ async function caseRun(browser, name, device, label, fn) {
 
 const goto = (page, path) => page.goto(`${BASE}${path}`, { waitUntil: "load" });
 
+/** Portada → chooser de coach → "Entrar como X" → panel. */
 async function login(page, first) {
-  await goto(page, "/");
+  await goto(page, "/coach/");
   await page.getByRole("button", { name: `Entrar como ${first}` }).click();
   await page.waitForURL("**/t/");
   await page.getByText("Cobrado en").first().waitFor();
@@ -70,8 +71,21 @@ async function openPanel(page) {
   await page.getByText("Cobrado en").first().waitFor();
 }
 
+/** Abre la hoja "Demo" (solo existe en el panel, el portal, la portada y la bandeja). */
+async function openDemo(page) {
+  await page.getByRole("button", { name: "Demo", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Avanzar 1 día" }).waitFor();
+}
+
+const demoDialog = (page) => page.getByRole("dialog");
+
+async function closeDemo(page) {
+  await demoDialog(page).getByRole("button", { name: "Cerrar" }).click();
+  await demoDialog(page).waitFor({ state: "hidden" });
+}
+
 async function totalCRC(page) {
-  const loc = page.locator("p.text-3xl").first();
+  const loc = page.locator('section[aria-label="Resumen del mes"] p.text-5xl').first();
   await loc.waitFor();
   return Number((await loc.innerText()).replace(/\D/g, ""));
 }
@@ -89,6 +103,27 @@ async function portalHrefOf(page, name) {
 
 async function gotoHref(page, href) {
   await page.goto(new URL(href, ORIGIN).href, { waitUntil: "load" });
+}
+
+/**
+ * En el portal, "Pagar con tarjeta" está visible si el cliente debe; si está al día, los métodos
+ * quedan detrás de "Adelantar pago". Abre lo que haga falta.
+ */
+async function openPayOptions(page) {
+  const card = page.getByRole("button", { name: "Pagar con tarjeta" });
+  if (!(await card.isVisible())) await page.getByText("Adelantar pago", { exact: true }).click();
+  await card.waitFor();
+}
+
+/** El SINPE manual vive en un <details> dentro de "Adelantar pago" (si está al día). Lo abre. */
+async function openManualSinpe(page) {
+  const outer = page.locator("details", { hasText: "Adelantar pago" }).first();
+  if ((await outer.count()) > 0 && !(await outer.evaluate((d) => d.open))) {
+    await outer.locator("> summary").click();
+  }
+  const inner = page.locator("details", { hasText: "Ya pagué por SINPE al número de mi entrenador" }).first();
+  await inner.waitFor({ state: "attached" });
+  if (!(await inner.evaluate((d) => d.open))) await inner.locator("> summary").click();
 }
 
 /** Fila (li) de pendientes o SINPE que contiene el nombre y tiene el botón indicado. */
@@ -110,20 +145,34 @@ async function noHScroll(page, route) {
   assert(r.sw <= r.iw, `${route}: scrollWidth ${r.sw} > innerWidth ${r.iw}`);
 }
 
+/** Luminancia relativa (WCAG) de un color "rgb(...)" / "rgba(...)". */
+function luminance(css) {
+  const m = css.match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/);
+  if (!m) return null;
+  const [r, g, b] = m.slice(1, 4).map((v) => {
+    const c = Number(v) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
 const browser = await chromium.launch({ headless: true });
 
 try {
-  // a. Portada sin errores de consola; Andrés abre el panel.
-  await caseRun(browser, "a. portada sin errores y panel de Andrés", IPHONE, "a", async (page, ctx, errs) => {
+  // a. Portada sin errores de consola; "Soy coach" → Andrés abre el panel.
+  await caseRun(browser, "a. portada sin errores; Soy coach → Andrés abre el panel", IPHONE, "a", async (page, ctx, errs) => {
     await goto(page, "/");
-    await page.getByRole("button", { name: "Entrar como Andrés" }).waitFor();
+    await page.getByText("Soy coach", { exact: true }).waitFor();
+    await page.getByText("Soy cliente", { exact: true }).waitFor();
     await page.waitForLoadState("networkidle");
     assert(errs.length === 0, `errores al cargar la portada: ${errs.join(" | ")}`);
+    await page.getByText("Soy coach", { exact: true }).click();
+    await page.waitForURL("**/coach/");
     await page.getByRole("button", { name: "Entrar como Andrés" }).click();
     await page.waitForURL("**/t/");
     for (const t of ["Cobrado en", "SINPE por confirmar"]) await page.getByText(t).first().waitFor();
     await page.getByRole("heading", { name: /^Pendientes/ }).waitFor();
-    await page.getByRole("heading", { name: /^Clientes \(/ }).waitFor();
+    await page.getByText("Clientes al día", { exact: true }).waitFor();
     await page.getByRole("link", { name: "Fernanda Castro" }).first().waitFor();
   });
 
@@ -146,13 +195,13 @@ try {
     await login(page, "Andrés");
     await clientLink(page, "Fernanda Castro").click();
     await page.getByRole("link", { name: "Ver como cliente" }).click();
-    await page.getByText("Vencido", { exact: true }).first().waitFor();
+    await page.getByText(/^Vencido/).first().waitFor();
     await page.getByRole("button", { name: "Pagar con tarjeta" }).click();
     await page.waitForURL("**/pasarela/**");
     await page.getByRole("button", { name: "Simular tarjeta rechazada" }).click();
     await page.waitForURL(/pago=rechazado/);
     await page.getByText("El pago fue rechazado").waitFor();
-    await page.getByText("Vencido", { exact: true }).first().waitFor();
+    await page.getByText(/^Vencido/).first().waitFor();
     await page.getByRole("button", { name: "Pagar con tarjeta" }).click();
     await page.waitForURL("**/pasarela/**");
     await page.getByRole("button", { name: /^Pagar ₡/ }).click();
@@ -165,7 +214,7 @@ try {
   await caseRun(browser, "d. recordatorio llega a WhatsApp y se repite con error", IPHONE, "d", async (page) => {
     await login(page, "Andrés");
     await rowWith(page, "Fernanda Castro", "Enviar recordatorio").getByRole("button", { name: "Enviar recordatorio" }).click();
-    // El éxito ahora sale en el toast global (role="status"), no inline.
+    // El éxito sale en el toast global (role="status"), no inline.
     await page.getByRole("status").getByText("Recordatorio enviado a Fernanda Castro").waitFor();
     await goto(page, "/demo/whatsapp/");
     const body = await page.locator("main").innerText();
@@ -175,11 +224,12 @@ try {
     await page.getByText("Ya le mandaste un recordatorio a este cliente hoy.").waitFor();
   });
 
-  // e. Avanzar 1 día + cron -> recordatorios > 0.
+  // e. Avanzar 1 día + cron (desde la hoja Demo) -> recordatorios > 0.
   await caseRun(browser, "e. avanzar 1 día y correr cron envía recordatorios", IPHONE, "e", async (page) => {
     await login(page, "Andrés");
-    await page.getByRole("button", { name: "Avanzar 1 día" }).click();
-    await page.getByRole("button", { name: "Correr cron diario" }).click();
+    await openDemo(page);
+    await demoDialog(page).getByRole("button", { name: "Avanzar 1 día" }).click();
+    await demoDialog(page).getByRole("button", { name: "Correr cron diario" }).click();
     const msg = page.getByText(/Cron del .*recordatorio/);
     await msg.waitFor();
     const n = Number((await msg.innerText()).match(/:\s*(\d+) recordatorio/)?.[1] ?? -1);
@@ -200,6 +250,7 @@ try {
     const link = page.getByRole("link", { name: "Ver como cliente" });
     await link.waitFor();
     await gotoHref(page, await link.getAttribute("href"));
+    await openManualSinpe(page);
     await page.getByText("SINPE Móvil a tu entrenador").waitFor();
     assert((await page.getByRole("button", { name: "Pagar con tarjeta" }).count()) === 0, "plan gratis muestra pago con tarjeta");
     assert((await page.getByRole("button", { name: "Pagar con SINPE Móvil" }).count()) === 0, "plan gratis muestra SINPE automático");
@@ -234,6 +285,7 @@ try {
     // El mensaje de éxito vive en la fila, que desaparece al rechazar: se verifica por estado más abajo.
     await page.waitForLoadState("load");
     await gotoHref(page, href);
+    await openManualSinpe(page);
     await page.getByRole("button", { name: "Ya pagué, enviar referencia" }).waitFor();
     assert((await page.getByText("Ya reportaste un SINPE de").count()) === 0, "sigue el aviso de SINPE pendiente");
   });
@@ -252,8 +304,10 @@ try {
     await page.getByText("Cobrado en").first().waitFor();
     assert((await totalCRC(page)) === t1, "el total cambió al recargar");
     assert((await rowWith(page, "Gabriel Chaves", "Confirmar").count()) === 0, "Gabriel sigue por confirmar tras recargar");
-    await page.getByRole("button", { name: "Reiniciar demo" }).click();
-    await page.getByRole("button", { name: "Entrar como Andrés" }).waitFor();
+    await openDemo(page);
+    await demoDialog(page).getByRole("button", { name: "Reiniciar demo" }).click();
+    await page.getByText("Soy coach", { exact: true }).waitFor();
+    await goto(page, "/coach/");
     await page.getByRole("button", { name: "Entrar como Andrés" }).click();
     await page.waitForURL("**/t/");
     await page.getByText("Cobrado en").first().waitFor();
@@ -275,7 +329,7 @@ try {
     assert(header.includes(","), `encabezado sospechoso: ${header}`);
   });
 
-  // k. Sin scroll horizontal en las rutas principales.
+  // k. Sin scroll horizontal en las rutas principales (incluye v3 y cada pestaña del portal).
   await caseRun(browser, "k. sin scroll horizontal en rutas principales", IPHONE, "k", async (page) => {
     await login(page, "Andrés");
     await clientLink(page, "Ana Rojas").waitFor();
@@ -284,14 +338,22 @@ try {
     const portalHref = await portalHrefOf(page, "Ana Rojas");
     const token = new URL(portalHref, ORIGIN).searchParams.get("token");
     await gotoHref(page, portalHref);
+    await openPayOptions(page);
     await page.getByRole("button", { name: "Pagar con tarjeta" }).click();
     await page.waitForURL("**/pasarela/**");
     const pasarela = page.url();
+    const portal = `/c/?token=${encodeURIComponent(token)}`;
     const routes = [
       ["/", "/"],
+      ["/coach/", "/coach/"],
+      ["/cliente/", "/cliente/"],
       ["/t/", "/t/"],
+      ["/t/clientes/", "/t/clientes/"],
       [`/t/cliente/?id=${anaId}`, `/t/cliente/?id=…`],
-      [`/c/?token=${token}`, "/c/?token=…"],
+      [portal, "/c/?token=… (inicio)"],
+      [`${portal}&tab=rutinas`, "/c/ rutinas"],
+      [`${portal}&tab=medidas`, "/c/ medidas"],
+      [`${portal}&tab=ajustes`, "/c/ ajustes"],
       [pasarela.slice(BASE.length), "/pasarela/?session=…"],
       ["/demo/whatsapp/", "/demo/whatsapp/"],
     ];
@@ -303,6 +365,7 @@ try {
       if (r.sw > r.iw) bad.push(`${label} (${r.sw}>${r.iw})`);
     }
     assert(bad.length === 0, `scroll horizontal en: ${bad.join(", ")}`);
+    await noHScroll(page, "última ruta");
   });
 
   // l. PWA: manifest, íconos, meta, service worker activo con scope /PayCoach/.
@@ -370,6 +433,152 @@ try {
     await goto(page, "/");
     await page.getByText("Agregar a inicio", { exact: false }).first().waitFor();
     await page.getByText("Compartir", { exact: false }).first().waitFor();
+  });
+
+  // p. (v3) Portada → Soy cliente → cliente → portal con pestañas; los ajustes persisten al recargar.
+  await caseRun(browser, "p. cliente: portada → Soy cliente → portal y pestañas", IPHONE, "p", async (page) => {
+    await goto(page, "/");
+    await page.getByText("Soy cliente", { exact: true }).click();
+    await page.waitForURL("**/cliente/");
+    await page.getByRole("heading", { name: "Elegí un cliente de ejemplo" }).waitFor();
+    await page.locator("button", { hasText: "Ana Rojas" }).first().click();
+    await page.waitForURL("**/c/?token=**");
+    await page.getByText("Próximo pago", { exact: true }).waitFor();
+    await page.getByText(/^(Al día|Vence|Vencido|Pago en revisión|Sin sesiones)/).first().waitFor();
+    const nav = page.getByRole("navigation", { name: "Secciones" });
+
+    // Rutinas: al menos una, con ejercicios.
+    await nav.getByRole("link", { name: "Rutinas" }).click();
+    await page.waitForURL(/tab=rutinas/);
+    const routines = page.locator("section[aria-labelledby='sec-rut'] article");
+    await routines.first().waitFor();
+    assert((await routines.count()) >= 1, "no hay rutinas");
+    const exercises = await page.locator("section[aria-labelledby='sec-rut'] article li").count();
+    assert(exercises >= 1, "las rutinas no tienen ejercicios");
+
+    // Medidas: peso actual y lista de medidas.
+    await nav.getByRole("link", { name: "Medidas" }).click();
+    await page.waitForURL(/tab=medidas/);
+    await page.getByText("Peso actual", { exact: true }).waitFor();
+    assert((await page.locator("section[aria-labelledby='sec-med'] li").count()) >= 1, "Medidas sin lista");
+
+    // Ajustes: cambiar un interruptor, recargar y que siga cambiado; &tab= sobrevive a la recarga.
+    await nav.getByRole("link", { name: "Ajustes" }).click();
+    await page.waitForURL(/tab=ajustes/);
+    const sw = page.getByRole("switch", { name: /Recordatorios de pago/ });
+    await sw.waitFor();
+    const before = await sw.getAttribute("aria-checked");
+    await sw.click();
+    const expected = before === "true" ? "false" : "true";
+    assert((await sw.getAttribute("aria-checked")) === expected, "el interruptor no cambió al tocarlo");
+    await page.reload({ waitUntil: "load" });
+    assert(/tab=ajustes/.test(page.url()), `la recarga perdió &tab=: ${page.url()}`);
+    const sw2 = page.getByRole("switch", { name: /Recordatorios de pago/ });
+    await sw2.waitFor();
+    assert((await sw2.getAttribute("aria-checked")) === expected, "el interruptor volvió al valor anterior tras recargar");
+
+    // Salir vuelve a la portada.
+    await page.getByRole("button", { name: "Salir" }).click();
+    await page.waitForURL((u) => u.pathname === "/PayCoach/");
+    await page.getByText("Soy cliente", { exact: true }).waitFor();
+  });
+
+  // q. (v3) Panel de Andrés: agenda, héroe con % de cambio, gráfico de 6 meses con "Mes en curso".
+  await caseRun(browser, "q. panel: agenda ≥3, héroe con %, 'Mes en curso'", IPHONE, "q", async (page) => {
+    await login(page, "Andrés");
+    const agendaItems = () => page.locator('section[aria-labelledby="sec-agenda"] ol > li').count();
+    await page.getByRole("heading", { name: "Agenda de hoy" }).waitFor();
+    const n0 = await agendaItems();
+    assert(n0 >= 3, `agenda de hoy con ${n0} sesiones (se piden ≥3)`);
+    await openDemo(page);
+    await demoDialog(page).getByRole("button", { name: "Avanzar 1 día" }).click();
+    await closeDemo(page);
+    await page.waitForFunction(
+      () => document.querySelectorAll('section[aria-labelledby="sec-agenda"] ol > li').length >= 3,
+      null,
+      { timeout: 5000 },
+    ).catch(() => {});
+    const n1 = await agendaItems();
+    console.log(`NOTE q: agenda hoy=${n0} sesiones; tras avanzar 1 día=${n1}`);
+    assert(n1 >= 3, `tras avanzar 1 día la agenda tiene ${n1} sesiones (se piden ≥3)`);
+
+    const hero = page.locator('section[aria-label="Resumen del mes"]');
+    await hero.getByText(/Cobrado en/).waitFor();
+    const heroText = await hero.textContent();
+    assert(/[+−]\s?\d[\d.,]*\s?%/.test(heroText ?? ""), `el héroe no muestra un % de cambio: "${heroText}"`);
+
+    await page.getByText("Últimos 6 meses", { exact: false }).first().waitFor();
+    await page.getByText("Mes en curso", { exact: true }).first().waitFor();
+  });
+
+  // r. (v3) Gráficos: cada svg[role=img] con aria-label; último punto de peso alineado con la línea.
+  await caseRun(browser, "r. gráficos con aria-label y último punto sobre la línea", IPHONE, "r", async (page) => {
+    await login(page, "Andrés");
+    const emptyLabels = () =>
+      page.evaluate(() => document.querySelectorAll('svg[role="img"]').length - [...document.querySelectorAll('svg[role="img"]')].filter((e) => (e.getAttribute("aria-label") ?? "").trim() !== "").length);
+    const bad = [];
+    const svgCount = await page.locator('svg[role="img"]').count();
+    assert(svgCount >= 1, "el panel no tiene gráficos role=img");
+    const empty0 = await emptyLabels();
+    if (empty0) bad.push(`/t/: ${empty0} svg sin aria-label`);
+
+    const portalHref = await portalHrefOf(page, "Ana Rojas");
+    const token = new URL(portalHref, ORIGIN).searchParams.get("token");
+    await gotoHref(page, `/PayCoach/c/?token=${encodeURIComponent(token)}&tab=medidas`);
+    await page.getByText("Peso actual", { exact: true }).waitFor();
+    await page.locator('svg[role="img"][aria-label^="Peso en kilos"]').waitFor();
+    const empty1 = await emptyLabels();
+    if (empty1) bad.push(`medidas: ${empty1} svg sin aria-label`);
+    const gap = await page.evaluate(() => {
+      const svg = document.querySelector('svg[role="img"][aria-label^="Peso en kilos"]');
+      const path = svg?.querySelector("g.chart-fade > path");
+      const circles = svg ? svg.querySelectorAll("g.chart-fade > circle") : [];
+      if (!path || circles.length === 0) return { err: "sin path ni círculos en el gráfico de peso" };
+      const end = path.getPointAtLength(path.getTotalLength());
+      const endScreen = new DOMPoint(end.x, end.y).matrixTransform(path.getScreenCTM());
+      const c = circles[circles.length - 1].getBoundingClientRect();
+      return { gap: Math.hypot(c.left + c.width / 2 - endScreen.x, c.top + c.height / 2 - endScreen.y) };
+    });
+    assert(!gap.err, gap.err ?? "");
+    console.log(`NOTE r: distancia del último punto de peso al final de la línea = ${gap.gap.toFixed(2)} px`);
+    assert(gap.gap < 4, `último punto del peso a ${gap.gap.toFixed(1)} px del final de la línea (máx. 4)`);
+    assert(bad.length === 0, bad.join("; "));
+  });
+
+  // s. (v3) Tema oscuro: body oscuro y theme-color #0B1520.
+  await caseRun(browser, "s. tema oscuro: body y theme-color", IPHONE, "s", async (page) => {
+    for (const path of ["/", "/t/"]) {
+      await goto(page, path);
+      await page.waitForLoadState("load");
+      const { bg, metas } = await page.evaluate(() => ({
+        bg: getComputedStyle(document.body).backgroundColor,
+        metas: [...document.querySelectorAll('meta[name="theme-color"]')].map((m) => m.getAttribute("content") ?? ""),
+      }));
+      const lum = luminance(bg);
+      console.log(`NOTE s: ${path} body=${bg} luminancia=${lum?.toFixed(4)} theme-color=${metas.join(",")}`);
+      assert(lum !== null && lum < 0.1, `${path}: body background-color "${bg}" no es oscuro`);
+      assert(metas.length > 0, `${path}: falta meta theme-color`);
+      for (const m of metas) assert(m.toUpperCase() === "#0B1520", `${path}: theme-color "${m}" (se pide #0B1520)`);
+    }
+  });
+
+  // t. (v3) Portal: vencido muestra "Pagar con tarjeta" sin tocar; al día lo oculta hasta "Adelantar pago".
+  await caseRun(browser, "t. portal: vencido muestra pago; al día, detrás de 'Adelantar pago'", IPHONE, "t", async (page) => {
+    await goto(page, "/cliente/");
+    await page.locator("button", { hasText: "Entrenador: Andrés" }).filter({ hasText: /Vencido/ }).first().click();
+    await page.waitForURL("**/c/?token=**");
+    const card = page.getByRole("button", { name: "Pagar con tarjeta" });
+    await card.waitFor();
+    assert(await card.isVisible(), "cliente vencido: 'Pagar con tarjeta' no visible sin tocar nada");
+
+    await goto(page, "/cliente/");
+    await page.locator("button", { hasText: "Entrenador: Andrés" }).filter({ hasText: /Al día/ }).first().click();
+    await page.waitForURL("**/c/?token=**");
+    await page.getByText("Próximo pago", { exact: true }).waitFor();
+    assert(!(await card.isVisible()), "cliente al día muestra 'Pagar con tarjeta' sin tocar 'Adelantar pago'");
+    await page.getByText("Adelantar pago", { exact: true }).click();
+    await card.waitFor();
+    assert(await card.isVisible(), "al tocar 'Adelantar pago' no aparece 'Pagar con tarjeta'");
   });
 
   // o. Errores de consola y excepciones de todos los casos.

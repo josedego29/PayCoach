@@ -29,13 +29,17 @@ los datos viven ahí. "Reiniciar demo" vuelve a los datos de ejemplo.
 
 ## Guion de 5 minutos para una entrevista
 
-1. Panel de Andrés: cuánto cobró este mes y quién le debe.
+Antes de empezar: botón **Demo** → "Reiniciar demo".
+
+1. **Soy coach → Entrar como Andrés**: el total cobrado del mes arriba, la agenda de hoy y quién debe.
 2. Confirmar el SINPE pendiente de Gabriel (un toque).
-3. "Enviar recordatorio" a Fernanda y mostrar el mensaje en "WhatsApp simulado".
-4. "Ver como cliente" de Fernanda, pagar con tarjeta en la pasarela simulada y volver al panel:
-   pasó a "Al día" sin que Andrés hiciera nada.
-5. "Avanzar 1 día" + "Correr cron diario": los recordatorios salen solos.
-6. Preguntar: *¿cuánto pagarías por esto al mes? ¿Me pagás el primer mes por adelantado?*
+3. "Enviar recordatorio" a Fernanda y mostrar el mensaje en Demo → "WhatsApp simulado".
+4. Abrir a Fernanda → "Ver como cliente" → pagar con tarjeta en la pasarela simulada. Volver al
+   panel: pasó a "Al día" sin que Andrés hiciera nada.
+5. Demo → "Avanzar 1 día" + "Correr cron diario": los recordatorios salen solos.
+6. **Soy cliente**: lo que ve el cliente (próximo pago, rutinas, medidas). Agenda, rutinas y
+   medidas son datos de ejemplo; el producto que se valida es el cobro.
+7. Preguntar: *¿cuánto pagarías por esto al mes? ¿Me pagás el primer mes por adelantado?*
 
 ## Chequeos
 
