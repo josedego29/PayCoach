@@ -11,6 +11,8 @@ import {
   type PaymentFees,
   type Plan,
   type ReminderKind,
+  type ScheduleSlot,
+  type Weekday,
 } from "@/lib/domain/types";
 import { MOCK_GATEWAY_FEE_RATE, PLATFORM_FEE_RATE } from "@/lib/payments/types";
 
@@ -261,4 +263,83 @@ export function buildCsv(rows: { payment: Payment; clientName: string }[]): stri
     );
   }
   return lines.join("\r\n") + "\r\n";
+}
+
+// ---------- v3: agenda, horas y tendencia ----------
+
+/** Día de la semana (0 = domingo) de una fecha de calendario. */
+export function weekdayOf(date: ISODate): Weekday {
+  const [y, m, d] = parts(date);
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay() as Weekday;
+}
+
+const crTimeFormat = new Intl.DateTimeFormat("en-GB", {
+  timeZone: CR_TIMEZONE,
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+/** Minutos desde medianoche (hora de Costa Rica) de un instante. */
+export function crMinutes(instant: Date): number {
+  const p = crTimeFormat.formatToParts(instant);
+  const h = Number(p.find((x) => x.type === "hour")?.value ?? 0);
+  const m = Number(p.find((x) => x.type === "minute")?.value ?? 0);
+  return h * 60 + m;
+}
+
+/** "HH:MM" → minutos desde medianoche. */
+export function timeToMinutes(time: string): number {
+  const [h, m] = time.split(":").map(Number);
+  return h * 60 + m;
+}
+
+/** Hora de fin "HH:MM" de una sesión que empieza en `start` y dura `durationMin`. */
+export function sessionEnd(start: string, durationMin: number): string {
+  const total = (timeToMinutes(start) + durationMin) % 1440;
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+/** past: ya terminó; now: en curso (inicio inclusive, fin exclusive); upcoming: aún no empieza. */
+export function slotTiming(start: string, durationMin: number, nowMinutes: number): "past" | "now" | "upcoming" {
+  const s = timeToMinutes(start);
+  if (nowMinutes < s) return "upcoming";
+  return nowMinutes < s + durationMin ? "now" : "past";
+}
+
+/** Cambio porcentual con 1 decimal. null si el valor previo es 0 (o negativo). */
+export function changePct(current: Colones, previous: Colones): number | null {
+  if (previous <= 0) return null;
+  return Math.round(((current - previous) / previous) * 1000) / 10;
+}
+
+/**
+ * Rango "día 1 hasta el mismo día" del mes anterior a `today`. Si el mes anterior tiene menos
+ * días, el final se acota a su último día.
+ */
+export function previousMonthRange(today: ISODate): { from: ISODate; to: ISODate } {
+  const [y, m, d] = parts(today);
+  const prev = new Date(Date.UTC(y, m - 2, 1));
+  const dim = new Date(Date.UTC(prev.getUTCFullYear(), prev.getUTCMonth() + 1, 0)).getUTCDate();
+  const from = toISO(prev.getTime());
+  return { from, to: addDays(from, Math.min(d, dim) - 1) };
+}
+
+/** Próxima ocurrencia de un horario semanal, desde hoy a `nowMinutes` (solo sesiones que aún no empiezan). */
+export function nextSlotOccurrence(
+  slots: Pick<ScheduleSlot, "weekday" | "start" | "location">[],
+  today: ISODate,
+  nowMinutes: number,
+): { date: ISODate; start: string; location: string } | null {
+  for (let i = 0; i <= 7; i++) {
+    const date = addDays(today, i);
+    const wd = weekdayOf(date);
+    const candidates = slots
+      .filter((s) => s.weekday === wd && (i > 0 || timeToMinutes(s.start) > nowMinutes))
+      .sort((a, b) => a.start.localeCompare(b.start));
+    if (candidates.length) return { date, start: candidates[0].start, location: candidates[0].location };
+  }
+  return null;
 }

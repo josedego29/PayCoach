@@ -2,9 +2,9 @@ import type { ClientStatus, PaymentStatus } from "@/lib/domain/types";
 import { STATUS_LABEL } from "@/lib/format";
 
 const STYLES: Record<ClientStatus, string> = {
-  al_dia: "bg-emerald-100 text-emerald-900 ring-emerald-300",
-  por_vencer: "bg-amber-100 text-amber-900 ring-amber-300",
-  vencido: "bg-red-100 text-red-900 ring-red-300",
+  al_dia: "bg-pos/15 text-pos ring-pos/30",
+  por_vencer: "bg-warn/15 text-warn ring-warn/30",
+  vencido: "bg-neg/15 text-neg ring-neg/30",
 };
 
 export function StatusBadge({ status, large = false }: { status: ClientStatus; large?: boolean }) {
@@ -25,9 +25,9 @@ const PAYMENT_LABEL: Record<PaymentStatus, string> = {
   failed: "Fallido",
 };
 const PAYMENT_STYLE: Record<PaymentStatus, string> = {
-  paid: "bg-emerald-100 text-emerald-900 ring-emerald-300",
-  pending_confirmation: "bg-amber-100 text-amber-900 ring-amber-300",
-  failed: "bg-red-100 text-red-900 ring-red-300",
+  paid: "bg-pos/15 text-pos ring-pos/30",
+  pending_confirmation: "bg-warn/15 text-warn ring-warn/30",
+  failed: "bg-neg/15 text-neg ring-neg/30",
 };
 
 export function PaymentStatusBadge({ status }: { status: PaymentStatus }) {

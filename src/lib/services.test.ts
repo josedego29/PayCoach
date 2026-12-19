@@ -1,8 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signPayload, getPaymentProvider } from "@/lib/payments/mock-gateway";
 import { InvalidSignatureError, MOCK_SIGNATURE_HEADER, type WebhookEvent } from "@/lib/payments/types";
 import { processWebhookEvent } from "@/lib/payments/webhook";
-import { addDays } from "@/lib/domain/logic";
+import { addDays, changePct, crDate, previousMonthRange } from "@/lib/domain/logic";
 import * as svc from "@/lib/services";
 import { db } from "@/lib/store/store";
 
@@ -184,14 +184,39 @@ describe("persistencia y suscripciones", () => {
   });
 
   it("JSON corrupto o versión distinta vuelve a la semilla", async () => {
-    storage.setItem("paycoach-demo-v1", "{no es json");
+    storage.setItem("paycoach-demo-v2", "{no es json");
     let s = await import("@/lib/services");
     expect(s.listClients(ANDRES)).toHaveLength(7);
 
-    storage.setItem("paycoach-demo-v1", JSON.stringify({ v: 99, state: {} }));
+    storage.setItem("paycoach-demo-v2", JSON.stringify({ v: 99, state: {} }));
     vi.resetModules();
     s = await import("@/lib/services");
     expect(s.listClients(ANDRES)).toHaveLength(7);
+  });
+
+  it("persiste horarios, ajustes y cliente activo; resiembra con datos v1 guardados", async () => {
+    const a = await import("@/lib/services");
+    const token = a.listDemoClients()[0].accessToken;
+    a.setActiveClientToken(token);
+    a.updateClientSettings(token, { paymentReminders: false });
+    expect(JSON.parse(storage.getItem("paycoach-demo-v2")!).state.scheduleSlots.length).toBeGreaterThan(20);
+    vi.resetModules();
+    const b = await import("@/lib/services");
+    expect(b.getActiveClientToken()).toBe(token);
+    expect(b.getClientSettings(token).paymentReminders).toBe(false);
+    expect(b.listRoutines(token).length).toBeGreaterThanOrEqual(2);
+    expect(b.listMeasurements(token).length).toBeGreaterThanOrEqual(5);
+    b.resetDemo();
+    expect(b.getActiveClientToken()).toBeNull();
+
+    // Datos de la v1 (clave vieja o versión 1 bajo la clave nueva): se ignoran y se resiembra.
+    storage.clear();
+    storage.setItem("paycoach-demo-v1", JSON.stringify({ v: 1, state: { trainers: [] } }));
+    storage.setItem("paycoach-demo-v2", JSON.stringify({ v: 1, state: { trainers: [] } }));
+    vi.resetModules();
+    const c = await import("@/lib/services");
+    expect(c.listClients(ANDRES)).toHaveLength(7);
+    expect(c.listTodayAgenda(ANDRES).length).toBeGreaterThanOrEqual(3);
   });
 
   it("subscribe notifica y getStoreVersion cambia solo en mutaciones", async () => {
@@ -218,7 +243,7 @@ describe("persistencia y suscripciones", () => {
     s.advanceDemoClock(3);
     s.resetDemo();
     expect(s.getActiveTrainerId()).toBeNull();
-    expect(JSON.parse(storage.getItem("paycoach-demo-v1")!).state.clockOffsetDays).toBe(0);
+    expect(JSON.parse(storage.getItem("paycoach-demo-v2")!).state.clockOffsetDays).toBe(0);
     expect(() => s.setActiveTrainer("nadie")).toThrow();
   });
 });
@@ -384,5 +409,136 @@ describe("sin pago doble", () => {
     const view = svc.getClientPortal(gabriel.client.accessToken)!;
     expect(view.pendingPayment).toBeNull();
     expect(view.availableMethods.length).toBeGreaterThan(0);
+  });
+});
+
+describe("v3: agenda, tendencias y portal", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("Andrés tiene al menos 3 sesiones ordenadas cualquier día de la semana", () => {
+    for (let i = 0; i < 8; i++) {
+      const agenda = svc.listTodayAgenda(ANDRES);
+      expect(agenda.length).toBeGreaterThanOrEqual(3);
+      const starts = agenda.map((a) => a.slot.start);
+      expect(starts).toEqual([...starts].sort());
+      for (const item of agenda) {
+        expect(item.slot.trainerId).toBe(ANDRES);
+        expect(item.end > item.slot.start).toBe(true);
+      }
+      svc.advanceDemoClock(1);
+    }
+  });
+
+  it("la agenda de Sofía no incluye clientes de Andrés", () => {
+    for (let i = 0; i < 7; i++) {
+      for (const item of svc.listTodayAgenda(SOFIA)) expect(item.client.trainerId).toBe(SOFIA);
+      svc.advanceDemoClock(1);
+    }
+  });
+
+  it("timing past / now / upcoming según la hora de Costa Rica", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // Lunes 21 dic 2026, 07:45 en CR (13:45 UTC): Ana 06:00 pasó, Carlos 07:30 en curso, Daniela 17:30 próxima.
+    vi.setSystemTime(new Date("2026-12-21T13:45:00Z"));
+    svc.resetDemo();
+    const timing = Object.fromEntries(svc.listTodayAgenda(ANDRES).map((a) => [a.client.name.split(" ")[0], a.timing]));
+    expect(timing).toMatchObject({ Ana: "past", Carlos: "now", Daniela: "upcoming" });
+    expect(svc.listTodayAgenda(ANDRES).find((a) => a.client.name.startsWith("Carlos"))!.end).toBe("08:30");
+  });
+
+  it("listMonthTotals: N meses en orden y el actual al final", () => {
+    const totals = svc.listMonthTotals(ANDRES, 6);
+    expect(totals).toHaveLength(6);
+    const months = totals.map((t) => t.month);
+    expect(months).toEqual([...months].sort());
+    expect(months[5]).toBe(svc.today().slice(0, 7));
+    expect(totals[5].totalCRC).toBe(svc.monthTotal(ANDRES, months[5]));
+    expect(totals[5].totalCRC).toBeGreaterThan(0);
+    expect(totals[0].totalCRC).toBeGreaterThanOrEqual(170000);
+    expect(totals[4].totalCRC).toBeGreaterThan(totals[0].totalCRC);
+    expect(svc.listMonthTotals(SOFIA, 1)).toHaveLength(1);
+    expect(() => svc.listMonthTotals(ANDRES, 0)).toThrow();
+  });
+
+  it("changePct compara día 1 a hoy contra el mismo tramo del mes anterior", () => {
+    const sum = svc.getDashboardSummary(ANDRES);
+    const t = svc.today();
+    const inRange = (from: string, to: string) =>
+      svc
+        .listPayments(ANDRES)
+        .filter((p) => p.status === "paid" && p.confirmedAt && crDate(p.confirmedAt) >= from && crDate(p.confirmedAt) <= to)
+        .reduce((a, p) => a + p.amountCRC, 0);
+    const prev = previousMonthRange(t);
+    const expected = changePct(inRange(`${t.slice(0, 7)}-01`, t), inRange(prev.from, prev.to));
+    expect(sum.changePct).toBe(expected);
+    expect(sum.monthTotalCRC).toBe(svc.monthTotal(ANDRES, t.slice(0, 7)));
+    expect(sum.activeClients).toBe(7);
+    expect(sum.overdueCRC).toBeGreaterThan(0);
+    expect(sum.collectionRatePct).toBeGreaterThan(0);
+  });
+
+  it("changePct es null si el mes anterior no tiene cobros", () => {
+    db().payments = db().payments.filter((p) => p.trainerId !== ANDRES || p.confirmedAt === null || p.confirmedAt.slice(0, 7) >= svc.today().slice(0, 7));
+    expect(svc.getDashboardSummary(ANDRES).changePct).toBeNull();
+    expect(svc.getDashboardSummary(ANDRES).previousMonthTotalCRC).toBe(0);
+  });
+
+  it("mes anterior más corto: el 30 de marzo compara con febrero completo", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-03-30T18:00:00Z"));
+    svc.resetDemo();
+    const s = svc.getDashboardSummary(ANDRES);
+    expect(s.previousMonthTotalCRC).toBe(svc.monthTotal(ANDRES, "2027-02"));
+    expect(s.changePct).not.toBeNull();
+  });
+
+  it("nextPaymentDate: mensual = paidThrough + 1, sesiones = null, nunca pagó = hoy", () => {
+    const ana = named(ANDRES, "Ana");
+    expect(svc.getClientPortal(ana.client.accessToken)!.nextPaymentDate).toBe(addDays(ana.client.paidThrough!, 1));
+    expect(svc.getClientPortal(named(ANDRES, "Hugo").client.accessToken)!.nextPaymentDate).toBeNull();
+    const plan = svc.listPlans(ANDRES)[0];
+    const nuevo = svc.createClient(ANDRES, { name: "Nuevo Cliente", whatsapp: "8888-0000", planId: plan.id, preferredMethod: "card" });
+    const portal = svc.getClientPortal(nuevo.accessToken)!;
+    expect(portal.nextPaymentDate).toBe(svc.today());
+    expect(portal.nextSession).toBeNull();
+    expect(svc.getClientSettings(nuevo.accessToken)).toMatchObject({ paymentReminders: true, sessionReminders: true, preferredMethod: "card" });
+  });
+
+  it("nextSession: el próximo horario desde ahora", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // Lunes 21 dic 2026 07:45 CR. Ana: lun 06:00 (ya empezó) → miércoles 07:30.
+    vi.setSystemTime(new Date("2026-12-21T13:45:00Z"));
+    svc.resetDemo();
+    const ana = named(ANDRES, "Ana");
+    expect(svc.getClientPortal(ana.client.accessToken)!.nextSession).toMatchObject({ date: "2026-12-23", start: "07:30" });
+    const daniela = named(ANDRES, "Daniela");
+    expect(svc.getClientPortal(daniela.client.accessToken)!.nextSession).toMatchObject({ date: "2026-12-21", start: "17:30" });
+  });
+
+  it("updateClientSettings: rechaza tarjeta en plan gratis y actualiza el cliente en plan pagado", () => {
+    const marta = named(SOFIA, "Marta").client.accessToken;
+    expect(() => svc.updateClientSettings(marta, { preferredMethod: "card" })).toThrow();
+    expect(svc.updateClientSettings(marta, { sessionReminders: false }).sessionReminders).toBe(false);
+    const ana = named(ANDRES, "Ana").client;
+    const res = svc.updateClientSettings(ana.accessToken, { preferredMethod: "sinpe_manual" });
+    expect(res.preferredMethod).toBe("sinpe_manual");
+    expect(named(ANDRES, "Ana").client.preferredMethod).toBe("sinpe_manual");
+    expect(() => svc.getClientSettings("token-malo")).toThrow();
+  });
+
+  it("rutinas y medidas semilla, con progreso creíble", () => {
+    for (const c of svc.listDemoClients()) {
+      expect(svc.listRoutines(c.accessToken).length).toBeGreaterThanOrEqual(2);
+      const m = svc.listMeasurements(c.accessToken);
+      expect(m.length).toBeGreaterThanOrEqual(5);
+      expect(m[0].weightKg).toBeGreaterThan(m[m.length - 1].weightKg);
+      expect(m.map((x) => x.date)).toEqual(m.map((x) => x.date).sort());
+    }
+    expect(svc.listDemoClients()).toHaveLength(10);
+  });
+
+  it("cliente activo: valida el token", () => {
+    expect(() => svc.setActiveClientToken("nope")).toThrow();
+    expect(svc.getActiveClientToken()).toBeNull();
   });
 });

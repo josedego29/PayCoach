@@ -20,7 +20,7 @@ export function CopyButton({ text }: { text: string }) {
     <button
       type="button"
       onClick={copy}
-      className="min-h-11 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+      className="min-h-11 rounded-lg border border-edge bg-surface px-4 py-2 text-sm font-semibold text-muted hover:bg-surface/5"
     >
       {state === "ok" ? "¡Copiado!" : state === "error" ? "No se pudo copiar" : "Copiar enlace"}
     </button>

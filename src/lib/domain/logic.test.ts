@@ -14,6 +14,13 @@ import {
   normalizeSinpeReference,
   normalizeWhatsapp,
   type ReminderContext,
+  changePct,
+  crMinutes,
+  nextSlotOccurrence,
+  previousMonthRange,
+  sessionEnd,
+  slotTiming,
+  weekdayOf,
 } from "@/lib/domain/logic";
 import type { Payment } from "@/lib/domain/types";
 
@@ -165,5 +172,50 @@ describe("CSV", () => {
     const [header, row] = csv.split("\r\n");
     expect(header).toBe("Fecha,Cliente,Monto (CRC),Método,Referencia,Comisión pasarela (CRC),Comisión plataforma (CRC),Neto (CRC)");
     expect(row).toBe('2026-12-10,"Ana, ""la"" Rojas",35000,Tarjeta,ch_1,1225,350,33425');
+  });
+});
+
+describe("v3: horas, timing y tendencia", () => {
+  it("weekdayOf y crMinutes usan hora de Costa Rica", () => {
+    expect(weekdayOf("2026-12-19")).toBe(6);
+    expect(weekdayOf("2026-12-20")).toBe(0);
+    expect(crMinutes(new Date("2026-12-19T12:30:00Z"))).toBe(6 * 60 + 30);
+    // 03:00 UTC sigue siendo la noche anterior en CR
+    expect(crMinutes(new Date("2026-12-19T03:00:00Z"))).toBe(21 * 60);
+  });
+
+  it("sessionEnd suma la duración", () => {
+    expect(sessionEnd("05:30", 60)).toBe("06:30");
+    expect(sessionEnd("18:45", 75)).toBe("20:00");
+  });
+
+  it("slotTiming: past / now / upcoming", () => {
+    expect(slotTiming("10:00", 60, 9 * 60 + 59)).toBe("upcoming");
+    expect(slotTiming("10:00", 60, 10 * 60)).toBe("now");
+    expect(slotTiming("10:00", 60, 10 * 60 + 59)).toBe("now");
+    expect(slotTiming("10:00", 60, 11 * 60)).toBe("past");
+  });
+
+  it("changePct: redondea a 1 decimal y null si el anterior es 0", () => {
+    expect(changePct(120, 100)).toBe(20);
+    expect(changePct(80, 100)).toBe(-20);
+    expect(changePct(1, 3)).toBe(-66.7);
+    expect(changePct(100, 0)).toBeNull();
+  });
+
+  it("previousMonthRange acota al último día del mes anterior", () => {
+    expect(previousMonthRange("2026-12-19")).toEqual({ from: "2026-11-01", to: "2026-11-19" });
+    expect(previousMonthRange("2026-03-30")).toEqual({ from: "2026-02-01", to: "2026-02-28" });
+    expect(previousMonthRange("2026-01-05")).toEqual({ from: "2025-12-01", to: "2025-12-05" });
+  });
+
+  it("nextSlotOccurrence: hoy si falta, si no el siguiente", () => {
+    const slots = [
+      { weekday: 6 as const, start: "08:00", location: "A" },
+      { weekday: 1 as const, start: "07:00", location: "B" },
+    ];
+    expect(nextSlotOccurrence(slots, "2026-12-19", 7 * 60)).toEqual({ date: "2026-12-19", start: "08:00", location: "A" });
+    expect(nextSlotOccurrence(slots, "2026-12-19", 8 * 60)).toEqual({ date: "2026-12-21", start: "07:00", location: "B" });
+    expect(nextSlotOccurrence([], "2026-12-19", 0)).toBeNull();
   });
 });

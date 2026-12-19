@@ -9,7 +9,7 @@ import type { PaymentMethod } from "@/lib/domain/types";
 import { FREE_TIER_CLIENT_LIMIT } from "@/lib/domain/types";
 import { createClient, listClients, listPlans } from "@/lib/services";
 
-const input = "mt-1 block min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2";
+const input = "mt-1 block min-h-11 w-full rounded-lg border border-edge bg-surface2 px-3 py-2";
 const str = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 
 export function NewClient() {
@@ -24,13 +24,13 @@ export function NewClient() {
     <div>
       <h1 className="text-2xl font-bold">Nuevo cliente</h1>
       {free && (
-        <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+        <p className="mt-2 rounded-lg bg-warn/10 px-3 py-2 text-sm text-warn">
           Plan gratis: tenés {count} de {FREE_TIER_CLIENT_LIMIT} clientes y solo podés cobrar con SINPE manual.
           {count >= FREE_TIER_CLIENT_LIMIT && " Ya llegaste al límite."}
         </p>
       )}
       {plans.length === 0 ? (
-        <p className="mt-4 text-slate-700">Primero creá un plan en la sección Planes.</p>
+        <p className="mt-4 text-muted">Primero creá un plan en la sección Planes.</p>
       ) : (
         <ActionForm
           className="mt-4 space-y-4"

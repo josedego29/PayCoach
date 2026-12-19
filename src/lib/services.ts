@@ -30,12 +30,21 @@ import {
   clientStatus,
   crDate,
   daysOverdue,
+  addDays,
   isValidMonth,
   manualReminderKind,
   monthOf,
   normalizeSinpeReference,
   normalizeWhatsapp,
   computeFees,
+  changePct,
+  crMinutes,
+  nextSlotOccurrence,
+  previousMonthRange,
+  sessionEnd,
+  slotTiming,
+  weekdayOf,
+  addMonths,
 } from "@/lib/domain/logic";
 import { getMessageSender } from "@/lib/messaging/sender";
 import { reminderBody } from "@/lib/messaging/templates";
@@ -45,6 +54,10 @@ import { processWebhookEvent } from "@/lib/payments/webhook";
 import { clientLinkHref } from "@/lib/format";
 import {
   applyPaidCoverage,
+  CLIENT_KEY,
+  defaultSettingsFor,
+  nowDate,
+  slotsOf,
   clientByToken,
   clientOf,
   clientsOf,
@@ -85,7 +98,7 @@ function withStatus(client: Client, today: ISODate): ClientWithStatus | null {
 }
 
 // ---------- Estado en el dispositivo (versión estática) ----------
-// Todo corre en el navegador: el estado se guarda en localStorage (clave "paycoach-demo-v1")
+// Todo corre en el navegador: el estado se guarda en localStorage (clave "paycoach-demo-v2")
 // y se carga al primer acceso. En el servidor (prerender del export estático) no hay
 // localStorage: se usa la semilla en memoria y la UI no muestra datos hasta montar.
 
@@ -252,6 +265,7 @@ export function createClient(trainerId: string, input: CreateClientInput): Clien
     createdAt: nowISO(),
   };
   db().clients.push(client);
+  db().clientSettings.push(defaultSettingsFor(client));
   commit();
   return client;
 }
@@ -458,6 +472,13 @@ export function getClientPortal(accessToken: string): ClientPortalView | null {
     availableMethods: pendingPayment ? [] : methodsFor(trainer),
     pendingPayment,
     payments,
+    nextPaymentDate:
+      found.plan.kind === "monthly" ? (client.paidThrough ? addDays(client.paidThrough, 1) : todayCR()) : null,
+    nextSession: nextSlotOccurrence(
+      db().scheduleSlots.filter((x) => x.clientId === client.id),
+      todayCR(),
+      crMinutes(nowDate()),
+    ),
   };
 }
 
@@ -595,11 +616,7 @@ export async function completeMockCheckout(
 }
 
 // ---------- v3: portada coach/cliente, panel del coach y portal del cliente ----------
-// Datos simulados (agenda, rutinas, medidas). Cuerpos a implementar por el agente de backend.
-
-const notImplementedV3 = (): never => {
-  throw new Error("No implementado");
-};
+// Datos simulados (agenda, rutinas, medidas).
 
 /** Clientes de ejemplo para "Soy cliente" en la portada (de ambos entrenadores). */
 export interface DemoClientOption {
@@ -610,35 +627,76 @@ export interface DemoClientOption {
 }
 
 export function listDemoClients(): DemoClientOption[] {
-  return notImplementedV3();
+  const t = todayCR();
+  const out: DemoClientOption[] = [];
+  for (const trainer of listTrainers()) {
+    for (const c of clientsOf(trainer.id)) {
+      const found = withStatus(c, t);
+      if (found) out.push({ accessToken: c.accessToken, clientName: c.name, trainerName: trainer.name, status: found.status });
+    }
+  }
+  return out;
 }
 
 /** Cliente activo en este dispositivo para el portal (token), o null. Igual que setActiveTrainer. */
 export function getActiveClientToken(): string | null {
-  return notImplementedV3();
+  try {
+    const token = getStorage()?.getItem(CLIENT_KEY) ?? null;
+    return token && clientByToken(token) ? token : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Lanza Error si el token no existe. null cierra la sesión del cliente. */
 export function setActiveClientToken(accessToken: string | null): void {
-  void accessToken;
-  return notImplementedV3();
+  if (accessToken !== null && !clientByToken(accessToken)) throw new Error("Este enlace no es válido.");
+  const storage = getStorage();
+  try {
+    if (accessToken === null) storage?.removeItem(CLIENT_KEY);
+    else storage?.setItem(CLIENT_KEY, accessToken);
+  } catch {
+    // ignorar: el demo sigue sin persistir el cliente
+  }
+  commit();
 }
 
 /** Agenda de hoy (reloj del demo) del entrenador, ordenada por hora. */
 export function listTodayAgenda(trainerId: string): AgendaItem[] {
-  void trainerId;
-  return notImplementedV3();
+  const t = todayCR();
+  const weekday = weekdayOf(t);
+  const nowMin = crMinutes(nowDate());
+  const items: AgendaItem[] = [];
+  for (const slot of slotsOf(trainerId)) {
+    if (slot.weekday !== weekday) continue;
+    const found = getClient(trainerId, slot.clientId);
+    if (!found) continue;
+    items.push({
+      slot,
+      client: found.client,
+      status: found.status,
+      end: sessionEnd(slot.start, slot.durationMin),
+      timing: slotTiming(slot.start, slot.durationMin, nowMin),
+    });
+  }
+  return items.sort((a, b) => a.slot.start.localeCompare(b.slot.start) || a.client.name.localeCompare(b.client.name));
 }
 
 /** Totales cobrados de los últimos `months` meses (incluido el actual), del más viejo al actual. */
 export function listMonthTotals(trainerId: string, months: number): MonthTotal[] {
-  void trainerId;
-  void months;
-  return notImplementedV3();
+  if (!Number.isInteger(months) || months < 1) throw new Error("La cantidad de meses debe ser un entero mayor a cero.");
+  const current = `${todayCR().slice(0, 7)}-01`;
+  const out: MonthTotal[] = [];
+  for (let i = months - 1; i >= 0; i--) {
+    const month = addMonths(current, -i).slice(0, 7);
+    out.push({ month, totalCRC: monthTotal(trainerId, month) });
+  }
+  return out;
 }
 
 export interface DashboardSummary {
   monthTotalCRC: Colones;
+  /** Total del mes anterior completo. */
   previousMonthTotalCRC: Colones;
   /**
    * Cambio vs. el mes anterior a la MISMA altura del mes (día 1 a hoy en ambos), en %,
@@ -653,24 +711,54 @@ export interface DashboardSummary {
 }
 
 export function getDashboardSummary(trainerId: string): DashboardSummary {
-  void trainerId;
-  return notImplementedV3();
+  const t = todayCR();
+  const month = t.slice(0, 7);
+  const prevRange = previousMonthRange(t);
+  const paid = paymentsOf(trainerId).filter((p) => p.status === "paid" && p.confirmedAt !== null);
+  const sumRange = (from: string, to: string) =>
+    paid
+      .filter((p) => {
+        const d = crDate(p.confirmedAt as string);
+        return d >= from && d <= to;
+      })
+      .reduce((sum, p) => sum + p.amountCRC, 0);
+  const monthTotalCRC = monthTotal(trainerId, month);
+  const upToToday = sumRange(`${month}-01`, t);
+  const prevUpToSameDay = sumRange(prevRange.from, prevRange.to);
+  const clients = listClients(trainerId);
+  const upToDate = clients.filter((c) => c.status === "al_dia").length;
+  return {
+    monthTotalCRC,
+    previousMonthTotalCRC: monthTotal(trainerId, prevRange.from.slice(0, 7)),
+    changePct: changePct(upToToday, prevUpToSameDay),
+    collectionRatePct: clients.length ? Math.round((upToDate / clients.length) * 100) : 0,
+    activeClients: clients.length,
+    overdueCRC: clients.filter((c) => c.status === "vencido").reduce((sum, c) => sum + c.plan.priceCRC, 0),
+  };
+}
+
+function clientByTokenOrThrow(accessToken: string): Client {
+  const client = accessToken ? clientByToken(accessToken) : undefined;
+  if (!client) throw new Error("Este enlace no es válido.");
+  return client;
 }
 
 export function listRoutines(accessToken: string): Routine[] {
-  void accessToken;
-  return notImplementedV3();
+  const client = clientByTokenOrThrow(accessToken);
+  return db().routines.filter((r) => r.trainerId === client.trainerId && r.clientId === client.id);
 }
 
 /** Medidas del cliente, de la más vieja a la más reciente. */
 export function listMeasurements(accessToken: string): Measurement[] {
-  void accessToken;
-  return notImplementedV3();
+  const client = clientByTokenOrThrow(accessToken);
+  return db()
+    .measurements.filter((m) => m.clientId === client.id)
+    .sort((a, b) => a.date.localeCompare(b.date));
 }
 
 export function getClientSettings(accessToken: string): ClientSettings {
-  void accessToken;
-  return notImplementedV3();
+  const client = clientByTokenOrThrow(accessToken);
+  return db().clientSettings.find((s) => s.clientId === client.id) ?? defaultSettingsFor(client);
 }
 
 /**
@@ -681,7 +769,25 @@ export function updateClientSettings(
   accessToken: string,
   patch: Partial<Omit<ClientSettings, "clientId">>,
 ): ClientSettings {
-  void accessToken;
-  void patch;
-  return notImplementedV3();
+  const client = clientByTokenOrThrow(accessToken);
+  const trainer = requireTrainer(client.trainerId);
+  if (patch.preferredMethod !== undefined && !methodsFor(trainer).includes(patch.preferredMethod)) {
+    throw new Error("Tu entrenador no ofrece ese método de pago. Elegí otro.");
+  }
+  for (const key of ["paymentReminders", "sessionReminders"] as const) {
+    if (patch[key] !== undefined && typeof patch[key] !== "boolean") throw new Error("Ajuste inválido.");
+  }
+  let settings = db().clientSettings.find((s) => s.clientId === client.id);
+  if (!settings) {
+    settings = defaultSettingsFor(client);
+    db().clientSettings.push(settings);
+  }
+  if (patch.paymentReminders !== undefined) settings.paymentReminders = patch.paymentReminders;
+  if (patch.sessionReminders !== undefined) settings.sessionReminders = patch.sessionReminders;
+  if (patch.preferredMethod !== undefined) {
+    settings.preferredMethod = patch.preferredMethod;
+    client.preferredMethod = patch.preferredMethod;
+  }
+  commit();
+  return settings;
 }

@@ -45,17 +45,17 @@ export function Report() {
             type="button"
             onClick={() => setSelected(m)}
             aria-current={m === month ? "page" : undefined}
-            className={`min-h-9 rounded-full px-3 py-1.5 text-sm font-medium ${
-              m === month ? "bg-teal-700 text-white" : "border border-slate-300 bg-white text-slate-800"
+            className={`min-h-11 rounded-full px-3 py-1.5 text-sm font-medium ${
+              m === month ? "bg-accent text-bg" : "border border-edge bg-surface text-muted"
             }`}
           >
             {formatMonth(m)}
           </button>
         ))}
       </nav>
-      <div className="rounded-xl bg-teal-700 p-4 text-white">
-        <p className="text-sm text-teal-100">Cobrado en {formatMonth(month)}</p>
-        <p className="text-3xl font-bold">{formatCRC(total)}</p>
+      <div className="rounded-2xl border border-line bg-surface p-5">
+        <p className="text-sm text-muted">Cobrado en {formatMonth(month)}</p>
+        <p className="mt-1 text-4xl font-bold tabular-nums text-accent">{formatCRC(total)}</p>
       </div>
       <ActionButton
         label={`Descargar CSV de ${formatMonth(month)}`}
@@ -68,7 +68,7 @@ export function Report() {
           }
         }}
       />
-      <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+      <p className="rounded-lg bg-warn/10 px-3 py-2 text-sm text-warn">
         No es factura electrónica: importalo en tu sistema de facturación.
       </p>
     </div>

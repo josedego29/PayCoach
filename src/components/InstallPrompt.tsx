@@ -43,13 +43,13 @@ export function InstallPrompt({ className = "" }: { className?: string }) {
 
   if (!env || env.startsWith("s") || installed) return null;
 
-  const box = `rounded-xl border border-teal-200 bg-teal-50 p-4 text-sm text-teal-950 ${className}`;
+  const box = `rounded-2xl border border-accent/30 bg-accent/10 p-4 text-sm text-ink ${className}`;
 
   if (deferred) {
     return (
       <div className={box}>
         <p className="font-semibold">Usala como una app</p>
-        <p className="mt-1 text-teal-900">Agregala a tu pantalla de inicio: abre rápido y funciona sin señal.</p>
+        <p className="mt-1 text-ink">Agregala a tu pantalla de inicio: abre rápido y funciona sin señal.</p>
         <button
           type="button"
           onClick={async () => {
@@ -57,7 +57,7 @@ export function InstallPrompt({ className = "" }: { className?: string }) {
             await deferred.userChoice;
             setDeferred(null);
           }}
-          className="mt-3 min-h-11 rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"
+          className="mt-3 min-h-11 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-bg hover:bg-accent/90"
         >
           Instalar app
         </button>
@@ -69,7 +69,7 @@ export function InstallPrompt({ className = "" }: { className?: string }) {
     return (
       <div className={box}>
         <p className="font-semibold">Usala como una app</p>
-        <p className="mt-1 text-teal-900">Para instalarla: tocá Compartir y después Agregar a inicio.</p>
+        <p className="mt-1 text-ink">Para instalarla: tocá Compartir y después Agregar a inicio.</p>
       </div>
     );
   }

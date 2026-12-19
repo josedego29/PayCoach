@@ -13,33 +13,33 @@ export function WhatsAppInbox() {
   const outbox = mounted ? listOutbox() : [];
   const cost = outbox.length * WHATSAPP_COST_USD;
   return (
-    <>
-      <DemoBar />
-      <main className="mx-auto w-full max-w-md flex-1 px-4 py-6">
-        <h1 className="text-2xl font-bold">WhatsApp simulado</h1>
-        <Link prefetch={false} href="/t/" className="text-sm font-semibold text-teal-800 underline">
-          Volver al panel
-        </Link>
-        <p className="mt-1 text-sm text-slate-700">
+    <main className="mx-auto w-full max-w-md flex-1 px-4 pb-10 pt-[max(0.5rem,env(safe-area-inset-top))]">
+        <div className="flex items-center justify-between gap-3">
+          <Link prefetch={false} href="/t/" className="inline-flex min-h-11 items-center text-sm font-semibold text-accent underline">
+            Volver al panel
+          </Link>
+          <DemoBar trainerSwitch />
+        </div>
+        <h1 className="mt-2 text-2xl font-bold">WhatsApp simulado</h1>
+        <p className="mt-1 text-sm text-muted">
           {outbox.length} {outbox.length === 1 ? "mensaje" : "mensajes"} · costo estimado{" "}
           <strong>{usd.format(cost)}</strong> ({usd.format(WHATSAPP_COST_USD)} por mensaje)
         </p>
-        <div className="mt-4 overflow-hidden rounded-[2rem] border-4 border-slate-800 bg-[#e5ddd5] shadow-lg">
-          <div className="bg-teal-800 px-4 py-3 text-sm font-semibold text-white">Bandeja de salida</div>
+        <div className="mt-4 overflow-hidden rounded-[2rem] border-4 border-surface2 bg-[#0b141a]">
+          <div className="bg-[#1f2c34] px-4 py-3 text-sm font-semibold text-ink">Bandeja de salida</div>
           <ul className="max-h-[70vh] space-y-3 overflow-y-auto p-3">
-            {outbox.length === 0 && <li className="p-4 text-center text-sm text-slate-600">Todavía no se mandó ningún mensaje.</li>}
+            {outbox.length === 0 && <li className="p-4 text-center text-sm text-muted">Todavía no se mandó ningún mensaje.</li>}
             {outbox.map((m) => (
-              <li key={m.id} className="rounded-lg rounded-tr-none bg-[#dcf8c6] p-3 text-sm shadow-sm">
-                <p className="text-xs font-semibold text-slate-700">Para: {m.to}</p>
-                <p className="mt-1 whitespace-pre-wrap break-words text-slate-900">{m.body}</p>
-                <p className="mt-1 text-right text-[11px] text-slate-600">
+              <li key={m.id} className="rounded-lg rounded-tr-none bg-[#005c4b] p-3 text-sm">
+                <p className="text-xs font-semibold text-[#c7d6d0]">Para: {m.to}</p>
+                <p className="mt-1 whitespace-pre-wrap break-words text-white">{m.body}</p>
+                <p className="mt-1 text-right text-[11px] text-[#c7d6d0]">
                   {formatDate(m.sentOn)} · {m.automatic ? "Automático" : "Manual"}
                 </p>
               </li>
             ))}
           </ul>
         </div>
-      </main>
-    </>
+    </main>
   );
 }

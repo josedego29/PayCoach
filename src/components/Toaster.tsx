@@ -4,8 +4,8 @@ import { useEffect, useSyncExternalStore } from "react";
 import { dismissToast, getToast, subscribeToast } from "./toast";
 
 const TONES = {
-  success: "bg-emerald-700 text-white",
-  info: "bg-slate-800 text-white",
+  success: "bg-pos text-bg",
+  info: "bg-surface2 text-ink ring-1 ring-edge",
 } as const;
 
 /** Aviso global liviano: se monta una vez en el layout raíz. */
@@ -22,10 +22,10 @@ export function Toaster() {
     <div
       role="status"
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-50 flex justify-center px-4 pb-[calc(env(safe-area-inset-bottom)+1rem)]"
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-50 flex justify-center px-4 pb-[calc(env(safe-area-inset-bottom)+5.5rem)]"
     >
       {toast && (
-        <p key={toast.id} className={`pointer-events-auto max-w-sm rounded-lg px-4 py-3 text-sm font-medium shadow-lg ${TONES[toast.tone]}`}>
+        <p key={toast.id} className={`pointer-events-auto max-w-sm rounded-lg px-4 py-3 text-sm font-medium  ${TONES[toast.tone]}`}>
           {toast.text}
         </p>
       )}

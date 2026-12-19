@@ -1,16 +1,20 @@
-// Repositorio en memoria. El estado vive en globalThis para sobrevivir recargas del dev server
-// y compartirse entre route handlers y server components. Toda lectura de datos de un
+// Repositorio en memoria con respaldo en localStorage. Toda lectura de datos de un
 // entrenador filtra por trainerId (simula RLS de Supabase).
 
-import { addDays, crDate, extendCoverage, computeFees } from "@/lib/domain/logic";
+import { addDays, addMonths, crDate, extendCoverage, computeFees } from "@/lib/domain/logic";
 import type {
   Client,
+  ClientSettings,
   ISODate,
   ISODateTime,
+  Measurement,
   Payment,
   Plan,
   Reminder,
+  Routine,
+  ScheduleSlot,
   Trainer,
+  Weekday,
 } from "@/lib/domain/types";
 
 export interface StoredReminder extends Reminder {
@@ -40,11 +44,16 @@ export interface StoreState {
   processedEvents: Set<string>;
   checkoutSessions: Map<string, CheckoutSessionRecord>;
   clockOffsetDays: number;
+  scheduleSlots: ScheduleSlot[];
+  routines: Routine[];
+  measurements: Measurement[];
+  clientSettings: ClientSettings[];
 }
 
-export const STORAGE_KEY = "paycoach-demo-v1";
+export const STORAGE_KEY = "paycoach-demo-v2";
 export const TRAINER_KEY = "paycoach-demo-trainer";
-const STORAGE_VERSION = 1;
+export const CLIENT_KEY = "paycoach-demo-client";
+const STORAGE_VERSION = 2;
 
 export function newId(prefix: string): string {
   return `${prefix}_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
@@ -83,7 +92,7 @@ function deserialize(raw: string): StoreState | null {
     const parsed = JSON.parse(raw) as { v?: unknown; state?: Partial<PersistedState> };
     const p = parsed?.state;
     if (parsed?.v !== STORAGE_VERSION || !p || typeof p !== "object") return null;
-    const arrays = [p.trainers, p.plans, p.clients, p.payments, p.reminders, p.processedEvents, p.checkoutSessions];
+    const arrays = [p.trainers, p.plans, p.clients, p.payments, p.reminders, p.processedEvents, p.checkoutSessions, p.scheduleSlots, p.routines, p.measurements, p.clientSettings];
     if (!arrays.every(Array.isArray)) return null;
     if (typeof p.periods !== "object" || p.periods === null || Array.isArray(p.periods)) return null;
     if (!Number.isInteger(p.clockOffsetDays)) return null;
@@ -97,6 +106,10 @@ function deserialize(raw: string): StoreState | null {
       processedEvents: new Set(p.processedEvents),
       checkoutSessions: new Map(p.checkoutSessions),
       clockOffsetDays: p.clockOffsetDays as number,
+      scheduleSlots: p.scheduleSlots!,
+      routines: p.routines!,
+      measurements: p.measurements!,
+      clientSettings: p.clientSettings!,
     };
   } catch {
     return null;
@@ -148,6 +161,7 @@ export function resetStore(): void {
     const storage = getStorage();
     storage?.removeItem(STORAGE_KEY);
     storage?.removeItem(TRAINER_KEY);
+    storage?.removeItem(CLIENT_KEY);
   } catch {
     // ignorar
   }
@@ -187,6 +201,12 @@ export function remindersOf(trainerId: string, clientId: string): StoredReminder
 export function periodRemindersOf(trainerId: string, clientId: string): StoredReminder[] {
   const period = db().periods[clientId] ?? 0;
   return remindersOf(trainerId, clientId).filter((r) => r.period === period);
+}
+
+export const slotsOf = (trainerId: string) => db().scheduleSlots.filter((x) => x.trainerId === trainerId);
+
+export function defaultSettingsFor(client: Pick<Client, "id" | "preferredMethod">): ClientSettings {
+  return { clientId: client.id, paymentReminders: true, sessionReminders: true, preferredMethod: client.preferredMethod };
 }
 
 /** Lookup por token del enlace del cliente (única entrada sin trainerId). */
@@ -316,6 +336,154 @@ function buildSeed(now: Date): StoreState {
   addClient("rosa", "trainer_sofia", "Rosa Villalobos", "+50688882003", sofiaPlan.id, "sinpe_manual", { paidThrough: addDays(today, -3) });
   addPaid(marta, sofiaPlan, 7, "sinpe_manual", "SINPE77100231");
 
+  // ---------- v3: historia de pagos, horarios, rutinas, medidas y ajustes ----------
+
+  const monthStartOf = (k: number) => addMonths(monthStart, -k);
+  const addHistory = (client: Client, plan: Plan, k: number, day: number, amount: number) => {
+    const first = monthStartOf(k);
+    const dim = Number(addDays(addMonths(first, 1), -1).slice(8));
+    const date = addDays(first, Math.min(day, dim) - 1);
+    const at = new Date(`${date}T12:00:00-06:00`).toISOString();
+    const method = client.preferredMethod;
+    payments.push({
+      id: newId("pay"),
+      trainerId: client.trainerId,
+      clientId: client.id,
+      amountCRC: amount,
+      method,
+      status: "paid",
+      reference: method === "card" ? `ch_mock_hist_${client.id.slice(7)}_${k}` : `SINPE${6000000 + k * 1000 + clients.indexOf(client)}`,
+      fees: method === "sinpe_manual" ? null : computeFees(amount),
+      createdAt: at,
+      confirmedAt: at,
+    });
+    void plan;
+  };
+
+  // Andrés: del más viejo (k = 5) al más reciente (k = 1). Totales ≈ 180k, 200k, 210k, 240k, 260k.
+  const andresClients = [ana, carlos, daniela, esteban, fernanda, gabriel, hugo];
+  const andresMonths: { k: number; amounts: number[] }[] = [
+    { k: 5, amounts: [30000, 30000, 30000, 30000, 30000, 30000] },
+    { k: 4, amounts: [35000, 35000, 35000, 35000, 30000, 30000] },
+    { k: 3, amounts: [35000, 35000, 35000, 35000, 35000, 35000] },
+    { k: 2, amounts: [35000, 35000, 35000, 35000, 35000, 35000, 30000] },
+    { k: 1, amounts: [35000, 35000, 35000, 35000, 35000, 35000, 50000] },
+  ];
+  for (const { k, amounts } of andresMonths) {
+    amounts.forEach((amount, i) => addHistory(andresClients[i], i === 6 ? paquete : mensual, k, i === 0 ? 1 : 2 + i * 4, amount));
+  }
+  const sofiaClients = clients.filter((c) => c.trainerId === "trainer_sofia");
+  const sofiaMonths: { k: number; payers: number }[] = [
+    { k: 5, payers: 1 },
+    { k: 4, payers: 2 },
+    { k: 3, payers: 2 },
+    { k: 2, payers: 3 },
+    { k: 1, payers: 3 },
+  ];
+  for (const { k, payers } of sofiaMonths) {
+    for (let i = 0; i < payers; i++) addHistory(sofiaClients[i], sofiaPlan, k, i === 0 ? 1 : 3 + i * 5, sofiaPlan.priceCRC);
+  }
+
+  // Horarios: Andrés tiene 3 sesiones cada día de la semana (0 = domingo).
+  const scheduleSlots: ScheduleSlot[] = [];
+  const addSlots = (client: Client, entries: [Weekday, string, number, string][]) => {
+    for (const [weekday, start, durationMin, location] of entries) {
+      scheduleSlots.push({ id: newId("slot"), trainerId: client.trainerId, clientId: client.id, weekday, start, durationMin, location });
+    }
+  };
+  const GYM = "Gimnasio Sabana";
+  const PARK = "Parque La Paz";
+  const VIRTUAL = "Virtual";
+  addSlots(ana, [[1, "06:00", 60, GYM], [3, "07:30", 60, GYM], [5, "17:30", 60, PARK]]);
+  addSlots(carlos, [[1, "07:30", 60, GYM], [3, "17:30", 60, GYM], [6, "07:00", 60, PARK]]);
+  addSlots(daniela, [[1, "17:30", 60, GYM], [4, "06:30", 60, GYM], [6, "08:30", 60, PARK]]);
+  addSlots(esteban, [[2, "06:30", 60, GYM], [4, "18:00", 60, GYM], [6, "10:00", 60, PARK]]);
+  addSlots(fernanda, [[2, "18:00", 60, GYM], [4, "19:00", 45, VIRTUAL], [0, "08:00", 60, PARK]]);
+  addSlots(gabriel, [[2, "19:00", 60, GYM], [5, "06:00", 60, GYM], [0, "09:30", 60, PARK]]);
+  addSlots(hugo, [[3, "06:00", 45, GYM], [5, "07:30", 45, GYM], [0, "11:00", 60, PARK]]);
+  const pablo = clients.find((c) => c.id === "client_pablo")!;
+  const rosa = clients.find((c) => c.id === "client_rosa")!;
+  addSlots(marta, [[1, "06:30", 60, "Gimnasio Escazú"], [3, "06:30", 60, "Gimnasio Escazú"]]);
+  addSlots(pablo, [[2, "18:00", 60, "Parque del Este"], [4, "18:00", 60, "Parque del Este"], [6, "08:00", 60, "Parque del Este"]]);
+  addSlots(rosa, [[1, "17:00", 45, VIRTUAL], [5, "17:00", 45, VIRTUAL]]);
+
+  // Rutinas: 2–3 por cliente; los días sugeridos salen de sus horarios.
+  const templates: { name: string; exercises: Routine["exercises"] }[] = [
+    {
+      name: "Tren inferior",
+      exercises: [
+        { name: "Sentadilla con barra", prescription: "4 × 10", note: "Baja controlado, espalda recta" },
+        { name: "Peso muerto rumano", prescription: "3 × 12", note: null },
+        { name: "Zancadas caminando", prescription: "3 × 12 por pierna", note: null },
+        { name: "Puente de glúteo", prescription: "3 × 15", note: "Pausa de 1 s arriba" },
+        { name: "Plancha frontal", prescription: "3 × 45 s", note: null },
+      ],
+    },
+    {
+      name: "Tren superior",
+      exercises: [
+        { name: "Press de pecho con mancuernas", prescription: "4 × 10", note: null },
+        { name: "Remo con mancuerna", prescription: "4 × 10 por lado", note: "Codo pegado al cuerpo" },
+        { name: "Press de hombros", prescription: "3 × 12", note: null },
+        { name: "Curl de bíceps", prescription: "3 × 12", note: null },
+        { name: "Fondos en banco", prescription: "3 × 10", note: "Si molesta el hombro, flexioná menos" },
+      ],
+    },
+    {
+      name: "Cardio y core",
+      exercises: [
+        { name: "Trote suave", prescription: "20 min", note: "Ritmo en que podás conversar" },
+        { name: "Intervalos de bicicleta", prescription: "8 × 30 s", note: "Descanso de 60 s entre series" },
+        { name: "Abdominales bicicleta", prescription: "3 × 20", note: null },
+        { name: "Plancha lateral", prescription: "3 × 30 s por lado", note: null },
+        { name: "Estiramiento general", prescription: "8 min", note: null },
+      ],
+    },
+  ];
+  const routines: Routine[] = [];
+  clients.forEach((client, idx) => {
+    const days = scheduleSlots.filter((x) => x.clientId === client.id).map((x) => x.weekday);
+    const count = idx % 2 === 0 ? 3 : 2;
+    for (let i = 0; i < count; i++) {
+      const t = templates[(i + idx) % templates.length];
+      routines.push({
+        id: newId("rut"),
+        trainerId: client.trainerId,
+        clientId: client.id,
+        name: `Día ${"ABC"[i]} — ${t.name}`,
+        weekdays: days[i] === undefined ? [] : [days[i]],
+        exercises: t.exercises,
+      });
+    }
+  });
+
+  // Medidas: 6 mensuales (la última es hoy) con baja de peso creíble.
+  const measurements: Measurement[] = [];
+  const start: Record<string, { kg: number; fat: number | null; waist: number | null; kgPerMonth: number }> = {};
+  clients.forEach((c, idx) => {
+    start[c.id] = {
+      kg: 62 + ((idx * 7) % 24) + (idx % 3) * 0.4,
+      fat: idx % 4 === 3 ? null : 24 + (idx % 5) * 1.3,
+      waist: idx % 5 === 4 ? null : 78 + (idx % 6) * 2.5,
+      kgPerMonth: 0.5 + ((idx * 3) % 5) * 0.25,
+    };
+  });
+  for (const c of clients) {
+    const b = start[c.id];
+    for (let i = 0; i < 6; i++) {
+      measurements.push({
+        id: newId("med"),
+        clientId: c.id,
+        date: addMonths(today, -(5 - i)),
+        weightKg: Math.round((b.kg - b.kgPerMonth * i) * 10) / 10,
+        bodyFatPct: b.fat === null ? null : Math.round((b.fat - 0.5 * i) * 10) / 10,
+        waistCm: b.waist === null ? null : Math.round((b.waist - 1.2 * i) * 10) / 10,
+      });
+    }
+  }
+
+  const clientSettings: ClientSettings[] = clients.map(defaultSettingsFor);
+
   return {
     trainers,
     plans,
@@ -326,5 +494,9 @@ function buildSeed(now: Date): StoreState {
     processedEvents: new Set(),
     checkoutSessions: new Map(),
     clockOffsetDays: 0,
+    scheduleSlots,
+    routines,
+    measurements,
+    clientSettings,
   };
 }

@@ -20,7 +20,7 @@ export function SinpeForm({ token }: { token: string }) {
     >
       {(s) => (
         <>
-          <label className="block text-sm font-medium">
+          <label className="block text-sm font-medium text-ink">
             Número de referencia
             <input
               name="reference"
@@ -29,7 +29,7 @@ export function SinpeForm({ token }: { token: string }) {
               maxLength={30}
               defaultValue={s.values?.reference}
               autoComplete="off"
-              className="mt-1 block min-h-11 w-full rounded-lg border border-slate-300 px-3 py-2"
+              className="mt-1 block min-h-11 w-full rounded-xl border border-edge bg-surface2 px-3 py-2"
             />
           </label>
           <SubmitButton full variant="secondary">

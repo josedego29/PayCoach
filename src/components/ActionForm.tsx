@@ -32,7 +32,7 @@ export function ActionForm({
     <form action={formAction} className={className}>
       {typeof children === "function" ? children(state) : children}
       {state.error && (
-        <p role="alert" className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-800">
+        <p role="alert" className="mt-2 rounded-lg bg-neg/10 px-3 py-2 text-sm font-medium text-neg">
           {state.error}
         </p>
       )}
@@ -41,9 +41,9 @@ export function ActionForm({
 }
 
 const VARIANTS = {
-  primary: "bg-teal-700 text-white hover:bg-teal-800",
-  secondary: "border border-slate-300 bg-white text-slate-800 hover:bg-slate-50",
-  danger: "border border-red-300 bg-white text-red-800 hover:bg-red-50",
+  primary: "bg-accent text-bg hover:bg-accent/90",
+  secondary: "border border-edge bg-surface2 text-ink hover:bg-white/10",
+  danger: "border border-neg/50 bg-transparent text-neg hover:bg-neg/10",
 } as const;
 
 export function SubmitButton({

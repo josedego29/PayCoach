@@ -8,7 +8,7 @@ import type { PlanKind } from "@/lib/domain/types";
 import { formatCRC } from "@/lib/format";
 import { createPlan, listPlans } from "@/lib/services";
 
-const input = "mt-1 block min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2";
+const input = "mt-1 block min-h-11 w-full rounded-lg border border-edge bg-surface2 px-3 py-2";
 const str = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 
 export function Plans() {
@@ -22,14 +22,14 @@ export function Plans() {
       <h1 className="text-2xl font-bold">Planes</h1>
       <ul className="space-y-2">
         {plans.map((p) => (
-          <li key={p.id} className="rounded-xl border border-slate-200 bg-white p-4">
+          <li key={p.id} className="rounded-2xl border border-line bg-surface p-4">
             <p className="font-semibold">{p.name}</p>
-            <p className="text-sm text-slate-700">
+            <p className="text-sm text-muted">
               {formatCRC(p.priceCRC)} · {p.kind === "monthly" ? "Mensualidad" : `Paquete de ${p.sessionCount} sesiones`}
             </p>
           </li>
         ))}
-        {plans.length === 0 && <li className="text-sm text-slate-600">Todavía no tenés planes.</li>}
+        {plans.length === 0 && <li className="text-sm text-muted">Todavía no tenés planes.</li>}
       </ul>
       <section>
         <h2 className="text-lg font-semibold">Nuevo plan</h2>
