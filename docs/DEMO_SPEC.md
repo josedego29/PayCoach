@@ -230,3 +230,43 @@ sesión. Barra de pestañas inferior fija: **Inicio · Rutinas · Medidas · Aju
 - Ajustes por cliente con valores por defecto.
 - **Clave de almacenamiento sube a `paycoach-demo-v2`** y `STORAGE_VERSION` a 2 (los teléfonos con
   la v1 instalada se resiembran solos). **`CACHE_VERSION` del service worker sube a `v2`.**
+
+## v4 — biblioteca de ejercicios y rutinas asignadas por el coach
+
+El coach abre un cliente, arma una rutina eligiendo ejercicios de una biblioteca y se la asigna;
+el cliente la ve en su pestaña Rutinas. Todo en el navegador, guardado en el dispositivo.
+
+### Fuente de los ejercicios y licencia
+
+- **free-exercise-db** (github.com/yuhonas/free-exercise-db). Los **datos JSON** están en dominio
+  público (Unlicense): se pueden copiar, modificar y usar comercialmente.
+- **Las imágenes del dataset NO**: su README dice que no se asuma que son de dominio público. No se
+  incluye ninguna imagen ni se enlaza a ellas. La UI usa íconos propios por grupo muscular.
+- Subconjunto de 104 ejercicios (equipo común, nivel principiante/intermedio, balanceado por
+  músculo), traducidos al español, en `src/lib/exercises/exercises.json`, con
+  `src/lib/exercises/LICENSE-free-exercise-db.txt` (texto Unlicense + origen).
+- La página "Acerca de los datos" (o una nota al pie de la biblioteca) dice: "Ejercicios basados
+  en free-exercise-db (dominio público)".
+
+### Flujo del coach
+
+- En `/t/cliente/?id=…`: sección **Rutinas** con las rutinas del cliente (editar, eliminar) y
+  botón "Asignar rutina" → `/t/rutina/?cliente=…` (nueva) o `/t/rutina/?cliente=…&id=…` (editar).
+- Editor de rutina, móvil primero: nombre, días (chips L M K J V S D), lista de ejercicios
+  elegidos con series, repeticiones, descanso y nota, reordenar (subir/bajar) y quitar; botón
+  "Agregar ejercicio" abre la biblioteca en una hoja a pantalla completa con buscador, filtros por
+  músculo y equipo, y tarjetas con ícono del grupo muscular, nombre, equipo y nivel; tocar una
+  tarjeta muestra instrucciones y "Agregar". Guardar → toast "Rutina asignada a {cliente}" y vuelve
+  al detalle. Errores de validación junto al campo.
+- Plantillas rápidas opcionales no hacen falta.
+
+### Vista del cliente
+
+- Pestaña Rutinas: las rutinas asignadas (las nuevas primero), cada ejercicio con ícono, nombre,
+  series × repeticiones, descanso, nota del coach, y un desplegable "Cómo hacerlo" con las
+  instrucciones. Las rutinas de la semilla siguen apareciendo.
+
+### Persistencia
+
+- `STORAGE_VERSION` → 3, clave `paycoach-demo-v3`; `CACHE_VERSION` del service worker → `v3`.
+- Rutinas de la semilla pasan a usar ejercicios de la biblioteca (con `exerciseId`).

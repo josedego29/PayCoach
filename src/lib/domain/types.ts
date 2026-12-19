@@ -163,6 +163,9 @@ export interface AgendaItem {
 }
 
 export interface RoutineExercise {
+  /** ID del ejercicio en la biblioteca (free-exercise-db), o null en rutinas de la semilla antiguas. */
+  exerciseId: string | null;
+  /** Nombre en español para mostrar. */
   name: string;
   /** "4 × 10", "3 × 45 s", "20 min". */
   prescription: string;
@@ -203,4 +206,65 @@ export interface MonthTotal {
   /** YYYY-MM */
   month: string;
   totalCRC: Colones;
+}
+
+// ---------- v4: biblioteca de ejercicios y rutinas asignadas por el coach ----------
+
+export type ExerciseCategory = "fuerza" | "estiramiento" | "cardio" | "pliometria";
+export type ExerciseLevel = "principiante" | "intermedio";
+
+/**
+ * Ejercicio de la biblioteca. Textos derivados de free-exercise-db (Unlicense, dominio público),
+ * traducidos al español. SIN imágenes: las del dataset no son de dominio público.
+ */
+export interface LibraryExercise {
+  /** ID original del dataset, p. ej. "Barbell_Squat". */
+  id: string;
+  nameEs: string;
+  nameEn: string;
+  category: ExerciseCategory;
+  /** Equipo en español: "Peso corporal", "Mancuernas", "Barra", "Polea", "Máquina", "Kettlebell", "Bandas". */
+  equipment: string;
+  level: ExerciseLevel;
+  /** Grupo muscular principal en español (ver MUSCLE_GROUPS). */
+  muscle: MuscleGroup;
+  secondaryMuscles: MuscleGroup[];
+  /** Pasos en español. */
+  instructions: string[];
+}
+
+export const MUSCLE_GROUPS = [
+  "Pecho",
+  "Espalda",
+  "Hombros",
+  "Bíceps",
+  "Tríceps",
+  "Antebrazos",
+  "Abdomen",
+  "Zona lumbar",
+  "Glúteos",
+  "Cuádriceps",
+  "Isquiotibiales",
+  "Pantorrillas",
+  "Aductores",
+  "Abductores",
+  "Trapecio",
+  "Cuello",
+] as const;
+export type MuscleGroup = (typeof MUSCLE_GROUPS)[number];
+
+/** Ejercicio dentro de una rutina que arma el coach. */
+export interface RoutineExerciseInput {
+  exerciseId: string;
+  sets: number;
+  /** "10", "8-12", "45 s", "AMRAP". */
+  reps: string;
+  restSec: number | null;
+  note: string | null;
+}
+
+export interface RoutineInput {
+  name: string;
+  weekdays: Weekday[];
+  exercises: RoutineExerciseInput[];
 }

@@ -23,6 +23,9 @@ import {
   Measurement,
   MonthTotal,
   Routine,
+  LibraryExercise,
+  MuscleGroup,
+  RoutineInput,
 } from "@/lib/domain/types";
 import {
   automaticReminderFor,
@@ -790,4 +793,74 @@ export function updateClientSettings(
   }
   commit();
   return settings;
+}
+
+// ---------- v4: biblioteca de ejercicios y rutinas del coach ----------
+
+const notImplementedV4 = (): never => {
+  throw new Error("No implementado");
+};
+
+export interface ExerciseFilter {
+  /** Búsqueda sin acentos ni mayúsculas en nameEs y nameEn. */
+  query?: string;
+  muscle?: MuscleGroup;
+  equipment?: string;
+}
+
+/** Biblioteca filtrada, ordenada por nombre en español. */
+export function listExerciseLibrary(filter?: ExerciseFilter): LibraryExercise[] {
+  void filter;
+  return notImplementedV4();
+}
+
+export function getLibraryExercise(exerciseId: string): LibraryExercise | null {
+  void exerciseId;
+  return notImplementedV4();
+}
+
+/** Equipos distintos presentes en la biblioteca (para el filtro). */
+export function listEquipmentOptions(): string[] {
+  return notImplementedV4();
+}
+
+/** Rutinas de un cliente vistas por su coach. null-safe: [] si el cliente no es del coach. */
+export function listClientRoutines(trainerId: string, clientId: string): Routine[] {
+  void trainerId;
+  void clientId;
+  return notImplementedV4();
+}
+
+/**
+ * Crea y asigna una rutina al cliente. Valida (Error en español): cliente del coach, nombre
+ * 1–60 caracteres, al menos 1 ejercicio y máx. 20, ejercicios existentes en la biblioteca,
+ * sets 1–10, reps no vacío (máx. 12 caracteres), restSec null o 0–600, weekdays sin repetidos.
+ * La prescripción guardada se arma como "3 × 10" (+ " · 60 s descanso" si hay restSec).
+ */
+export function assignRoutine(trainerId: string, clientId: string, input: RoutineInput): Routine {
+  void trainerId;
+  void clientId;
+  void input;
+  return notImplementedV4();
+}
+
+/** Reemplaza una rutina existente del coach (mismas validaciones). */
+export function updateRoutine(trainerId: string, routineId: string, input: RoutineInput): Routine {
+  void trainerId;
+  void routineId;
+  void input;
+  return notImplementedV4();
+}
+
+export function deleteRoutine(trainerId: string, routineId: string): void {
+  void trainerId;
+  void routineId;
+  return notImplementedV4();
+}
+
+/** Para editar: la rutina como RoutineInput (sets/reps/descanso separados). null si no es del coach. */
+export function getRoutineInput(trainerId: string, routineId: string): RoutineInput | null {
+  void trainerId;
+  void routineId;
+  return notImplementedV4();
 }
