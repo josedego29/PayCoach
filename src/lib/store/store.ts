@@ -2,6 +2,7 @@
 // entrenador filtra por trainerId (simula RLS de Supabase).
 
 import { addDays, addMonths, crDate, extendCoverage, computeFees } from "@/lib/domain/logic";
+import { findExercise } from "@/lib/exercises/library";
 import type {
   Client,
   ClientSettings,
@@ -12,10 +13,16 @@ import type {
   Plan,
   Reminder,
   Routine,
+  RoutineExerciseInput,
   ScheduleSlot,
   Trainer,
   Weekday,
 } from "@/lib/domain/types";
+
+/** "3 × 10" (+ " · 60 s descanso" si hay restSec). */
+export function buildPrescription(e: Pick<RoutineExerciseInput, "sets" | "reps" | "restSec">): string {
+  return `${e.sets} × ${e.reps}${e.restSec ? ` · ${e.restSec} s descanso` : ""}`;
+}
 
 export interface StoredReminder extends Reminder {
   /** Periodo de cobro del cliente al enviarse; se incrementa al confirmar un pago. */
@@ -46,14 +53,16 @@ export interface StoreState {
   clockOffsetDays: number;
   scheduleSlots: ScheduleSlot[];
   routines: Routine[];
+  /** Ejercicios de cada rutina con sets/reps/descanso separados (id de rutina → lista), para editar. */
+  routineInputs: Record<string, RoutineExerciseInput[]>;
   measurements: Measurement[];
   clientSettings: ClientSettings[];
 }
 
-export const STORAGE_KEY = "paycoach-demo-v2";
+export const STORAGE_KEY = "paycoach-demo-v3";
 export const TRAINER_KEY = "paycoach-demo-trainer";
 export const CLIENT_KEY = "paycoach-demo-client";
-const STORAGE_VERSION = 2;
+const STORAGE_VERSION = 3;
 
 export function newId(prefix: string): string {
   return `${prefix}_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
@@ -96,6 +105,7 @@ function deserialize(raw: string): StoreState | null {
     if (!arrays.every(Array.isArray)) return null;
     if (typeof p.periods !== "object" || p.periods === null || Array.isArray(p.periods)) return null;
     if (!Number.isInteger(p.clockOffsetDays)) return null;
+    if (typeof p.routineInputs !== "object" || p.routineInputs === null || Array.isArray(p.routineInputs)) return null;
     return {
       trainers: p.trainers!,
       plans: p.plans!,
@@ -108,6 +118,7 @@ function deserialize(raw: string): StoreState | null {
       clockOffsetDays: p.clockOffsetDays as number,
       scheduleSlots: p.scheduleSlots!,
       routines: p.routines!,
+      routineInputs: p.routineInputs,
       measurements: p.measurements!,
       clientSettings: p.clientSettings!,
     };
@@ -408,52 +419,61 @@ function buildSeed(now: Date): StoreState {
   addSlots(rosa, [[1, "17:00", 45, VIRTUAL], [5, "17:00", 45, VIRTUAL]]);
 
   // Rutinas: 2–3 por cliente; los días sugeridos salen de sus horarios.
-  const templates: { name: string; exercises: Routine["exercises"] }[] = [
+  const ex = (exerciseId: string, sets: number, reps: string, restSec: number | null, note: string | null): RoutineExerciseInput => ({ exerciseId, sets, reps, restSec, note });
+  const templates: { name: string; exercises: RoutineExerciseInput[] }[] = [
     {
       name: "Tren inferior",
       exercises: [
-        { name: "Sentadilla con barra", prescription: "4 × 10", note: "Baja controlado, espalda recta" },
-        { name: "Peso muerto rumano", prescription: "3 × 12", note: null },
-        { name: "Zancadas caminando", prescription: "3 × 12 por pierna", note: null },
-        { name: "Puente de glúteo", prescription: "3 × 15", note: "Pausa de 1 s arriba" },
-        { name: "Plancha frontal", prescription: "3 × 45 s", note: null },
+        ex("Barbell_Squat", 4, "10", 90, "Baja controlado, espalda recta"),
+        ex("Cable_Deadlifts", 3, "12", 60, null),
+        ex("Dumbbell_Lunges", 3, "12", 60, null),
+        ex("Butt_Lift_Bridge", 3, "15", 45, "Pausa de 1 s arriba"),
+        ex("Plank", 3, "45 s", 30, null),
       ],
     },
     {
       name: "Tren superior",
       exercises: [
-        { name: "Press de pecho con mancuernas", prescription: "4 × 10", note: null },
-        { name: "Remo con mancuerna", prescription: "4 × 10 por lado", note: "Codo pegado al cuerpo" },
-        { name: "Press de hombros", prescription: "3 × 12", note: null },
-        { name: "Curl de bíceps", prescription: "3 × 12", note: null },
-        { name: "Fondos en banco", prescription: "3 × 10", note: "Si molesta el hombro, flexioná menos" },
+        ex("Pushups", 4, "10", 60, null),
+        ex("One-Arm_Dumbbell_Row", 4, "10", 60, "Codo pegado al cuerpo"),
+        ex("Dumbbell_Raise", 3, "12", 45, null),
+        ex("Dumbbell_Bicep_Curl", 3, "12", 45, null),
+        ex("Bench_Dips", 3, "10", 60, "Si molesta el hombro, flexioná menos"),
       ],
     },
     {
       name: "Cardio y core",
       exercises: [
-        { name: "Trote suave", prescription: "20 min", note: "Ritmo en que podás conversar" },
-        { name: "Intervalos de bicicleta", prescription: "8 × 30 s", note: "Descanso de 60 s entre series" },
-        { name: "Abdominales bicicleta", prescription: "3 × 20", note: null },
-        { name: "Plancha lateral", prescription: "3 × 30 s por lado", note: null },
-        { name: "Estiramiento general", prescription: "8 min", note: null },
+        ex("Jogging_Treadmill", 1, "20 min", null, "Ritmo en que podás conversar"),
+        ex("Fan_Bike", 8, "30 s", 60, "Descanso de 60 s entre series"),
+        ex("Air_Bike", 3, "20", 30, null),
+        ex("Dead_Bug", 3, "12", 30, null),
+        ex("Cat_Stretch", 1, "30 s", null, null),
       ],
     },
   ];
   const routines: Routine[] = [];
+  const routineInputs: Record<string, RoutineExerciseInput[]> = {};
   clients.forEach((client, idx) => {
     const days = scheduleSlots.filter((x) => x.clientId === client.id).map((x) => x.weekday);
     const count = idx % 2 === 0 ? 3 : 2;
     for (let i = 0; i < count; i++) {
       const t = templates[(i + idx) % templates.length];
+      const id = newId("rut");
       routines.push({
-        id: newId("rut"),
+        id,
         trainerId: client.trainerId,
         clientId: client.id,
         name: `Día ${"ABC"[i]} — ${t.name}`,
         weekdays: days[i] === undefined ? [] : [days[i]],
-        exercises: t.exercises,
+        exercises: t.exercises.map((e) => ({
+          exerciseId: e.exerciseId,
+          name: findExercise(e.exerciseId)?.nameEs ?? e.exerciseId,
+          prescription: buildPrescription(e),
+          note: e.note,
+        })),
       });
+      routineInputs[id] = t.exercises.map((e) => ({ ...e }));
     }
   });
 
@@ -496,6 +516,7 @@ function buildSeed(now: Date): StoreState {
     clockOffsetDays: 0,
     scheduleSlots,
     routines,
+    routineInputs,
     measurements,
     clientSettings,
   };

@@ -5,6 +5,7 @@ import type { PaymentMethod } from "@/lib/domain/types";
 import { formatDate, METHOD_LABEL } from "@/lib/format";
 import {
   getClientSettings,
+  getLibraryExercise,
   listMeasurements,
   listRoutines,
   setActiveClientToken,
@@ -14,6 +15,7 @@ import type { ClientPortalView } from "@/lib/services";
 import { LineChart } from "@/components/charts/LineChart";
 import { shortDay } from "@/components/charts/labels";
 import { errorMessage } from "@/components/run-action";
+import { MuscleIcon } from "@/components/MuscleIcon";
 import { showToast } from "@/components/toast";
 import { weekdayAbbr } from "./dates";
 
@@ -28,7 +30,11 @@ export function Routines({ token }: { token: string }) {
       <h2 id="sec-rut" className="text-xl font-bold">
         Rutinas
       </h2>
-      {routines.length === 0 && <p className="text-sm text-muted">Tu entrenador todavía no te asignó rutinas.</p>}
+      {routines.length === 0 && (
+        <p className="text-sm text-muted">
+          Tu entrenador todavía no te asignó rutinas. Cuando lo haga, las vas a ver acá con cada ejercicio explicado.
+        </p>
+      )}
       {routines.map((r) => (
         <article key={r.id} className={`${card} p-5`}>
           <h3 className="text-lg font-semibold">{r.name}</h3>
@@ -40,15 +46,39 @@ export function Routines({ token }: { token: string }) {
             ))}
           </p>
           <ul className="mt-4 divide-y divide-line">
-            {r.exercises.map((e) => (
-              <li key={e.name} className="py-3 first:pt-0 last:pb-0">
-                <div className="flex items-baseline justify-between gap-3">
-                  <span className="font-medium">{e.name}</span>
-                  <span className="shrink-0 text-sm font-semibold tabular-nums text-teal">{e.prescription}</span>
-                </div>
-                {e.note && <p className="mt-0.5 text-xs text-muted">{e.note}</p>}
-              </li>
-            ))}
+            {r.exercises.map((e, i) => {
+              const lib = e.exerciseId ? getLibraryExercise(e.exerciseId) : null;
+              return (
+                <li key={`${e.name}-${i}`} className="py-3 first:pt-0 last:pb-0">
+                  <div className="flex items-start gap-3">
+                    {lib && (
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
+                        <MuscleIcon muscle={lib.muscle} category={lib.category} />
+                      </span>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-baseline justify-between gap-3">
+                        <span className="font-medium">{e.name}</span>
+                        <span className="shrink-0 text-sm font-semibold tabular-nums text-teal">{e.prescription}</span>
+                      </div>
+                      {e.note && <p className="mt-0.5 text-xs text-muted">Nota del coach: {e.note}</p>}
+                      {lib && lib.instructions.length > 0 && (
+                        <details className="mt-1">
+                          <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold text-accent">
+                            Cómo hacerlo
+                          </summary>
+                          <ol className="list-decimal space-y-1.5 pb-2 pl-5 text-sm">
+                            {lib.instructions.map((step, k) => (
+                              <li key={k}>{step}</li>
+                            ))}
+                          </ol>
+                        </details>
+                      )}
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         </article>
       ))}

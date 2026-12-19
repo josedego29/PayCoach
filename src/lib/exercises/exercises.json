@@ -1,0 +1,1875 @@
+[
+  {
+    "id": "Butt-Ups",
+    "nameEs": "Plancha con elevación de glúteos",
+    "nameEn": "Butt-Ups",
+    "category": "fuerza",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Abdomen",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Colocate en posición de plancha apoyando los antebrazos en el piso, con los codos doblados a 90 grados.",
+      "Arqueá la espalda levemente hacia arriba, sin dejarla totalmente recta.",
+      "Subí los glúteos hacia el techo apretando el abdomen para acercar las costillas a la cadera; exhalá al subir.",
+      "Bajá despacio a la posición inicial inhalando. No dejés que la espalda se hunda.",
+      "Repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Butterfly",
+    "nameEs": "Aperturas en máquina (contractor de pecho)",
+    "nameEn": "Butterfly",
+    "category": "fuerza",
+    "equipment": "Máquina",
+    "level": "principiante",
+    "muscle": "Pecho",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Sentate en la máquina con la espalda bien apoyada en el respaldo.",
+      "Agarrá las manijas con los brazos paralelos al piso; ajustá la máquina si hace falta.",
+      "Juntá las manijas despacio apretando el pecho al centro y exhalá; sostené un segundo.",
+      "Volvé despacio a la posición inicial inhalando, hasta sentir el estiramiento del pecho.",
+      "Repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Chin-Up",
+    "nameEs": "Dominadas con agarre supino",
+    "nameEn": "Chin-Up",
+    "category": "fuerza",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Espalda",
+    "secondaryMuscles": [
+      "Bíceps",
+      "Antebrazos"
+    ],
+    "instructions": [
+      "Agarrá la barra con las palmas hacia vos y las manos más juntas que el ancho de los hombros.",
+      "Empezá con los brazos estirados, colgando de la barra.",
+      "Exhalá y subí el cuerpo hasta que la cabeza quede a la altura de la barra.",
+      "Apretá los bíceps un segundo arriba y bajá despacio inhalando.",
+      "Repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Cocoons",
+    "nameEs": "Encogimientos de piernas (capullo)",
+    "nameEn": "Cocoons",
+    "category": "fuerza",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Abdomen",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Acostate boca arriba con las piernas estiradas y los brazos extendidos sobre la cabeza.",
+      "Llevá las rodillas al pecho y despegá la cadera del piso, mientras los brazos bajan hacia las piernas.",
+      "Hacé una breve pausa y volvé a la posición inicial."
+    ]
+  },
+  {
+    "id": "Crunches",
+    "nameEs": "Abdominales cortos (crunch)",
+    "nameEn": "Crunches",
+    "category": "fuerza",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Abdomen",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Acostate boca arriba con los pies apoyados en el piso o sobre una banca, con las rodillas dobladas.",
+      "Poné las manos suaves a los lados de la cabeza, con los codos abiertos.",
+      "Presioná la zona lumbar contra el piso y subí los hombros contrayendo el abdomen mientras exhalás.",
+      "Sostené la contracción un segundo.",
+      "Bajá despacio y repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Inchworm",
+    "nameEs": "Gusanito (caminata de manos)",
+    "nameEn": "Inchworm",
+    "category": "estiramiento",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Isquiotibiales",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Parate con los pies juntos y las piernas estiradas; inclinate hasta tocar el piso con las manos.",
+      "Caminá con las manos hacia adelante, alternando una y otra.",
+      "Seguí hasta quedar en posición de flexión, con el cuerpo recto.",
+      "Mantené las manos en su lugar y da pasos cortos con los pies hacia ellas.",
+      "Cuando llegués a las manos, subí con las piernas estiradas y repetí."
+    ]
+  },
+  {
+    "id": "Plank",
+    "nameEs": "Plancha",
+    "nameEn": "Plank",
+    "category": "fuerza",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Abdomen",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Acostate boca abajo y apoyate en los antebrazos y la punta de los pies.",
+      "Mantené el cuerpo recto de la cabeza a los talones, con el abdomen firme.",
+      "Sostené la posición el tiempo indicado, respirando con normalidad."
+    ]
+  },
+  {
+    "id": "Pullups",
+    "nameEs": "Dominadas",
+    "nameEn": "Pullups",
+    "category": "fuerza",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Espalda",
+    "secondaryMuscles": [
+      "Bíceps"
+    ],
+    "instructions": [
+      "Agarrá la barra con las palmas al frente y un agarre algo más ancho que los hombros.",
+      "Empezá con los brazos estirados, colgando de la barra.",
+      "Subí el torso hasta que la barra toque la parte alta del pecho, llevando los hombros hacia atrás; exhalá.",
+      "Sostené un segundo arriba y bajá despacio inhalando.",
+      "Repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Pushups",
+    "nameEs": "Flexiones de pecho",
+    "nameEn": "Pushups",
+    "category": "fuerza",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Pecho",
+    "secondaryMuscles": [
+      "Hombros",
+      "Tríceps"
+    ],
+    "instructions": [
+      "Acostate boca abajo y apoyá las manos en el piso, un poco más abiertas que los hombros, con los brazos estirados y el cuerpo recto.",
+      "Bajá el cuerpo hasta que el pecho casi toque el piso, inhalando.",
+      "Exhalá y empujá hasta volver a la posición inicial.",
+      "Hacé una breve pausa arriba y repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Sit-Up",
+    "nameEs": "Abdominales completos",
+    "nameEn": "Sit-Up",
+    "category": "fuerza",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Abdomen",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Acostate boca arriba con los pies bajo un apoyo firme y las rodillas dobladas.",
+      "Poné las manos detrás de la cabeza, con los dedos entrelazados.",
+      "Subí el torso formando una V con las piernas, contrayendo el abdomen.",
+      "Sostené la contracción un segundo y bajá despacio.",
+      "Repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Superman",
+    "nameEs": "Superman (extensión de espalda)",
+    "nameEn": "Superman",
+    "category": "estiramiento",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Zona lumbar",
+    "secondaryMuscles": [
+      "Glúteos",
+      "Isquiotibiales"
+    ],
+    "instructions": [
+      "Acostate boca abajo en el piso o en una colchoneta, con los brazos estirados al frente.",
+      "Levantá a la vez brazos, piernas y pecho del piso y sostené un par de segundos.",
+      "Bajá despacio a la posición inicial.",
+      "Repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "3_4_Sit-Up",
+    "nameEs": "Abdominales a tres cuartos",
+    "nameEn": "3/4 Sit-Up",
+    "category": "fuerza",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Abdomen",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Acostate boca arriba con los pies asegurados y las rodillas dobladas.",
+      "Poné las manos detrás o a los lados de la cabeza.",
+      "Flexioná la cadera y la columna para subir el torso hacia las rodillas.",
+      "Arriba, el torso queda perpendicular al piso; bajá despacio.",
+      "Repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "90_90_Hamstring",
+    "nameEs": "Estiramiento de isquiotibiales 90/90",
+    "nameEn": "90/90 Hamstring",
+    "category": "estiramiento",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Isquiotibiales",
+    "secondaryMuscles": [
+      "Pantorrillas"
+    ],
+    "instructions": [
+      "Acostate boca arriba con una pierna estirada en el piso.",
+      "Doblá la otra cadera y rodilla a 90 grados; podés sostener el muslo con las manos.",
+      "Estirá esa pierna hacia el techo, pausá un momento arriba y volvé.",
+      "Repetí de 10 a 20 veces y cambiá de pierna."
+    ]
+  },
+  {
+    "id": "Air_Bike",
+    "nameEs": "Bicicleta de aire (abdominales)",
+    "nameEn": "Air Bike",
+    "category": "fuerza",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Abdomen",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Acostate boca arriba con la zona lumbar pegada al piso y las manos detrás de la cabeza.",
+      "Subí las rodillas hasta que queden perpendiculares al piso.",
+      "Pedaleá en el aire estirando una pierna mientras llevás el codo opuesto hacia la rodilla contraria.",
+      "Alterná los lados con control y respiración constante, hasta completar las repeticiones."
+    ]
+  },
+  {
+    "id": "Ankle_Circles",
+    "nameEs": "Círculos de tobillo",
+    "nameEn": "Ankle Circles",
+    "category": "estiramiento",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Pantorrillas",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Apoyate en algo firme, como un rack o una pared.",
+      "Levantá la pierna derecha unos 5 cm del piso y hacé círculos con el pie.",
+      "Al terminar, repetí con la pierna izquierda."
+    ]
+  },
+  {
+    "id": "Anti-Gravity_Press",
+    "nameEs": "Press antigravedad con barra",
+    "nameEn": "Anti-Gravity Press",
+    "category": "fuerza",
+    "equipment": "Barra",
+    "level": "principiante",
+    "muscle": "Hombros",
+    "secondaryMuscles": [
+      "Espalda",
+      "Trapecio",
+      "Tríceps"
+    ],
+    "instructions": [
+      "Poné una barra en el piso, detrás de la cabeza de una banca inclinada.",
+      "Acostate boca abajo en la banca, agarrá la barra con las palmas hacia abajo y levantala.",
+      "Empujá la barra al frente de la cabeza extendiendo los codos.",
+      "Volvé a la posición inicial y repetí hasta completar la serie."
+    ]
+  },
+  {
+    "id": "Arm_Circles",
+    "nameEs": "Círculos de brazos",
+    "nameEn": "Arm Circles",
+    "category": "estiramiento",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Hombros",
+    "secondaryMuscles": [
+      "Trapecio"
+    ],
+    "instructions": [
+      "Parate con los brazos estirados a los lados, a la altura de los hombros.",
+      "Hacé círculos de unos 30 cm de diámetro con ambos brazos.",
+      "Continuá unos diez segundos y luego cambiá el sentido."
+    ]
+  },
+  {
+    "id": "Barbell_Curl",
+    "nameEs": "Curl de bíceps con barra",
+    "nameEn": "Barbell Curl",
+    "category": "fuerza",
+    "equipment": "Barra",
+    "level": "principiante",
+    "muscle": "Bíceps",
+    "secondaryMuscles": [
+      "Antebrazos"
+    ],
+    "instructions": [
+      "Parate derecho con una barra con agarre supino, a la anchura de los hombros.",
+      "Con los brazos pegados al cuerpo, subí la barra doblando los codos y exhalá.",
+      "Seguí hasta contraer por completo los bíceps, con la barra a la altura de los hombros.",
+      "Bajá despacio inhalando.",
+      "Repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Barbell_Shrug",
+    "nameEs": "Encogimientos de hombros con barra",
+    "nameEn": "Barbell Shrug",
+    "category": "fuerza",
+    "equipment": "Barra",
+    "level": "principiante",
+    "muscle": "Trapecio",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Parate derecho con los pies al ancho de los hombros, sosteniendo una barra con las palmas hacia vos.",
+      "Subí los hombros lo más que puedas exhalando y sostené la contracción.",
+      "Bajá despacio inhalando.",
+      "Repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Barbell_Squat",
+    "nameEs": "Sentadilla con barra",
+    "nameEn": "Barbell Squat",
+    "category": "fuerza",
+    "equipment": "Barra",
+    "level": "principiante",
+    "muscle": "Cuádriceps",
+    "secondaryMuscles": [
+      "Pantorrillas",
+      "Glúteos",
+      "Isquiotibiales",
+      "Zona lumbar"
+    ],
+    "instructions": [
+      "Hacela dentro de un rack por seguridad. Colocate bajo la barra, apoyada sobre la parte alta de la espalda.",
+      "Sacá la barra del rack y dá un paso atrás; separá las piernas al ancho de los hombros, con las puntas levemente hacia afuera.",
+      "Bajá despacio doblando rodillas y cadera, con la espalda recta, hasta que los muslos queden paralelos al piso.",
+      "Subí exhalando, empujando el piso con los talones.",
+      "Repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Bench_Dips",
+    "nameEs": "Fondos en banca",
+    "nameEn": "Bench Dips",
+    "category": "fuerza",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Tríceps",
+    "secondaryMuscles": [
+      "Pecho",
+      "Hombros"
+    ],
+    "instructions": [
+      "Poné una banca detrás de vos y apoyá las manos en el borde, con los pies al frente.",
+      "Bajá el cuerpo doblando los codos inhalando, hasta que los brazos formen unos 90 grados.",
+      "Subí con la fuerza de los tríceps hasta estirar los brazos.",
+      "Repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Bicycling_Stationary",
+    "nameEs": "Bicicleta estática",
+    "nameEn": "Bicycling, Stationary",
+    "category": "cardio",
+    "equipment": "Máquina",
+    "level": "principiante",
+    "muscle": "Cuádriceps",
+    "secondaryMuscles": [
+      "Pantorrillas",
+      "Glúteos",
+      "Isquiotibiales"
+    ],
+    "instructions": [
+      "Sentate en la bicicleta y ajustá el asiento a tu altura.",
+      "Elegí el programa o la resistencia en el menú; tal vez tengás que empezar a pedalear.",
+      "Pedaleá a ritmo constante durante el tiempo indicado."
+    ]
+  },
+  {
+    "id": "Bodyweight_Squat",
+    "nameEs": "Sentadilla con peso corporal",
+    "nameEn": "Bodyweight Squat",
+    "category": "fuerza",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Cuádriceps",
+    "secondaryMuscles": [
+      "Glúteos",
+      "Isquiotibiales"
+    ],
+    "instructions": [
+      "Parate con los pies al ancho de los hombros; podés poner las manos detrás de la cabeza o al frente.",
+      "Doblá rodillas y cadera, llevando los glúteos hacia atrás, con la espalda recta.",
+      "Bajá hasta donde puedas y subí con fuerza a la posición inicial.",
+      "Repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Bottoms_Up",
+    "nameEs": "Elevación de cadera acostado",
+    "nameEn": "Bottoms Up",
+    "category": "fuerza",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Abdomen",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Acostate boca arriba con las piernas estiradas y los brazos a los lados.",
+      "Llevá las rodillas al pecho y despegá la cadera del piso.",
+      "Hacé una breve pausa y volvé a la posición inicial."
+    ]
+  },
+  {
+    "id": "Bradford_Rocky_Presses",
+    "nameEs": "Press Bradford con barra",
+    "nameEn": "Bradford/Rocky Presses",
+    "category": "fuerza",
+    "equipment": "Barra",
+    "level": "principiante",
+    "muscle": "Hombros",
+    "secondaryMuscles": [
+      "Tríceps"
+    ],
+    "instructions": [
+      "Sentate en una banca de press militar con la barra a la altura de los hombros y agarre con las palmas al frente.",
+      "Subí la barra sobre la cabeza.",
+      "Bajala despacio hasta la parte de atrás de la cabeza inhalando.",
+      "Subila de nuevo exhalando y bajala al frente del pecho.",
+      "Alterná así adelante y atrás hasta completar las repeticiones."
+    ]
+  },
+  {
+    "id": "Cable_Crossover",
+    "nameEs": "Cruce de poleas",
+    "nameEn": "Cable Crossover",
+    "category": "fuerza",
+    "equipment": "Polea",
+    "level": "principiante",
+    "muscle": "Pecho",
+    "secondaryMuscles": [
+      "Hombros"
+    ],
+    "instructions": [
+      "Poné las poleas en la posición alta y agarrá una manija en cada mano.",
+      "Dá un paso al frente, con el torso levemente inclinado y los codos un poco flexionados para cuidar los bíceps.",
+      "Llevá las manos hacia el frente y abajo, juntándolas frente al pecho.",
+      "Volvé a la posición inicial exhalando, con control.",
+      "Repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Cable_Crunch",
+    "nameEs": "Crunch en polea alta",
+    "nameEn": "Cable Crunch",
+    "category": "fuerza",
+    "equipment": "Polea",
+    "level": "principiante",
+    "muscle": "Abdomen",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Arrodillate frente a una polea alta con cuerda.",
+      "Agarrá la cuerda y llevala a los lados de la cabeza.",
+      "Con la cadera quieta, flexioná la cintura contrayendo el abdomen hasta llevar los codos hacia las rodillas.",
+      "Volvé despacio inhalando.",
+      "Repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Cable_Deadlifts",
+    "nameEs": "Peso muerto en polea",
+    "nameEn": "Cable Deadlifts",
+    "category": "fuerza",
+    "equipment": "Polea",
+    "level": "principiante",
+    "muscle": "Cuádriceps",
+    "secondaryMuscles": [
+      "Antebrazos",
+      "Glúteos",
+      "Isquiotibiales",
+      "Zona lumbar"
+    ],
+    "instructions": [
+      "Poné las poleas abajo y elegí un peso adecuado.",
+      "Flexioná cadera y rodillas hasta alcanzar las manijas y agarralas.",
+      "Subí empujando con los talones y extendiendo cadera y rodillas.",
+      "Volvé a la posición inicial con control.",
+      "Repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Cable_Shrugs",
+    "nameEs": "Encogimientos de hombros en polea",
+    "nameEn": "Cable Shrugs",
+    "category": "fuerza",
+    "equipment": "Polea",
+    "level": "principiante",
+    "muscle": "Trapecio",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Agarrá una barra conectada a una polea baja, con agarre al ancho de los hombros.",
+      "Parate derecho cerca de la polea, con los brazos estirados al frente.",
+      "Subí los hombros lo más alto que puedas exhalando.",
+      "Bajá la barra a la posición inicial.",
+      "Repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Calf_Press",
+    "nameEs": "Elevación de talones en prensa",
+    "nameEn": "Calf Press",
+    "category": "fuerza",
+    "equipment": "Máquina",
+    "level": "principiante",
+    "muscle": "Pantorrillas",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Ajustá el asiento para que las piernas queden apenas flexionadas.",
+      "Elegí el peso y agarrá las manijas; esa es la posición inicial.",
+      "Estirá las piernas empujando con las puntas de los pies.",
+      "Hacé una breve pausa y volvé despacio."
+    ]
+  },
+  {
+    "id": "Car_Drivers",
+    "nameEs": "Volante con disco",
+    "nameEn": "Car Drivers",
+    "category": "fuerza",
+    "equipment": "Barra",
+    "level": "principiante",
+    "muscle": "Hombros",
+    "secondaryMuscles": [
+      "Antebrazos"
+    ],
+    "instructions": [
+      "De pie, sostené un disco con ambas manos en las posiciones de las 3 y las 9.",
+      "Rotá el disco lo más que puedas hacia un lado.",
+      "Invertí el movimiento y girá hasta el lado contrario.",
+      "Repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Cat_Stretch",
+    "nameEs": "Estiramiento del gato",
+    "nameEn": "Cat Stretch",
+    "category": "estiramiento",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Zona lumbar",
+    "secondaryMuscles": [
+      "Espalda",
+      "Trapecio"
+    ],
+    "instructions": [
+      "Ponete en cuatro apoyos, con las manos y las rodillas en el piso.",
+      "Metí el abdomen y redondeá la columna, la espalda baja, los hombros y el cuello hacia arriba.",
+      "Sostené unos 15 segundos."
+    ]
+  },
+  {
+    "id": "Chair_Squat",
+    "nameEs": "Sentadilla en máquina Smith",
+    "nameEn": "Chair Squat",
+    "category": "fuerza",
+    "equipment": "Máquina",
+    "level": "principiante",
+    "muscle": "Cuádriceps",
+    "secondaryMuscles": [
+      "Pantorrillas",
+      "Glúteos",
+      "Isquiotibiales"
+    ],
+    "instructions": [
+      "Ajustá la barra a tu altura y colocate debajo, con la barra sobre los hombros.",
+      "Agarrá la barra con las palmas al frente, desbloqueala y levantala.",
+      "Poné los pies unos 45 cm adelante de la barra, con la espalda recta.",
+      "Bajá despacio doblando las rodillas.",
+      "Subí exhalando, empujando con los talones.",
+      "Repetí la cantidad indicada y volvé a bloquear la barra."
+    ]
+  },
+  {
+    "id": "Childs_Pose",
+    "nameEs": "Postura del niño",
+    "nameEn": "Child's Pose",
+    "category": "estiramiento",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Zona lumbar",
+    "secondaryMuscles": [
+      "Glúteos",
+      "Espalda"
+    ],
+    "instructions": [
+      "Ponete en cuatro apoyos y caminá con las manos hacia adelante.",
+      "Bajá los glúteos hasta sentarte sobre los talones, con los brazos estirados al frente.",
+      "Apoyá la frente en el piso y relajate respirando profundo."
+    ]
+  },
+  {
+    "id": "Concentration_Curls",
+    "nameEs": "Curl concentrado con mancuerna",
+    "nameEn": "Concentration Curls",
+    "category": "fuerza",
+    "equipment": "Mancuernas",
+    "level": "principiante",
+    "muscle": "Bíceps",
+    "secondaryMuscles": [
+      "Antebrazos"
+    ],
+    "instructions": [
+      "Sentate en una banca con una mancuerna en el piso, entre los pies.",
+      "Agarrala con la mano derecha y apoyá el dorso del brazo en la parte interna del muslo.",
+      "Con el brazo quieto, subí la mancuerna doblando el codo y exhalá, hasta contraer el bíceps.",
+      "Bajá despacio inhalando.",
+      "Repetí la cantidad indicada y cambiá de brazo."
+    ]
+  },
+  {
+    "id": "Cross-Body_Crunch",
+    "nameEs": "Crunch cruzado",
+    "nameEn": "Cross-Body Crunch",
+    "category": "fuerza",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Abdomen",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Acostate boca arriba con las rodillas dobladas y los pies apoyados en el piso.",
+      "Poné las manos sueltas detrás de la cabeza.",
+      "Subí llevando el codo derecho hacia la rodilla izquierda, y estirá la otra pierna.",
+      "Volvé a la posición inicial inhalando y repetí hacia el otro lado.",
+      "Alterná hasta completar las repeticiones."
+    ]
+  },
+  {
+    "id": "Dancers_Stretch",
+    "nameEs": "Estiramiento de bailarina",
+    "nameEn": "Dancer's Stretch",
+    "category": "estiramiento",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Zona lumbar",
+    "secondaryMuscles": [
+      "Abductores",
+      "Glúteos"
+    ],
+    "instructions": [
+      "Sentate en el piso.",
+      "Cruzá la pierna derecha sobre la izquierda, con la rodilla doblada.",
+      "Poné el brazo izquierdo sobre la pierna derecha y la mano derecha en el piso.",
+      "Rotá el torso hacia la derecha y sostené de 10 a 20 segundos; después cambiá de lado."
+    ]
+  },
+  {
+    "id": "Dead_Bug",
+    "nameEs": "Bicho muerto",
+    "nameEn": "Dead Bug",
+    "category": "fuerza",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Abdomen",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Acostate boca arriba con los brazos estirados hacia el techo.",
+      "Subí pies, rodillas y cadera a 90 grados.",
+      "Exhalá fuerte para bajar las costillas y pegar la espalda al piso.",
+      "Estirá una pierna sin despegar la espalda del piso.",
+      "Volvé a la posición inicial y alterná con la otra pierna."
+    ]
+  },
+  {
+    "id": "Decline_Push-Up",
+    "nameEs": "Flexiones con pies elevados",
+    "nameEn": "Decline Push-Up",
+    "category": "fuerza",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Pecho",
+    "secondaryMuscles": [
+      "Hombros",
+      "Tríceps"
+    ],
+    "instructions": [
+      "Apoyá los pies sobre una banca o plataforma y las manos en el piso, un poco más abiertas que los hombros.",
+      "Bajá el cuerpo hasta que el pecho casi toque el piso, inhalando.",
+      "Exhalá y empujá hasta volver a la posición inicial.",
+      "Hacé una breve pausa arriba y repetí."
+    ]
+  },
+  {
+    "id": "Dip_Machine",
+    "nameEs": "Fondos en máquina",
+    "nameEn": "Dip Machine",
+    "category": "fuerza",
+    "equipment": "Máquina",
+    "level": "principiante",
+    "muscle": "Tríceps",
+    "secondaryMuscles": [
+      "Pecho",
+      "Hombros"
+    ],
+    "instructions": [
+      "Sentate en la máquina, elegí el peso y agarrá bien las manijas.",
+      "Mantené los codos pegados al cuerpo para enfocarte en los tríceps.",
+      "Extendé los brazos hacia abajo exhalando mientras contraés los tríceps.",
+      "Volvé despacio inhalando.",
+      "Repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Dumbbell_Flyes",
+    "nameEs": "Aperturas con mancuernas",
+    "nameEn": "Dumbbell Flyes",
+    "category": "fuerza",
+    "equipment": "Mancuernas",
+    "level": "principiante",
+    "muscle": "Pecho",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Acostate en una banca plana con una mancuerna en cada mano sobre los muslos.",
+      "Ayudándote con los muslos, subí las mancuernas sobre el pecho con las palmas enfrentadas.",
+      "Con los codos levemente doblados, abrí los brazos hacia los lados inhalando.",
+      "Volvé juntando las mancuernas arriba, apretando el pecho.",
+      "Sostené un segundo y repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Dumbbell_Lunges",
+    "nameEs": "Zancadas con mancuernas",
+    "nameEn": "Dumbbell Lunges",
+    "category": "fuerza",
+    "equipment": "Mancuernas",
+    "level": "principiante",
+    "muscle": "Cuádriceps",
+    "secondaryMuscles": [
+      "Pantorrillas",
+      "Glúteos",
+      "Isquiotibiales"
+    ],
+    "instructions": [
+      "Parate derecho con una mancuerna en cada mano a los lados.",
+      "Dá un paso largo al frente con la pierna derecha y bajá hasta que ambas rodillas formen unos 90 grados.",
+      "Empujá con el talón para volver a la posición inicial.",
+      "Repetí con la otra pierna y alterná hasta completar las repeticiones."
+    ]
+  },
+  {
+    "id": "Dumbbell_Raise",
+    "nameEs": "Elevaciones laterales con mancuernas",
+    "nameEn": "Dumbbell Raise",
+    "category": "fuerza",
+    "equipment": "Mancuernas",
+    "level": "principiante",
+    "muscle": "Hombros",
+    "secondaryMuscles": [
+      "Bíceps"
+    ],
+    "instructions": [
+      "Parate derecho con una mancuerna en cada mano, los brazos extendidos a los lados del cuerpo.",
+      "Subí las mancuernas hacia los lados con los hombros hasta la altura de los hombros, exhalando.",
+      "Bajá despacio inhalando.",
+      "Repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Dumbbell_Scaption",
+    "nameEs": "Elevación en V con mancuernas",
+    "nameEn": "Dumbbell Scaption",
+    "category": "fuerza",
+    "equipment": "Mancuernas",
+    "level": "principiante",
+    "muscle": "Hombros",
+    "secondaryMuscles": [
+      "Trapecio"
+    ],
+    "instructions": [
+      "Es un ejercicio correctivo que fortalece los músculos estabilizadores del hombro.",
+      "Subí los brazos al frente, a unos 30 grados hacia afuera del cuerpo, con los pulgares arriba.",
+      "Seguí hasta que los brazos queden paralelos al piso y bajá con control."
+    ]
+  },
+  {
+    "id": "Dumbbell_Squat",
+    "nameEs": "Sentadilla con mancuernas",
+    "nameEn": "Dumbbell Squat",
+    "category": "fuerza",
+    "equipment": "Mancuernas",
+    "level": "principiante",
+    "muscle": "Cuádriceps",
+    "secondaryMuscles": [
+      "Pantorrillas",
+      "Glúteos",
+      "Isquiotibiales",
+      "Zona lumbar"
+    ],
+    "instructions": [
+      "Parate derecho con una mancuerna en cada mano, con las palmas hacia el cuerpo.",
+      "Separá las piernas al ancho de los hombros, con las puntas levemente hacia afuera.",
+      "Bajá despacio doblando las rodillas, con la espalda recta, hasta que los muslos queden paralelos al piso.",
+      "Subí exhalando, empujando el piso con los talones.",
+      "Repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Elbow_Circles",
+    "nameEs": "Círculos de codos",
+    "nameEn": "Elbow Circles",
+    "category": "estiramiento",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Hombros",
+    "secondaryMuscles": [
+      "Trapecio"
+    ],
+    "instructions": [
+      "Sentate o parate con los pies un poco separados.",
+      "Poné las manos sobre los hombros, con los codos a la altura de los hombros.",
+      "Hacé círculos lentos con los codos, exhalando al empezar cada círculo."
+    ]
+  },
+  {
+    "id": "Elbows_Back",
+    "nameEs": "Apertura de codos hacia atrás",
+    "nameEn": "Elbows Back",
+    "category": "estiramiento",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Pecho",
+    "secondaryMuscles": [
+      "Hombros"
+    ],
+    "instructions": [
+      "Parate derecho.",
+      "Poné las manos en la espalda baja, con los dedos hacia abajo y los codos hacia afuera.",
+      "Llevá los codos hacia atrás con suavidad, intentando juntarlos."
+    ]
+  },
+  {
+    "id": "External_Rotation",
+    "nameEs": "Rotación externa con mancuerna",
+    "nameEn": "External Rotation",
+    "category": "fuerza",
+    "equipment": "Mancuernas",
+    "level": "principiante",
+    "muscle": "Hombros",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Acostate de lado en una banca con una mancuerna en el brazo de arriba; el otro brazo sostiene la cabeza.",
+      "Doblá el codo a 90 grados, con el brazo pegado al costado.",
+      "Mantené el brazo quieto y exhalá mientras rotás el antebrazo hacia arriba.",
+      "Volvé despacio inhalando.",
+      "Repetí la cantidad indicada y cambiá de lado."
+    ]
+  },
+  {
+    "id": "Fan_Bike",
+    "nameEs": "Bicicleta de aspas",
+    "nameEn": "Fan Bike",
+    "category": "cardio",
+    "equipment": "Máquina",
+    "level": "principiante",
+    "muscle": "Cuádriceps",
+    "secondaryMuscles": [
+      "Isquiotibiales",
+      "Pantorrillas",
+      "Hombros",
+      "Pecho"
+    ],
+    "instructions": [
+      "Sentate en la bicicleta y ajustá el asiento para que las rodillas queden con una leve flexión.",
+      "Empujá y jalá las manijas con los brazos mientras pedaleás con las piernas, a ritmo constante.",
+      "La resistencia aumenta con el esfuerzo, por eso se usa mucho para intervalos de alta intensidad."
+    ]
+  },
+  {
+    "id": "Fast_Skipping",
+    "nameEs": "Skipping rápido",
+    "nameEn": "Fast Skipping",
+    "category": "pliometria",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Cuádriceps",
+    "secondaryMuscles": [
+      "Abductores",
+      "Aductores",
+      "Pantorrillas",
+      "Glúteos",
+      "Isquiotibiales"
+    ],
+    "instructions": [
+      "Empezá relajado con una pierna un poco adelante.",
+      "Hacé un paso con salto alternando derecha e izquierda, con ritmo.",
+      "Mantené los pies cerca del suelo y reducí el tiempo de contacto, con los brazos acompañando el movimiento."
+    ]
+  },
+  {
+    "id": "Finger_Curls",
+    "nameEs": "Curl de dedos con barra",
+    "nameEn": "Finger Curls",
+    "category": "fuerza",
+    "equipment": "Barra",
+    "level": "principiante",
+    "muscle": "Antebrazos",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Sostené una barra con ambas manos, con las palmas hacia arriba y separadas al ancho de los hombros.",
+      "Poné los pies planos en el piso, un poco más abiertos que los hombros, sentado con los antebrazos apoyados.",
+      "Dejá rodar la barra hacia abajo extendiendo los dedos.",
+      "Cerrá las manos para subir la barra lo más que puedas, exhalando, y repetí."
+    ]
+  },
+  {
+    "id": "Flutter_Kicks",
+    "nameEs": "Patadas de aleteo en banca",
+    "nameEn": "Flutter Kicks",
+    "category": "fuerza",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Glúteos",
+    "secondaryMuscles": [
+      "Isquiotibiales"
+    ],
+    "instructions": [
+      "Acostate boca abajo en una banca plana, con la cadera en el borde y las piernas estiradas hacia atrás.",
+      "Apretá glúteos e isquiotibiales y levantá las piernas hasta que queden en línea con el cuerpo.",
+      "Subí la pierna izquierda más alto que la derecha.",
+      "Bajá la izquierda mientras subís la derecha.",
+      "Seguí alternando como si patearas en el agua."
+    ]
+  },
+  {
+    "id": "Glute_Kickback",
+    "nameEs": "Patada de glúteo en cuatro apoyos",
+    "nameEn": "Glute Kickback",
+    "category": "fuerza",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Glúteos",
+    "secondaryMuscles": [
+      "Isquiotibiales"
+    ],
+    "instructions": [
+      "Ponete en cuatro apoyos en el piso o una colchoneta, con las manos y las rodillas apoyadas.",
+      "Exhalá y subí la pierna derecha hasta que el muslo quede en línea con la espalda.",
+      "Volvé a la posición inicial inhalando y repetí con la otra pierna.",
+      "Alterná piernas hasta completar las repeticiones."
+    ]
+  },
+  {
+    "id": "Goblet_Squat",
+    "nameEs": "Sentadilla goblet con pesa rusa",
+    "nameEn": "Goblet Squat",
+    "category": "fuerza",
+    "equipment": "Kettlebell",
+    "level": "principiante",
+    "muscle": "Cuádriceps",
+    "secondaryMuscles": [
+      "Pantorrillas",
+      "Glúteos",
+      "Isquiotibiales",
+      "Hombros"
+    ],
+    "instructions": [
+      "Parate sosteniendo una pesa rusa por los lados, cerca del pecho.",
+      "Bajá entre las piernas hasta que los isquiotibiales casi toquen las pantorrillas, con la espalda recta.",
+      "Abajo, hacé una pausa y empujá las rodillas hacia afuera con los codos.",
+      "Subí a la posición inicial y repetí."
+    ]
+  },
+  {
+    "id": "Hack_Squat",
+    "nameEs": "Sentadilla hack en máquina",
+    "nameEn": "Hack Squat",
+    "category": "fuerza",
+    "equipment": "Máquina",
+    "level": "principiante",
+    "muscle": "Cuádriceps",
+    "secondaryMuscles": [
+      "Pantorrillas",
+      "Glúteos",
+      "Isquiotibiales"
+    ],
+    "instructions": [
+      "Apoyá la espalda en el respaldo de la máquina y colocá los hombros bajo las almohadillas.",
+      "Poné los pies en la plataforma al ancho de los hombros, con las puntas levemente hacia afuera.",
+      "Agarrá las manijas y soltá los seguros.",
+      "Estirá las piernas sin bloquear las rodillas.",
+      "Bajá despacio y subí empujando con los talones.",
+      "Repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Hammer_Curls",
+    "nameEs": "Curl martillo con mancuernas",
+    "nameEn": "Hammer Curls",
+    "category": "fuerza",
+    "equipment": "Mancuernas",
+    "level": "principiante",
+    "muscle": "Bíceps",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Parate derecho con una mancuerna en cada mano, con las palmas hacia el cuerpo.",
+      "Con los brazos pegados al torso, exhalá y subí las mancuernas doblando los codos.",
+      "Hacé una breve pausa arriba.",
+      "Inhalá y bajá despacio.",
+      "Repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Incline_Push-Up",
+    "nameEs": "Flexiones inclinadas (manos elevadas)",
+    "nameEn": "Incline Push-Up",
+    "category": "fuerza",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Pecho",
+    "secondaryMuscles": [
+      "Hombros",
+      "Tríceps"
+    ],
+    "instructions": [
+      "Parate frente a una banca o plataforma firme y apoyá las manos en el borde.",
+      "Echá los pies hacia atrás, con los brazos y el cuerpo rectos.",
+      "Bajá el pecho hacia la banca y empujá hasta estirar los brazos.",
+      "Repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Isometric_Wipers",
+    "nameEs": "Limpiaparabrisas en plancha",
+    "nameEn": "Isometric Wipers",
+    "category": "fuerza",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Pecho",
+    "secondaryMuscles": [
+      "Abdomen",
+      "Hombros",
+      "Tríceps"
+    ],
+    "instructions": [
+      "Ponete en posición de flexión, apoyado en las manos y las puntas de los pies.",
+      "Cargá el peso hacia un lado lo más que puedas, doblando ese brazo.",
+      "Invertí el movimiento extendiendo el brazo y cargá hacia el otro lado.",
+      "Repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "JM_Press",
+    "nameEs": "Press JM con barra",
+    "nameEn": "JM Press",
+    "category": "fuerza",
+    "equipment": "Barra",
+    "level": "principiante",
+    "muscle": "Tríceps",
+    "secondaryMuscles": [
+      "Pecho",
+      "Hombros"
+    ],
+    "instructions": [
+      "Empezá igual que un press de banca con agarre cerrado.",
+      "Desde los brazos estirados, bajá la barra como si hicieras una extensión de tríceps, hacia el cuello.",
+      "Exhalá y empujá la barra de vuelta usando los tríceps.",
+      "Volvé a la posición inicial y repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Jackknife_Sit-Up",
+    "nameEs": "Abdominales en V (navaja)",
+    "nameEn": "Jackknife Sit-Up",
+    "category": "fuerza",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Abdomen",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Acostate boca arriba en el piso o una colchoneta, con los brazos estirados sobre la cabeza.",
+      "Exhalá y doblá la cintura mientras subís piernas y brazos para tocarte los pies.",
+      "Inhalá y bajá brazos y piernas a la posición inicial.",
+      "Repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Jogging_Treadmill",
+    "nameEs": "Trote en caminadora",
+    "nameEn": "Jogging, Treadmill",
+    "category": "cardio",
+    "equipment": "Máquina",
+    "level": "principiante",
+    "muscle": "Cuádriceps",
+    "secondaryMuscles": [
+      "Glúteos",
+      "Isquiotibiales"
+    ],
+    "instructions": [
+      "Subite a la caminadora y elegí el programa o la velocidad en el menú.",
+      "Trotá a ritmo constante durante el tiempo indicado; la caminadora da comodidad y beneficios cardiovasculares con menos impacto que correr afuera."
+    ]
+  },
+  {
+    "id": "Kettlebell_Halo",
+    "nameEs": "Halo con pesa rusa",
+    "nameEn": "Kettlebell Halo",
+    "category": "fuerza",
+    "equipment": "Kettlebell",
+    "level": "principiante",
+    "muscle": "Hombros",
+    "secondaryMuscles": [
+      "Trapecio",
+      "Espalda",
+      "Abdomen",
+      "Tríceps"
+    ],
+    "instructions": [
+      "Parate derecho con los pies al ancho de la cadera y sostené la pesa rusa boca abajo por los lados.",
+      "Con los codos cerca de la cabeza, pasá la pesa alrededor de la cabeza, por una oreja.",
+      "Seguí el círculo por la otra oreja hasta volver al inicio.",
+      "Hacé las vueltas indicadas en un sentido y luego en el otro, despacio y con control."
+    ]
+  },
+  {
+    "id": "Knee_Circles",
+    "nameEs": "Círculos de rodillas",
+    "nameEn": "Knee Circles",
+    "category": "estiramiento",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Pantorrillas",
+    "secondaryMuscles": [
+      "Isquiotibiales",
+      "Cuádriceps"
+    ],
+    "instructions": [
+      "Parate con las piernas juntas y las manos en las rodillas o la cintura.",
+      "Hacé círculos con las rodillas respirando con normalidad.",
+      "Repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Lateral_Bound",
+    "nameEs": "Saltos laterales",
+    "nameEn": "Lateral Bound",
+    "category": "pliometria",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Aductores",
+    "secondaryMuscles": [
+      "Abductores",
+      "Pantorrillas",
+      "Glúteos",
+      "Isquiotibiales",
+      "Cuádriceps"
+    ],
+    "instructions": [
+      "Ponete en media sentadilla, de lado a la dirección del salto.",
+      "Hacé un pequeño movimiento previo hacia adentro y cargá el peso hacia la pierna de apoyo.",
+      "Empujá con fuerza para saltar hacia un lado lo más lejos que puedas.",
+      "Al caer, impulsate de inmediato hacia el lado contrario.",
+      "Seguí alternando los lados con control."
+    ]
+  },
+  {
+    "id": "Leg_Lift",
+    "nameEs": "Elevación de pierna hacia atrás",
+    "nameEn": "Leg Lift",
+    "category": "fuerza",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Glúteos",
+    "secondaryMuscles": [
+      "Isquiotibiales"
+    ],
+    "instructions": [
+      "Parate derecho con los pies juntos o al ancho de los hombros.",
+      "Con o sin tobillera, subí una pierna hacia atrás como en una patada.",
+      "Bajá la pierna despacio inhalando.",
+      "Repetí la cantidad indicada y cambiá de pierna."
+    ]
+  },
+  {
+    "id": "Monster_Walk",
+    "nameEs": "Caminata de monstruo con banda",
+    "nameEn": "Monster Walk",
+    "category": "fuerza",
+    "equipment": "Bandas",
+    "level": "principiante",
+    "muscle": "Abductores",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Ponete una banda en los tobillos y otra en las rodillas, con tensión leve.",
+      "Dá pasos cortos hacia adelante alternando pies, con las rodillas hacia afuera.",
+      "Después de varios pasos, caminá hacia atrás hasta el punto de partida."
+    ]
+  },
+  {
+    "id": "Plyo_Push-up",
+    "nameEs": "Flexiones con palmada",
+    "nameEn": "Plyo Push-up",
+    "category": "pliometria",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Pecho",
+    "secondaryMuscles": [
+      "Hombros",
+      "Tríceps"
+    ],
+    "instructions": [
+      "Ponete boca abajo apoyado en las manos y las puntas de los pies, con los brazos estirados y las manos al ancho de los hombros.",
+      "Bajá doblando los codos hasta acercar el pecho al piso.",
+      "Empujá con fuerza hasta despegar las manos del piso.",
+      "Caé con los codos levemente flexionados y repetí."
+    ]
+  },
+  {
+    "id": "Power_Partials",
+    "nameEs": "Elevaciones parciales con mancuernas",
+    "nameEn": "Power Partials",
+    "category": "fuerza",
+    "equipment": "Mancuernas",
+    "level": "principiante",
+    "muscle": "Hombros",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Parate derecho con una mancuerna en cada mano, con las palmas hacia el cuerpo y los pies al ancho de los hombros.",
+      "Con los brazos rectos y el torso quieto, subí las mancuernas hacia los lados.",
+      "Sentí la contracción un segundo y bajá despacio.",
+      "Repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Preacher_Curl",
+    "nameEs": "Curl predicador con barra Z",
+    "nameEn": "Preacher Curl",
+    "category": "fuerza",
+    "equipment": "Barra",
+    "level": "principiante",
+    "muscle": "Bíceps",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Necesitás un banco predicador y una barra Z. Agarrala con las palmas hacia arriba.",
+      "Apoyá la parte alta de los brazos y el pecho en la almohadilla.",
+      "Inhalá y bajá la barra despacio hasta estirar el brazo.",
+      "Exhalá y subí la barra con los bíceps hasta contraerlos del todo.",
+      "Repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Pull_Through",
+    "nameEs": "Pull through en polea",
+    "nameEn": "Pull Through",
+    "category": "fuerza",
+    "equipment": "Polea",
+    "level": "principiante",
+    "muscle": "Glúteos",
+    "secondaryMuscles": [
+      "Isquiotibiales",
+      "Zona lumbar"
+    ],
+    "instructions": [
+      "Parate de espaldas a una polea baja, unos pasos adelante, con una cuerda entre las piernas.",
+      "Inclinate y llevá las manos entre las piernas lo más atrás que puedas.",
+      "Empujá la cadera hacia adelante, apretando los glúteos, hasta quedar de pie.",
+      "Repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Push-Up_Wide",
+    "nameEs": "Flexiones abiertas",
+    "nameEn": "Push-Up Wide",
+    "category": "fuerza",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Pecho",
+    "secondaryMuscles": [
+      "Abdomen",
+      "Hombros",
+      "Tríceps"
+    ],
+    "instructions": [
+      "Con las manos bien abiertas, apoyá el cuerpo en las puntas de los pies y las manos.",
+      "Doblá los codos y bajá el pecho hacia el piso, inhalando.",
+      "Empujá con el pecho hasta volver a la posición inicial.",
+      "Hacé una pausa arriba y repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Runners_Stretch",
+    "nameEs": "Estiramiento de corredor",
+    "nameEn": "Runner's Stretch",
+    "category": "estiramiento",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Isquiotibiales",
+    "secondaryMuscles": [
+      "Pantorrillas"
+    ],
+    "instructions": [
+      "Es más fácil empezar de pie: dá un paso largo al frente y bajá la rodilla trasera.",
+      "Mantené el talón delantero apoyado; si se levanta, alejá más la otra pierna.",
+      "Poné las manos a los lados de la pierna delantera y sostené el estiramiento unos 20 segundos; cambiá de lado."
+    ]
+  },
+  {
+    "id": "Shotgun_Row",
+    "nameEs": "Remo en polea a una mano",
+    "nameEn": "Shotgun Row",
+    "category": "fuerza",
+    "equipment": "Polea",
+    "level": "principiante",
+    "muscle": "Espalda",
+    "secondaryMuscles": [
+      "Bíceps"
+    ],
+    "instructions": [
+      "Poné una manija en una polea baja.",
+      "Elegí el peso y parate unos pasos atrás, con los pies bien abiertos.",
+      "Llevá el hombro hacia atrás y doblá el codo para jalar la manija hacia vos.",
+      "Hacé una breve pausa y volvé a la posición inicial."
+    ]
+  },
+  {
+    "id": "Straight-Arm_Pulldown",
+    "nameEs": "Jalón con brazos estirados",
+    "nameEn": "Straight-Arm Pulldown",
+    "category": "fuerza",
+    "equipment": "Polea",
+    "level": "principiante",
+    "muscle": "Espalda",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Agarrá la barra ancha de la polea alta, con las manos separadas más que los hombros.",
+      "Inclinate unos 30 grados desde la cintura, con los brazos estirados al frente.",
+      "Con los brazos rectos, bajá la barra contrayendo los dorsales hasta los muslos.",
+      "Volvé a la posición inicial inhalando.",
+      "Repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "The_Straddle",
+    "nameEs": "Estiramiento de piernas abiertas",
+    "nameEn": "The Straddle",
+    "category": "estiramiento",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Isquiotibiales",
+    "secondaryMuscles": [
+      "Aductores",
+      "Pantorrillas"
+    ],
+    "instructions": [
+      "Sentate derecho con las piernas abiertas hacia los lados.",
+      "Con las manos en el piso, inclinate hacia adelante lo más que puedas y sostené de 10 a 20 segundos."
+    ]
+  },
+  {
+    "id": "Thigh_Abductor",
+    "nameEs": "Abductores en máquina",
+    "nameEn": "Thigh Abductor",
+    "category": "fuerza",
+    "equipment": "Máquina",
+    "level": "principiante",
+    "muscle": "Abductores",
+    "secondaryMuscles": [
+      "Glúteos"
+    ],
+    "instructions": [
+      "Sentate en la máquina de abductores y elegí un peso cómodo.",
+      "Empujá con las piernas hacia afuera, despacio.",
+      "Sentí la contracción un segundo y volvé a la posición inicial.",
+      "Repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Thigh_Adductor",
+    "nameEs": "Aductores en máquina",
+    "nameEn": "Thigh Adductor",
+    "category": "fuerza",
+    "equipment": "Máquina",
+    "level": "principiante",
+    "muscle": "Aductores",
+    "secondaryMuscles": [
+      "Glúteos",
+      "Isquiotibiales"
+    ],
+    "instructions": [
+      "Sentate en la máquina de aductores y elegí un peso cómodo.",
+      "Empujá con las piernas hacia adentro, despacio, hasta juntarlas.",
+      "Sentí la contracción un segundo y volvé a la posición inicial.",
+      "Repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Triceps_Pushdown",
+    "nameEs": "Extensión de tríceps en polea",
+    "nameEn": "Triceps Pushdown",
+    "category": "fuerza",
+    "equipment": "Polea",
+    "level": "principiante",
+    "muscle": "Tríceps",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Poné una barra recta o angulada en la polea alta y agarrala con las palmas hacia abajo.",
+      "De pie, con el torso recto y una leve inclinación al frente, pegá los codos al cuerpo.",
+      "Bajá la barra con los tríceps hasta tocar la parte alta de los muslos.",
+      "Sostené un segundo y subí despacio.",
+      "Repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Triceps_Stretch",
+    "nameEs": "Estiramiento de tríceps",
+    "nameEn": "Triceps Stretch",
+    "category": "estiramiento",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Tríceps",
+    "secondaryMuscles": [
+      "Espalda"
+    ],
+    "instructions": [
+      "Llevá una mano detrás de la cabeza, agarrá el codo con la otra y jalá suavemente.",
+      "Sostené unos 20 segundos y cambiá de brazo."
+    ]
+  },
+  {
+    "id": "V-Bar_Pullup",
+    "nameEs": "Dominadas con agarre en V",
+    "nameEn": "V-Bar Pullup",
+    "category": "fuerza",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Espalda",
+    "secondaryMuscles": [
+      "Bíceps",
+      "Hombros"
+    ],
+    "instructions": [
+      "Colgá un agarre en V del centro de la barra de dominadas.",
+      "Agarrá las manijas de cada lado y colgate con los brazos estirados.",
+      "Subí el torso con los dorsales, inclinando la cabeza levemente hacia atrás.",
+      "Sostené un segundo arriba y bajá despacio.",
+      "Repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Vertical_Swing",
+    "nameEs": "Swing vertical con mancuerna",
+    "nameEn": "Vertical Swing",
+    "category": "pliometria",
+    "equipment": "Mancuernas",
+    "level": "principiante",
+    "muscle": "Isquiotibiales",
+    "secondaryMuscles": [
+      "Glúteos",
+      "Cuádriceps",
+      "Hombros"
+    ],
+    "instructions": [
+      "Sostené una mancuerna con ambas manos, colgando entre las piernas.",
+      "Balanceala entre las piernas flexionando la cadera y las rodillas.",
+      "Invertí el movimiento con fuerza extendiendo cadera, rodillas y tobillos, y subí la mancuerna sobre la cabeza.",
+      "Al bajar, absorbé el impacto con las piernas y llevá la mancuerna al pecho."
+    ]
+  },
+  {
+    "id": "Wrist_Circles",
+    "nameEs": "Círculos de muñecas",
+    "nameEn": "Wrist Circles",
+    "category": "estiramiento",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Antebrazos",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Parate derecho con los pies al ancho de los hombros.",
+      "Con el resto del cuerpo quieto, rotá las muñecas en círculos.",
+      "Repetí la cantidad indicada y cambiá de sentido."
+    ]
+  },
+  {
+    "id": "Alternate_Hammer_Curl",
+    "nameEs": "Curl martillo alterno",
+    "nameEn": "Alternate Hammer Curl",
+    "category": "fuerza",
+    "equipment": "Mancuernas",
+    "level": "principiante",
+    "muscle": "Bíceps",
+    "secondaryMuscles": [
+      "Antebrazos"
+    ],
+    "instructions": [
+      "Parate derecho con una mancuerna en cada mano, con las palmas hacia el cuerpo.",
+      "Con el brazo pegado al torso, subí la mancuerna derecha doblando el codo y exhalá.",
+      "Bajá despacio inhalando.",
+      "Repetí con el brazo izquierdo y alterná hasta completar las repeticiones."
+    ]
+  },
+  {
+    "id": "Band_Skull_Crusher",
+    "nameEs": "Rompecráneos con banda",
+    "nameEn": "Band Skull Crusher",
+    "category": "fuerza",
+    "equipment": "Bandas",
+    "level": "principiante",
+    "muscle": "Tríceps",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Asegurá una banda a la base de un rack o de la banca y acostate en la banca.",
+      "Agarrá la banda con los codos arriba y los brazos perpendiculares al piso.",
+      "Estirá los codos para extender los brazos, manteniendo la parte alta del brazo quieta.",
+      "Volvé despacio y repetí."
+    ]
+  },
+  {
+    "id": "Body_Tricep_Press",
+    "nameEs": "Fondos de tríceps en barra",
+    "nameEn": "Body Tricep Press",
+    "category": "fuerza",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Tríceps",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Poné una barra en un rack a la altura del pecho.",
+      "Agarrala al ancho de los hombros y dá uno o dos pasos atrás, con el cuerpo inclinado.",
+      "Doblá los codos para acercarte a la barra.",
+      "Hacé una pausa y estirá los codos para volver arriba.",
+      "Para progresar, podés agregar peso sobre los hombros."
+    ]
+  },
+  {
+    "id": "Butt_Lift_Bridge",
+    "nameEs": "Puente de glúteos",
+    "nameEn": "Butt Lift (Bridge)",
+    "category": "fuerza",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Glúteos",
+    "secondaryMuscles": [
+      "Isquiotibiales"
+    ],
+    "instructions": [
+      "Acostate boca arriba con los brazos a los lados y las rodillas dobladas.",
+      "Empujando con los talones, subí la cadera del piso, apretando los glúteos.",
+      "Bajá despacio inhalando."
+    ]
+  },
+  {
+    "id": "Cable_Incline_Pushdown",
+    "nameEs": "Pullover en polea con banca inclinada",
+    "nameEn": "Cable Incline Pushdown",
+    "category": "fuerza",
+    "equipment": "Polea",
+    "level": "principiante",
+    "muscle": "Espalda",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Acostate en una banca inclinada de espaldas a una polea alta con barra recta.",
+      "Agarrá la barra sobre la cabeza con las palmas hacia abajo.",
+      "Con los brazos casi rectos, llevá la barra en semicírculo hacia los muslos con los dorsales.",
+      "Volvé despacio y sostené la contracción.",
+      "Repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Cable_Preacher_Curl",
+    "nameEs": "Curl predicador en polea",
+    "nameEn": "Cable Preacher Curl",
+    "category": "fuerza",
+    "equipment": "Polea",
+    "level": "principiante",
+    "muscle": "Bíceps",
+    "secondaryMuscles": [
+      "Antebrazos"
+    ],
+    "instructions": [
+      "Poné un banco predicador a unos 60 cm de una polea baja.",
+      "Conectá una barra recta a la polea baja.",
+      "Sentate con los codos y la parte alta de los brazos apoyados en la almohadilla.",
+      "Agarrá la barra con los brazos estirados sobre la almohadilla.",
+      "Subí el peso hacia los hombros, sostené y bajá con control."
+    ]
+  },
+  {
+    "id": "Dumbbell_Bicep_Curl",
+    "nameEs": "Curl de bíceps con mancuernas",
+    "nameEn": "Dumbbell Bicep Curl",
+    "category": "fuerza",
+    "equipment": "Mancuernas",
+    "level": "principiante",
+    "muscle": "Bíceps",
+    "secondaryMuscles": [
+      "Antebrazos"
+    ],
+    "instructions": [
+      "Parate derecho con una mancuerna en cada mano, los brazos estirados y los codos pegados al cuerpo.",
+      "Con los brazos quietos, exhalá y subí las mancuernas doblando los codos.",
+      "Contraé los bíceps arriba.",
+      "Inhalá y bajá despacio.",
+      "Repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Dumbbell_Incline_Row",
+    "nameEs": "Remo con mancuernas en banca inclinada",
+    "nameEn": "Dumbbell Incline Row",
+    "category": "fuerza",
+    "equipment": "Mancuernas",
+    "level": "principiante",
+    "muscle": "Espalda",
+    "secondaryMuscles": [
+      "Bíceps",
+      "Antebrazos",
+      "Hombros"
+    ],
+    "instructions": [
+      "Apoyá el pecho en una banca inclinada, con agarre neutro.",
+      "Tomá una mancuerna en cada mano con los brazos estirados hacia el piso.",
+      "Juntá los omóplatos y doblá los codos para llevar las mancuernas hacia las costillas.",
+      "Hacé una pausa arriba y volvé a la posición inicial."
+    ]
+  },
+  {
+    "id": "Dynamic_Back_Stretch",
+    "nameEs": "Estiramiento dinámico de espalda",
+    "nameEn": "Dynamic Back Stretch",
+    "category": "estiramiento",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Espalda",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Parate con los pies al ancho de los hombros.",
+      "Con los brazos estirados, balanceálos hacia arriba al frente de 5 a 10 veces, buscando alargar la espalda."
+    ]
+  },
+  {
+    "id": "Front_Leg_Raises",
+    "nameEs": "Balanceo de pierna al frente",
+    "nameEn": "Front Leg Raises",
+    "category": "estiramiento",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Isquiotibiales",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Parate al lado de una silla o apoyo y agarrate con una mano.",
+      "Balanceá la pierna hacia adelante, manteniéndola estirada, y seguí hacia atrás en un movimiento continuo.",
+      "Repetí y cambiá de pierna."
+    ]
+  },
+  {
+    "id": "Incline_Bench_Pull",
+    "nameEs": "Remo en banca inclinada boca abajo",
+    "nameEn": "Incline Bench Pull",
+    "category": "fuerza",
+    "equipment": "Barra",
+    "level": "principiante",
+    "muscle": "Espalda",
+    "secondaryMuscles": [
+      "Hombros"
+    ],
+    "instructions": [
+      "Agarrá una mancuerna en cada mano y acostate boca abajo en una banca inclinada.",
+      "Dejá los brazos colgando, estirados hacia el piso.",
+      "Girá las muñecas con las palmas hacia atrás y abrí un poco los codos.",
+      "Exhalá y jalá las mancuernas hacia arriba, juntando los omóplatos.",
+      "Bajá despacio y repetí."
+    ]
+  },
+  {
+    "id": "Knee_Tuck_Jump",
+    "nameEs": "Salto con rodillas al pecho",
+    "nameEn": "Knee Tuck Jump",
+    "category": "pliometria",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Isquiotibiales",
+    "secondaryMuscles": [
+      "Abductores",
+      "Aductores",
+      "Pantorrillas",
+      "Glúteos",
+      "Cuádriceps"
+    ],
+    "instructions": [
+      "Parate cómodo con las rodillas levemente flexionadas.",
+      "Bajá rápido a un cuarto de sentadilla y saltá con fuerza hacia arriba.",
+      "En el aire, subí las rodillas hacia el pecho y caé con las rodillas flexionadas para amortiguar."
+    ]
+  },
+  {
+    "id": "Leg-Up_Hamstring_Stretch",
+    "nameEs": "Estiramiento de isquiotibiales acostado",
+    "nameEn": "Leg-Up Hamstring Stretch",
+    "category": "estiramiento",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Isquiotibiales",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Acostate boca arriba, doblá una rodilla y apoyá ese pie en el piso.",
+      "Subí la otra pierna al aire; si estás rígido, no hace falta que quede recta.",
+      "Estirá la pierna lo más que puedas y jalala hacia vos; sostené unos 20 segundos y cambiá de pierna."
+    ]
+  },
+  {
+    "id": "Leverage_High_Row",
+    "nameEs": "Remo alto en máquina",
+    "nameEn": "Leverage High Row",
+    "category": "fuerza",
+    "equipment": "Máquina",
+    "level": "principiante",
+    "muscle": "Espalda",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Elegí el peso y ajustá la altura del asiento para que las manijas queden a la altura del pecho.",
+      "Jalá las manijas hacia el torso, juntando los omóplatos.",
+      "Hacé una pausa y volvé despacio a la posición inicial.",
+      "En las repeticiones, no apoyes el peso del todo."
+    ]
+  },
+  {
+    "id": "Leverage_Iso_Row",
+    "nameEs": "Remo en máquina a una mano",
+    "nameEn": "Leverage Iso Row",
+    "category": "fuerza",
+    "equipment": "Máquina",
+    "level": "principiante",
+    "muscle": "Espalda",
+    "secondaryMuscles": [
+      "Bíceps"
+    ],
+    "instructions": [
+      "Elegí el peso y ajustá la altura del asiento para que las manijas queden a la altura del pecho.",
+      "Jalá las manijas hacia el torso, juntando los omóplatos.",
+      "Hacé una pausa y volvé despacio a la posición inicial."
+    ]
+  },
+  {
+    "id": "Middle_Back_Stretch",
+    "nameEs": "Estiramiento de espalda media",
+    "nameEn": "Middle Back Stretch",
+    "category": "estiramiento",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Espalda",
+    "secondaryMuscles": [
+      "Abdomen",
+      "Zona lumbar"
+    ],
+    "instructions": [
+      "Parate con los pies al ancho de los hombros y las manos en la cintura.",
+      "Girá el torso hasta sentir el estiramiento; sostené de 10 a 15 segundos y repetí hacia el otro lado."
+    ]
+  },
+  {
+    "id": "One-Arm_Dumbbell_Row",
+    "nameEs": "Remo con mancuerna",
+    "nameEn": "One-Arm Dumbbell Row",
+    "category": "fuerza",
+    "equipment": "Mancuernas",
+    "level": "principiante",
+    "muscle": "Espalda",
+    "secondaryMuscles": [
+      "Bíceps",
+      "Hombros"
+    ],
+    "instructions": [
+      "Apoyá una rodilla y una mano en una banca plana, con una mancuerna en el piso al lado.",
+      "Poné el otro pie en el piso e inclinate hacia adelante con la espalda recta.",
+      "Agarrá la mancuerna con el brazo libre y jalala hacia el costado del pecho, sin mover el brazo de apoyo.",
+      "Bajá la mancuerna despacio, estirando el brazo.",
+      "Repetí la cantidad indicada y cambiá de lado."
+    ]
+  },
+  {
+    "id": "Seated_Cable_Rows",
+    "nameEs": "Remo sentado en polea",
+    "nameEn": "Seated Cable Rows",
+    "category": "fuerza",
+    "equipment": "Polea",
+    "level": "principiante",
+    "muscle": "Espalda",
+    "secondaryMuscles": [
+      "Bíceps",
+      "Hombros"
+    ],
+    "instructions": [
+      "Sentate en la máquina de remo con polea baja y barra en V.",
+      "Inclinate hacia adelante, con la espalda alineada, y agarrá la barra.",
+      "Con los brazos estirados, jalá hasta que el torso quede a 90 grados.",
+      "Sin mover el torso, llevá las manijas hacia el abdomen, juntando los omóplatos.",
+      "Volvé despacio y repetí la cantidad indicada."
+    ]
+  },
+  {
+    "id": "Seated_Calf_Raise",
+    "nameEs": "Elevación de talones sentado",
+    "nameEn": "Seated Calf Raise",
+    "category": "fuerza",
+    "equipment": "Máquina",
+    "level": "principiante",
+    "muscle": "Pantorrillas",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Sentate en la máquina con las puntas de los pies en la parte baja de la plataforma.",
+      "Poné la parte baja de los muslos bajo la almohadilla, ajustada a tu altura.",
+      "Subí un poco los talones para soltar el seguro.",
+      "Bajá los talones despacio hasta estirar bien las pantorrillas.",
+      "Subí lo más que puedas y repetí."
+    ]
+  },
+  {
+    "id": "Upper_Back_Stretch",
+    "nameEs": "Estiramiento de espalda alta",
+    "nameEn": "Upper Back Stretch",
+    "category": "estiramiento",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Espalda",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Entrelazá los dedos con los pulgares hacia abajo, redondeá los hombros y estirá los brazos al frente.",
+      "Sostené unos 20 segundos."
+    ]
+  },
+  {
+    "id": "Ankle_On_The_Knee",
+    "nameEs": "Estiramiento de glúteo (tobillo sobre rodilla)",
+    "nameEn": "Ankle On The Knee",
+    "category": "estiramiento",
+    "equipment": "Peso corporal",
+    "level": "principiante",
+    "muscle": "Glúteos",
+    "secondaryMuscles": [],
+    "instructions": [
+      "Acostate boca arriba con las rodillas dobladas y los pies en el piso.",
+      "Cruzá un tobillo sobre la rodilla contraria.",
+      "Agarrá el muslo o la rodilla de la pierna de abajo y jalá ambas piernas hacia el pecho.",
+      "Sostené unos 20 segundos y cambiá de lado."
+    ]
+  },
+  {
+    "id": "Hip_Extension_with_Bands",
+    "nameEs": "Extensión de cadera con banda",
+    "nameEn": "Hip Extension with Bands",
+    "category": "fuerza",
+    "equipment": "Bandas",
+    "level": "principiante",
+    "muscle": "Glúteos",
+    "secondaryMuscles": [
+      "Isquiotibiales"
+    ],
+    "instructions": [
+      "Asegurá un extremo de la banda en la parte baja de un poste y el otro alrededor del tobillo.",
+      "De frente al punto de anclaje, agarrá la columna para mantener el equilibrio.",
+      "Con la cabeza y el pecho arriba, llevá la pierna con la banda hacia atrás lo más que puedas.",
+      "Volvé a la posición inicial y repetí; después cambiá de pierna."
+    ]
+  }
+]

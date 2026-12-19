@@ -26,6 +26,7 @@ import {
   LibraryExercise,
   MuscleGroup,
   RoutineInput,
+  RoutineExerciseInput,
 } from "@/lib/domain/types";
 import {
   automaticReminderFor,
@@ -49,6 +50,7 @@ import {
   weekdayOf,
   addMonths,
 } from "@/lib/domain/logic";
+import { equipmentOptions, findExercise, searchLibrary } from "@/lib/exercises/library";
 import { getMessageSender } from "@/lib/messaging/sender";
 import { reminderBody } from "@/lib/messaging/templates";
 import { getPaymentProvider, signPayload } from "@/lib/payments/mock-gateway";
@@ -56,6 +58,7 @@ import { MOCK_SIGNATURE_HEADER, type WebhookEvent } from "@/lib/payments/types";
 import { processWebhookEvent } from "@/lib/payments/webhook";
 import { clientLinkHref } from "@/lib/format";
 import {
+  buildPrescription,
   applyPaidCoverage,
   CLIENT_KEY,
   defaultSettingsFor,
@@ -797,10 +800,6 @@ export function updateClientSettings(
 
 // ---------- v4: biblioteca de ejercicios y rutinas del coach ----------
 
-const notImplementedV4 = (): never => {
-  throw new Error("No implementado");
-};
-
 export interface ExerciseFilter {
   /** Búsqueda sin acentos ni mayúsculas en nameEs y nameEn. */
   query?: string;
@@ -810,25 +809,57 @@ export interface ExerciseFilter {
 
 /** Biblioteca filtrada, ordenada por nombre en español. */
 export function listExerciseLibrary(filter?: ExerciseFilter): LibraryExercise[] {
-  void filter;
-  return notImplementedV4();
+  return searchLibrary(filter ?? {});
 }
 
 export function getLibraryExercise(exerciseId: string): LibraryExercise | null {
-  void exerciseId;
-  return notImplementedV4();
+  return findExercise(exerciseId);
 }
 
 /** Equipos distintos presentes en la biblioteca (para el filtro). */
 export function listEquipmentOptions(): string[] {
-  return notImplementedV4();
+  return equipmentOptions();
 }
 
 /** Rutinas de un cliente vistas por su coach. null-safe: [] si el cliente no es del coach. */
 export function listClientRoutines(trainerId: string, clientId: string): Routine[] {
-  void trainerId;
-  void clientId;
-  return notImplementedV4();
+  if (!clientOf(trainerId, clientId)) return [];
+  return db().routines.filter((r) => r.trainerId === trainerId && r.clientId === clientId);
+}
+
+function validateRoutineInput(input: RoutineInput): void {
+  const name = typeof input?.name === "string" ? input.name.trim() : "";
+  if (name.length < 1 || name.length > 60) throw new Error("El nombre de la rutina debe tener entre 1 y 60 caracteres.");
+  if (!Array.isArray(input.exercises) || input.exercises.length < 1) throw new Error("Agregá al menos un ejercicio.");
+  if (input.exercises.length > 20) throw new Error("Una rutina puede tener hasta 20 ejercicios.");
+  if (!Array.isArray(input.weekdays) || new Set(input.weekdays).size !== input.weekdays.length) {
+    throw new Error("Los días de la rutina no pueden repetirse.");
+  }
+  for (const e of input.exercises) {
+    if (!findExercise(e.exerciseId)) throw new Error("Hay un ejercicio que no existe en la biblioteca.");
+    if (!Number.isInteger(e.sets) || e.sets < 1 || e.sets > 10) throw new Error("Las series deben ser de 1 a 10.");
+    const reps = typeof e.reps === "string" ? e.reps.trim() : "";
+    if (reps.length < 1 || reps.length > 12) throw new Error("Indicá las repeticiones (máximo 12 caracteres).");
+    if (e.restSec !== null && (!Number.isInteger(e.restSec) || e.restSec < 0 || e.restSec > 600)) {
+      throw new Error("El descanso debe ser de 0 a 600 segundos.");
+    }
+  }
+}
+
+function normalizedExercises(input: RoutineInput): RoutineExerciseInput[] {
+  return input.exercises.map((e) => {
+    const note = typeof e.note === "string" ? e.note.trim() : "";
+    return { exerciseId: e.exerciseId, sets: e.sets, reps: e.reps.trim(), restSec: e.restSec, note: note || null };
+  });
+}
+
+function toRoutineExercises(items: RoutineExerciseInput[]): Routine["exercises"] {
+  return items.map((e) => ({
+    exerciseId: e.exerciseId,
+    name: findExercise(e.exerciseId)?.nameEs ?? e.exerciseId,
+    prescription: buildPrescription(e),
+    note: e.note,
+  }));
 }
 
 /**
@@ -838,29 +869,59 @@ export function listClientRoutines(trainerId: string, clientId: string): Routine
  * La prescripción guardada se arma como "3 × 10" (+ " · 60 s descanso" si hay restSec).
  */
 export function assignRoutine(trainerId: string, clientId: string, input: RoutineInput): Routine {
-  void trainerId;
-  void clientId;
-  void input;
-  return notImplementedV4();
+  const client = clientOf(trainerId, clientId);
+  if (!client) throw new Error("Cliente no encontrado.");
+  validateRoutineInput(input);
+  const items = normalizedExercises(input);
+  const routine: Routine = {
+    id: newId("rut"),
+    trainerId,
+    clientId: client.id,
+    name: input.name.trim(),
+    weekdays: [...input.weekdays],
+    exercises: toRoutineExercises(items),
+  };
+  // Al frente: las asignadas más nuevas salen primero.
+  db().routines.unshift(routine);
+  db().routineInputs[routine.id] = items;
+  commit();
+  return routine;
+}
+
+function routineOf(trainerId: string, routineId: string): Routine | undefined {
+  return db().routines.find((r) => r.id === routineId && r.trainerId === trainerId);
 }
 
 /** Reemplaza una rutina existente del coach (mismas validaciones). */
 export function updateRoutine(trainerId: string, routineId: string, input: RoutineInput): Routine {
-  void trainerId;
-  void routineId;
-  void input;
-  return notImplementedV4();
+  const routine = routineOf(trainerId, routineId);
+  if (!routine) throw new Error("Rutina no encontrada.");
+  validateRoutineInput(input);
+  const items = normalizedExercises(input);
+  routine.name = input.name.trim();
+  routine.weekdays = [...input.weekdays];
+  routine.exercises = toRoutineExercises(items);
+  db().routineInputs[routine.id] = items;
+  commit();
+  return routine;
 }
 
 export function deleteRoutine(trainerId: string, routineId: string): void {
-  void trainerId;
-  void routineId;
-  return notImplementedV4();
+  const routine = routineOf(trainerId, routineId);
+  if (!routine) throw new Error("Rutina no encontrada.");
+  const state = db();
+  state.routines = state.routines.filter((r) => r.id !== routineId);
+  delete state.routineInputs[routineId];
+  commit();
 }
 
 /** Para editar: la rutina como RoutineInput (sets/reps/descanso separados). null si no es del coach. */
 export function getRoutineInput(trainerId: string, routineId: string): RoutineInput | null {
-  void trainerId;
-  void routineId;
-  return notImplementedV4();
+  const routine = routineOf(trainerId, routineId);
+  if (!routine) return null;
+  return {
+    name: routine.name,
+    weekdays: [...routine.weekdays],
+    exercises: (db().routineInputs[routine.id] ?? []).map((e) => ({ ...e })),
+  };
 }

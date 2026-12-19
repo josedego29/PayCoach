@@ -3,6 +3,7 @@ import { signPayload, getPaymentProvider } from "@/lib/payments/mock-gateway";
 import { InvalidSignatureError, MOCK_SIGNATURE_HEADER, type WebhookEvent } from "@/lib/payments/types";
 import { processWebhookEvent } from "@/lib/payments/webhook";
 import { addDays, changePct, crDate, previousMonthRange } from "@/lib/domain/logic";
+import { MUSCLE_GROUPS, type RoutineExerciseInput, type RoutineInput } from "@/lib/domain/types";
 import * as svc from "@/lib/services";
 import { db } from "@/lib/store/store";
 
@@ -184,11 +185,11 @@ describe("persistencia y suscripciones", () => {
   });
 
   it("JSON corrupto o versión distinta vuelve a la semilla", async () => {
-    storage.setItem("paycoach-demo-v2", "{no es json");
+    storage.setItem("paycoach-demo-v3", "{no es json");
     let s = await import("@/lib/services");
     expect(s.listClients(ANDRES)).toHaveLength(7);
 
-    storage.setItem("paycoach-demo-v2", JSON.stringify({ v: 99, state: {} }));
+    storage.setItem("paycoach-demo-v3", JSON.stringify({ v: 99, state: {} }));
     vi.resetModules();
     s = await import("@/lib/services");
     expect(s.listClients(ANDRES)).toHaveLength(7);
@@ -199,7 +200,7 @@ describe("persistencia y suscripciones", () => {
     const token = a.listDemoClients()[0].accessToken;
     a.setActiveClientToken(token);
     a.updateClientSettings(token, { paymentReminders: false });
-    expect(JSON.parse(storage.getItem("paycoach-demo-v2")!).state.scheduleSlots.length).toBeGreaterThan(20);
+    expect(JSON.parse(storage.getItem("paycoach-demo-v3")!).state.scheduleSlots.length).toBeGreaterThan(20);
     vi.resetModules();
     const b = await import("@/lib/services");
     expect(b.getActiveClientToken()).toBe(token);
@@ -212,11 +213,36 @@ describe("persistencia y suscripciones", () => {
     // Datos de la v1 (clave vieja o versión 1 bajo la clave nueva): se ignoran y se resiembra.
     storage.clear();
     storage.setItem("paycoach-demo-v1", JSON.stringify({ v: 1, state: { trainers: [] } }));
-    storage.setItem("paycoach-demo-v2", JSON.stringify({ v: 1, state: { trainers: [] } }));
+    storage.setItem("paycoach-demo-v3", JSON.stringify({ v: 1, state: { trainers: [] } }));
     vi.resetModules();
     const c = await import("@/lib/services");
     expect(c.listClients(ANDRES)).toHaveLength(7);
     expect(c.listTodayAgenda(ANDRES).length).toBeGreaterThanOrEqual(3);
+
+    // Datos v2 (clave anterior o versión 2 bajo la clave nueva): se ignoran y se resiembra.
+    storage.clear();
+    storage.setItem("paycoach-demo-v2", JSON.stringify({ v: 2, state: { trainers: [] } }));
+    storage.setItem("paycoach-demo-v3", JSON.stringify({ v: 2, state: { trainers: [] } }));
+    vi.resetModules();
+    const d = await import("@/lib/services");
+    expect(d.listClients(ANDRES)).toHaveLength(7);
+    const seeded = d.listRoutines(d.listDemoClients()[0].accessToken);
+    expect(seeded.length).toBeGreaterThanOrEqual(2);
+    for (const r of seeded) for (const e of r.exercises) expect(d.getLibraryExercise(e.exerciseId!)).not.toBeNull();
+  });
+
+  it("persiste las rutinas asignadas y sus series/repeticiones", async () => {
+    const a = await import("@/lib/services");
+    const ana = a.listClients(ANDRES)[0].client;
+    const r = a.assignRoutine(ANDRES, ana.id, {
+      name: "Prueba",
+      weekdays: [2],
+      exercises: [{ exerciseId: "Plank", sets: 3, reps: "45 s", restSec: 30, note: null }],
+    });
+    vi.resetModules();
+    const b = await import("@/lib/services");
+    expect(b.listClientRoutines(ANDRES, ana.id)[0].id).toBe(r.id);
+    expect(b.getRoutineInput(ANDRES, r.id)?.exercises[0]).toMatchObject({ sets: 3, reps: "45 s", restSec: 30 });
   });
 
   it("subscribe notifica y getStoreVersion cambia solo en mutaciones", async () => {
@@ -243,7 +269,7 @@ describe("persistencia y suscripciones", () => {
     s.advanceDemoClock(3);
     s.resetDemo();
     expect(s.getActiveTrainerId()).toBeNull();
-    expect(JSON.parse(storage.getItem("paycoach-demo-v2")!).state.clockOffsetDays).toBe(0);
+    expect(JSON.parse(storage.getItem("paycoach-demo-v3")!).state.clockOffsetDays).toBe(0);
     expect(() => s.setActiveTrainer("nadie")).toThrow();
   });
 });
@@ -540,5 +566,121 @@ describe("v3: agenda, tendencias y portal", () => {
   it("cliente activo: valida el token", () => {
     expect(() => svc.setActiveClientToken("nope")).toThrow();
     expect(svc.getActiveClientToken()).toBeNull();
+  });
+});
+
+describe("biblioteca de ejercicios v4", () => {
+  const ids = new Set<string>();
+  it("tiene 104 ejercicios válidos con ids únicos", () => {
+    const all = svc.listExerciseLibrary();
+    expect(all).toHaveLength(104);
+    for (const e of all) {
+      ids.add(e.id);
+      expect(MUSCLE_GROUPS).toContain(e.muscle);
+      for (const m of e.secondaryMuscles) {
+        expect(MUSCLE_GROUPS).toContain(m);
+        expect(m).not.toBe(e.muscle);
+      }
+      expect(e.nameEs && e.nameEn && e.equipment).toBeTruthy();
+      expect(e.instructions.length).toBeGreaterThanOrEqual(1);
+      expect(e.instructions.length).toBeLessThanOrEqual(6);
+    }
+    expect(ids.size).toBe(104);
+  });
+
+  it("busca sin acentos ni mayúsculas, en español e inglés, y filtra", () => {
+    expect(svc.listExerciseLibrary({ query: "sentadilla" }).length).toBeGreaterThan(0);
+    expect(svc.listExerciseLibrary({ query: "SQUAT" }).length).toBeGreaterThan(0);
+    const bic = svc.listExerciseLibrary({ query: "biceps" });
+    expect(bic.length).toBeGreaterThan(0);
+    expect(svc.listExerciseLibrary({ muscle: "Bíceps" }).every((e) => e.muscle === "Bíceps")).toBe(true);
+    expect(svc.listExerciseLibrary({ equipment: "Barra" }).every((e) => e.equipment === "Barra")).toBe(true);
+    expect(svc.listExerciseLibrary({ query: "zzzz" })).toEqual([]);
+    expect(svc.listEquipmentOptions()).toContain("Mancuernas");
+    expect(svc.getLibraryExercise("Plank")?.nameEs).toBe("Plancha");
+    expect(svc.getLibraryExercise("nope")).toBeNull();
+  });
+
+  it("ordena por nombre en español", () => {
+    const names = svc.listExerciseLibrary().map((e) => e.nameEs);
+    expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b, "es")));
+  });
+});
+
+describe("rutinas asignadas v4", () => {
+  const ex = (over: Partial<RoutineExerciseInput> = {}): RoutineExerciseInput => ({
+    exerciseId: "Barbell_Squat",
+    sets: 4,
+    reps: "8-12",
+    restSec: 60,
+    note: "Con control",
+    ...over,
+  });
+  const input = (over: Partial<RoutineInput> = {}): RoutineInput => ({ name: "Día A", weekdays: [1, 4], exercises: [ex()], ...over });
+  const ana = () => named(ANDRES, "Ana").client;
+
+  it("asigna una rutina y el cliente la ve primero", () => {
+    const before = svc.listRoutines(ana().accessToken).length;
+    const r = svc.assignRoutine(ANDRES, ana().id, input({ exercises: [ex(), ex({ exerciseId: "Plank", sets: 3, reps: "45 s", restSec: null, note: null })] }));
+    expect(r.exercises[0]).toMatchObject({ exerciseId: "Barbell_Squat", name: "Sentadilla con barra", prescription: "4 × 8-12 · 60 s descanso", note: "Con control" });
+    expect(r.exercises[1]).toMatchObject({ name: "Plancha", prescription: "3 × 45 s", note: null });
+    const list = svc.listRoutines(ana().accessToken);
+    expect(list).toHaveLength(before + 1);
+    expect(list[0].id).toBe(r.id);
+    expect(svc.listClientRoutines(ANDRES, ana().id)[0].id).toBe(r.id);
+  });
+
+  it("valida cada campo con mensajes en español", () => {
+    const id = ana().id;
+    const bad = (i: RoutineInput) => expect(() => svc.assignRoutine(ANDRES, id, i)).toThrow(/[a-záéíóú]/i);
+    expect(() => svc.assignRoutine(ANDRES, "nadie", input())).toThrow("Cliente no encontrado.");
+    bad(input({ name: "   " }));
+    bad(input({ name: "x".repeat(61) }));
+    bad(input({ exercises: [] }));
+    bad(input({ exercises: Array.from({ length: 21 }, () => ex()) }));
+    bad(input({ exercises: [ex({ exerciseId: "NoExiste" })] }));
+    bad(input({ exercises: [ex({ sets: 0 })] }));
+    bad(input({ exercises: [ex({ sets: 11 })] }));
+    bad(input({ exercises: [ex({ reps: "" })] }));
+    bad(input({ exercises: [ex({ reps: "1234567890123" })] }));
+    bad(input({ exercises: [ex({ restSec: -1 })] }));
+    bad(input({ exercises: [ex({ restSec: 601 })] }));
+    bad(input({ weekdays: [1, 1] }));
+    // límites válidos
+    expect(() => svc.assignRoutine(ANDRES, id, input({ name: "x".repeat(60), exercises: Array.from({ length: 20 }, () => ex({ sets: 10, restSec: 0 })) }))).not.toThrow();
+    expect(svc.assignRoutine(ANDRES, id, input({ exercises: [ex({ restSec: 0 })] })).exercises[0].prescription).toBe("4 × 8-12");
+  });
+
+  it("aísla por entrenador", () => {
+    const sofiaClient = svc.listClients(SOFIA)[0].client;
+    expect(() => svc.assignRoutine(ANDRES, sofiaClient.id, input())).toThrow();
+    expect(svc.listClientRoutines(ANDRES, sofiaClient.id)).toEqual([]);
+    const sofiaRoutine = svc.listClientRoutines(SOFIA, sofiaClient.id)[0];
+    expect(sofiaRoutine).toBeDefined();
+    expect(() => svc.updateRoutine(ANDRES, sofiaRoutine.id, input())).toThrow();
+    expect(() => svc.deleteRoutine(ANDRES, sofiaRoutine.id)).toThrow();
+    expect(svc.getRoutineInput(ANDRES, sofiaRoutine.id)).toBeNull();
+    expect(svc.listClientRoutines(SOFIA, sofiaClient.id).some((r) => r.id === sofiaRoutine.id)).toBe(true);
+  });
+
+  it("actualiza y elimina", () => {
+    const r = svc.assignRoutine(ANDRES, ana().id, input());
+    const u = svc.updateRoutine(ANDRES, r.id, input({ name: "Nuevo", weekdays: [], exercises: [ex({ exerciseId: "Pushups", sets: 5, reps: "AMRAP", restSec: null })] }));
+    expect(u).toMatchObject({ id: r.id, name: "Nuevo", weekdays: [] });
+    expect(u.exercises[0]).toMatchObject({ name: "Flexiones de pecho", prescription: "5 × AMRAP" });
+    expect(() => svc.updateRoutine(ANDRES, r.id, input({ exercises: [] }))).toThrow();
+    svc.deleteRoutine(ANDRES, r.id);
+    expect(svc.listClientRoutines(ANDRES, ana().id).some((x) => x.id === r.id)).toBe(false);
+    expect(svc.getRoutineInput(ANDRES, r.id)).toBeNull();
+  });
+
+  it("getRoutineInput devuelve lo mismo que se asignó (ida y vuelta) y funciona con la semilla", () => {
+    const i = input({ exercises: [ex(), ex({ exerciseId: "Plank", sets: 3, reps: "45 s", restSec: null, note: null })] });
+    const r = svc.assignRoutine(ANDRES, ana().id, i);
+    expect(svc.getRoutineInput(ANDRES, r.id)).toEqual(i);
+    const seeded = svc.listClientRoutines(ANDRES, named(ANDRES, "Carlos").client.id)[0];
+    const si = svc.getRoutineInput(ANDRES, seeded.id)!;
+    expect(si.exercises).toHaveLength(seeded.exercises.length);
+    expect(() => svc.updateRoutine(ANDRES, seeded.id, si)).not.toThrow();
   });
 });

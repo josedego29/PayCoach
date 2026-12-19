@@ -8,6 +8,7 @@ import { CopyButton } from "@/components/CopyButton";
 import { PaymentStatusBadge, StatusBadge } from "@/components/StatusBadge";
 import { useRequiredTrainer } from "@/components/useDemo";
 import { clientLinkHref, clientLinkUrl, formatCRC, formatDate, formatDateTimeCR, METHOD_LABEL } from "@/lib/format";
+import { RoutinesSection } from "./routines-section";
 import { getClient, listPayments, recordSession } from "@/lib/services";
 
 export function ClientDetail() {
@@ -72,6 +73,8 @@ export function ClientDetail() {
           </Link>
         </div>
       </section>
+
+      <RoutinesSection trainerId={trainer.id} clientId={client.id} />
 
       <section>
         <h2 className="text-lg font-semibold">Historial de pagos</h2>
