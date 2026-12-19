@@ -161,3 +161,72 @@ basePath solos); para URLs absolutas, `clientLinkUrl()` de `@/lib/format`.
 - **UI (Sonnet)**: `src/app/**` (salvo api), `src/components/**`, `public/**`. Borra
   `src/app/_lib/session.ts`, todos los `actions.ts` y las rutas viejas con segmentos dinámicos.
 - **Decisiones (Opus)**: contratos, `next.config.ts`, `src/lib/format.ts`, este documento.
+
+## v3 — portada coach/cliente, panel oscuro y portal del cliente
+
+Pedido de Diego: la app abre en una portada para elegir rol; el cliente ve algo muy minimalista;
+el panel del coach se inspira en su referencia (dashboard oscuro). Agenda, rutinas y medidas son
+**datos simulados** del demo (fuera del MVP del plan; sirven para la demo, no para validar).
+
+### Rutas v3
+
+| Ruta | Qué es |
+|---|---|
+| `/` | Portada: logo, una frase, dos tarjetas grandes "Soy coach" / "Soy cliente", aviso de demo e InstallPrompt |
+| `/coach/` | Elegir entrenador (Andrés / Sofía) → `/t/` |
+| `/cliente/` | Elegir cliente de ejemplo (`listDemoClients`) → `setActiveClientToken` → `/c/?token=…` |
+| `/t/` | Panel del coach (rediseñado, ver abajo) |
+| `/c/?token=…` | Portal del cliente con pestañas (rediseñado) |
+| resto | igual que v2 (`/t/cliente/`, `/t/planes/`, `/t/reporte/`, `/pasarela/`, `/demo/whatsapp/`) |
+
+La barra del demo (avanzar día, cron, reiniciar, WhatsApp simulado) pasa a un botón/hoja
+"Demo" discreto para no competir con el diseño; sigue accesible en `/t/` y en la portada.
+
+### Diseño (tokens)
+
+Tema oscuro en toda la app. Fondo `#0B1520`; superficies `#111C2B` / `#16233A`; borde
+`rgba(148,163,184,0.12)`; texto `#E2E8F0`, secundario `#94A3B8`; acento cian `#22D3EE` y teal
+`#2DD4BF`; positivo `#34D399`; ámbar `#FBBF24`; rojo `#F87171`. Tarjetas `rounded-2xl`, borde
+suave, sin sombras duras, mucho aire. Tipografía sans del sistema; números grandes con
+`tabular-nums`. Contraste AA. Estados siempre con texto además del color. Móvil primero;
+`theme_color` y `background_color` del manifest pasan a `#0B1520`.
+
+### Panel del coach `/t/`
+
+1. **Héroe**: "Cobrado en {mes}" con el total en el número más grande de la app, cambio % vs. el
+   mes anterior a la misma altura (verde si sube, rojo si baja, "—" si null) y sparkline de
+   `listMonthTotals(…, 6)`.
+2. **Agenda de hoy** (`listTodayAgenda`): línea de tiempo vertical con hora, cliente, lugar,
+   estado de pago del cliente (badge) y marca "Ahora" en la sesión en curso; las pasadas atenuadas.
+   Vacío: "Hoy no tenés sesiones".
+3. Fila de métricas compactas: anillo de % clientes al día, clientes activos, monto vencido.
+4. **SINPE por confirmar** y **Pendientes** (como hoy): son el núcleo del producto y se quedan.
+5. Gráfico de línea de los últimos 6 meses (SVG propio, sin dependencias, con etiquetas de mes y
+   valor del punto actual; `role="img"` y `aria-label` con los valores).
+Navegación: barra inferior de íconos en móvil (Panel, Clientes, Planes, Reporte); riel de íconos
+a la izquierda desde `md`.
+
+### Portal del cliente `/c/?token=…`
+
+Arriba, ocupando el primer pantallazo: saludo corto, **próxima fecha de pago** grande (o
+"Te quedan N sesiones"), estado ("Al día" / "Vence en N días" / "Vencido hace N días") y, si debe,
+el botón principal de pago (mismos flujos y reglas que v2, incluido "sin pago doble": con pago en
+revisión el estado dice "Pago en revisión" y no se muestra monto como deuda). Debajo, la próxima
+sesión. Barra de pestañas inferior fija: **Inicio · Rutinas · Medidas · Ajustes**.
+- Rutinas: tarjetas por día (nombre, días, ejercicios con prescripción y nota).
+- Medidas: último peso grande con cambio vs. primera medida, mini gráfico de línea del peso,
+  lista de medidas (fecha, peso, % grasa, cintura).
+- Ajustes: interruptores de recordatorios de pago y de sesiones, método de pago preferido
+  (solo los permitidos), y "Salir" (vuelve a la portada).
+
+### Datos simulados (semilla v3)
+
+- Pagos históricos de Andrés en los 5 meses anteriores con tendencia creciente
+  (≈ ₡180 000 → ₡260 000) para que la sparkline y el % tengan sentido; Sofía con menos.
+- Horarios: cada cliente 2–3 sesiones por semana entre 05:30 y 20:00; **cada día de la semana
+  tiene al menos 3 sesiones para Andrés** (la demo se puede mostrar cualquier día).
+- Rutinas: 2–3 por cliente (nombres de ejercicios en español, genéricos).
+- Medidas: 5–6 mensuales por cliente, con progreso creíble (−0,5 a −1,5 kg/mes).
+- Ajustes por cliente con valores por defecto.
+- **Clave de almacenamiento sube a `paycoach-demo-v2`** y `STORAGE_VERSION` a 2 (los teléfonos con
+  la v1 instalada se resiembran solos). **`CACHE_VERSION` del service worker sube a `v2`.**

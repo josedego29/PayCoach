@@ -18,6 +18,11 @@ import {
   type PlanKind,
   type Reminder,
   type Trainer,
+  AgendaItem,
+  ClientSettings,
+  Measurement,
+  MonthTotal,
+  Routine,
 } from "@/lib/domain/types";
 import {
   automaticReminderFor,
@@ -427,6 +432,13 @@ export interface ClientPortalView {
   /** SINPE manual reportado y aún sin confirmar por el entrenador, o null. */
   pendingPayment: Payment | null;
   payments: Payment[];
+  /**
+   * Próxima fecha de pago: plan mensual → día siguiente a paidThrough (o hoy si nunca pagó);
+   * plan de sesiones → null (la UI muestra sessionsRemaining).
+   */
+  nextPaymentDate: ISODate | null;
+  /** Próxima sesión agendada desde ahora (reloj del demo), o null. */
+  nextSession: { date: ISODate; start: string; location: string } | null;
 }
 
 export function getClientPortal(accessToken: string): ClientPortalView | null {
@@ -580,4 +592,96 @@ export async function completeMockCheckout(
   const verified = await provider.verifyWebhook(rawBody, headers);
   processWebhookEvent(verified);
   return getMockCheckout(sessionId) ?? view;
+}
+
+// ---------- v3: portada coach/cliente, panel del coach y portal del cliente ----------
+// Datos simulados (agenda, rutinas, medidas). Cuerpos a implementar por el agente de backend.
+
+const notImplementedV3 = (): never => {
+  throw new Error("No implementado");
+};
+
+/** Clientes de ejemplo para "Soy cliente" en la portada (de ambos entrenadores). */
+export interface DemoClientOption {
+  accessToken: string;
+  clientName: string;
+  trainerName: string;
+  status: ClientStatus;
+}
+
+export function listDemoClients(): DemoClientOption[] {
+  return notImplementedV3();
+}
+
+/** Cliente activo en este dispositivo para el portal (token), o null. Igual que setActiveTrainer. */
+export function getActiveClientToken(): string | null {
+  return notImplementedV3();
+}
+
+/** Lanza Error si el token no existe. null cierra la sesión del cliente. */
+export function setActiveClientToken(accessToken: string | null): void {
+  void accessToken;
+  return notImplementedV3();
+}
+
+/** Agenda de hoy (reloj del demo) del entrenador, ordenada por hora. */
+export function listTodayAgenda(trainerId: string): AgendaItem[] {
+  void trainerId;
+  return notImplementedV3();
+}
+
+/** Totales cobrados de los últimos `months` meses (incluido el actual), del más viejo al actual. */
+export function listMonthTotals(trainerId: string, months: number): MonthTotal[] {
+  void trainerId;
+  void months;
+  return notImplementedV3();
+}
+
+export interface DashboardSummary {
+  monthTotalCRC: Colones;
+  previousMonthTotalCRC: Colones;
+  /**
+   * Cambio vs. el mes anterior a la MISMA altura del mes (día 1 a hoy en ambos), en %,
+   * redondeado a 1 decimal. null si el mes anterior fue 0.
+   */
+  changePct: number | null;
+  /** Porcentaje de clientes al día (0–100, entero). */
+  collectionRatePct: number;
+  activeClients: number;
+  /** Suma de lo adeudado por clientes vencidos. */
+  overdueCRC: Colones;
+}
+
+export function getDashboardSummary(trainerId: string): DashboardSummary {
+  void trainerId;
+  return notImplementedV3();
+}
+
+export function listRoutines(accessToken: string): Routine[] {
+  void accessToken;
+  return notImplementedV3();
+}
+
+/** Medidas del cliente, de la más vieja a la más reciente. */
+export function listMeasurements(accessToken: string): Measurement[] {
+  void accessToken;
+  return notImplementedV3();
+}
+
+export function getClientSettings(accessToken: string): ClientSettings {
+  void accessToken;
+  return notImplementedV3();
+}
+
+/**
+ * Guarda ajustes. preferredMethod debe estar entre los métodos permitidos por el plan del
+ * entrenador (si no, Error en español). Cambiar preferredMethod actualiza también el Client.
+ */
+export function updateClientSettings(
+  accessToken: string,
+  patch: Partial<Omit<ClientSettings, "clientId">>,
+): ClientSettings {
+  void accessToken;
+  void patch;
+  return notImplementedV3();
 }

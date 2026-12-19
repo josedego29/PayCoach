@@ -132,3 +132,75 @@ export interface PendingItem {
   amountDueCRC: Colones;
   lastReminder: Reminder | null;
 }
+
+// ---------- v3: agenda, rutinas, medidas y ajustes (datos simulados del demo) ----------
+
+/** 0 = domingo … 6 = sábado (como Date.getDay). */
+export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+
+/** Horario fijo semanal de un cliente con su entrenador. */
+export interface ScheduleSlot {
+  id: string;
+  trainerId: string;
+  clientId: string;
+  weekday: Weekday;
+  /** "HH:MM" 24 h, hora de Costa Rica. */
+  start: string;
+  durationMin: number;
+  /** Texto corto: "Gimnasio Sabana", "Parque La Paz", "Virtual". */
+  location: string;
+}
+
+/** Fila de la agenda de hoy del entrenador. */
+export interface AgendaItem {
+  slot: ScheduleSlot;
+  client: Client;
+  status: ClientStatus;
+  /** "HH:MM" */
+  end: string;
+  /** Según la hora actual (reloj del demo): ya pasó, en curso o próxima. */
+  timing: "past" | "now" | "upcoming";
+}
+
+export interface RoutineExercise {
+  name: string;
+  /** "4 × 10", "3 × 45 s", "20 min". */
+  prescription: string;
+  note: string | null;
+}
+
+export interface Routine {
+  id: string;
+  trainerId: string;
+  clientId: string;
+  /** "Día A — Tren inferior" */
+  name: string;
+  /** Días sugeridos, p. ej. [1, 4]. */
+  weekdays: Weekday[];
+  exercises: RoutineExercise[];
+}
+
+export interface Measurement {
+  id: string;
+  clientId: string;
+  date: ISODate;
+  weightKg: number;
+  bodyFatPct: number | null;
+  waistCm: number | null;
+}
+
+export interface ClientSettings {
+  clientId: string;
+  /** Recordatorios de pago por WhatsApp. */
+  paymentReminders: boolean;
+  /** Aviso el día antes de cada sesión. */
+  sessionReminders: boolean;
+  preferredMethod: PaymentMethod;
+}
+
+/** Total cobrado por mes (para la tendencia del panel). */
+export interface MonthTotal {
+  /** YYYY-MM */
+  month: string;
+  totalCRC: Colones;
+}
