@@ -1,11 +1,14 @@
-# PayCoach — demo
+# Flexivo — demo
 
-Demo de cobro y recordatorios para entrenadores personales en Costa Rica. Sirve para **validar la
-idea con entrenadores**, no es el producto. Corre completo en el navegador: se instala en el
-teléfono ("Agregar a inicio"), funciona sin conexión y guarda los datos de ejemplo solo en ese
-dispositivo. La pasarela de pago y WhatsApp están simulados.
+Demo de app para entrenadores personales independientes en Costa Rica: el coach vende **paquetes de
+sesiones con un solo cobro**, valida la asistencia y motiva a sus clientes; el cliente agenda solo,
+paga y sigue su progreso. Sirve para **recoger feedback de entrenadores**, no es el producto. Corre
+completo en el navegador: se instala en el teléfono ("Agregar a inicio"), funciona sin conexión y
+guarda los datos de ejemplo solo en ese dispositivo. Pagos, notificaciones y WhatsApp están simulados.
 
-Especificación y decisiones: [`docs/DEMO_SPEC.md`](docs/DEMO_SPEC.md).
+(El repositorio se sigue llamando PayCoach para no cambiar la URL ya compartida.)
+
+Especificación y decisiones: [`docs/DEMO_SPEC.md`](docs/DEMO_SPEC.md) (sección v6 para Flexivo).
 Cómo se trabaja con los tres agentes (Opus decide, Sonnet programa, Haiku verifica): [`CLAUDE.md`](CLAUDE.md).
 
 ## Correrlo
@@ -22,25 +25,26 @@ Para publicarlo en GitHub Pages: Actions → "Publicar demo" → Run workflow (c
 ## Instalarlo en el teléfono
 
 - **iPhone (Safari)**: Compartir → Agregar a inicio.
-- **Android (Chrome)**: botón "Instalar app" en la portada, o menú ⋮ → Instalar app.
+- **Android (Chrome)**: Ajustes del coach → "Instalar la app", o menú ⋮ → Instalar app.
 
-Cada teléfono tiene su propio demo. El enlace del cliente solo abre en el mismo teléfono, porque
-los datos viven ahí. "Reiniciar demo" vuelve a los datos de ejemplo.
+Cada teléfono tiene su propio demo: los datos viven ahí. Píldora **Demo** → "Restablecer datos de
+ejemplo" vuelve al inicio.
 
-## Guion de 5 minutos para una entrevista
+## Guion para mostrarlo a un coach
 
-Antes de empezar: botón **Demo** → "Reiniciar demo".
+Antes de empezar: **Demo** → "Restablecer datos de ejemplo". Si la sesión de las 6:00 ya pasó o
+todavía no empieza, **Demo → Hora** permite congelar la hora para mostrar la asistencia.
 
-1. **Soy coach → Entrar como Andrés**: el total cobrado del mes arriba, la agenda de hoy y quién debe.
-2. Confirmar el SINPE pendiente de Gabriel (un toque).
-3. "Enviar recordatorio" a Fernanda y mostrar el mensaje en Demo → "WhatsApp simulado".
-4. Abrir a Fernanda → "Ver como cliente" → pagar con tarjeta en la pasarela simulada. Volver al
-   panel: pasó a "Al día" sin que Andrés hiciera nada.
-5. Demo → "Avanzar 1 día" + "Correr cron diario": los recordatorios salen solos.
-6. Abrir a Ana → "Asignar rutina" → elegir ejercicios de la biblioteca → guardar.
-7. **Soy cliente**: lo que ve el cliente (próximo pago, rutinas, medidas). Agenda, rutinas y
-   medidas son datos de ejemplo; el producto que se valida es el cobro.
-8. Preguntar: *¿cuánto pagarías por esto al mes? ¿Me pagás el primer mes por adelantado?*
+1. **Soy coach**: lo cobrado del mes arriba, la agenda de hoy. Marcar "Asistió" en Valeria.
+2. "Mensajes para tus clientes": enviar una felicitación ya armada (un toque).
+3. Confirmar un SINPE por confirmar. Ver Pendientes y la campana de Notificaciones (deuda con el
+   WhatsApp de ejemplo).
+4. Clientes → filtro "Vencido" → Esteban. Detalle de Valeria → "Asignar" una rutina favorita.
+5. **Soy cliente** (Valeria): meta, racha de sesiones, mensaje del coach, próximas sesiones.
+6. "+" → "Agendar sesión" en un espacio libre. "+" → "Pagar o renovar": paquete con un solo cobro.
+7. Rutinas → "Cómo hacerlo" y "Ver video".
+8. Preguntas que importan: *¿Vendés por paquete o por mes? ¿Qué paquetes y precios reales usás?
+   ¿Una falta descuenta la sesión? ¿Cuánto pagarías por Flexivo PRO?*
 
 ## Chequeos
 
@@ -56,9 +60,11 @@ BASE_URL=http://localhost:3400/PayCoach npm run e2e
 |---|---|---|
 | Datos | `localStorage` del teléfono | Supabase con Row Level Security |
 | Pasarela | Simulada; el webhook se firma y verifica en el navegador; tarifas inventadas | Adaptador ONVO o Tilopay; webhook verificado en el servidor |
-| WhatsApp | Bandeja simulada | WhatsApp Cloud API con plantillas de utilidad |
-| Acceso | Elegir entrenador en la portada | Enlace mágico de Supabase |
-| Cron | Botón "Correr cron diario" | Cron de Vercel o Supabase |
+| Cobro del paquete | Tarjeta guardada simulada (webhook firmado en el navegador) o SINPE con "Confirmar" del coach | Pasarela real y conciliación de SINPE desde un servidor |
+| Mensajes del coach | "Enviar" los deja en el Inicio del cliente; no sale nada | Mensajes guardados y entregados |
+| WhatsApp por cobro vencido | Solo un ejemplo en Notificaciones | WhatsApp Business API con plantillas aprobadas |
+| Pregunta de asistencia | Botones en la agenda y en Notificaciones | Notificación push programada |
+| Acceso | "Soy coach" / "Soy cliente" en la portada | Cuentas reales |
 
 Los nombres y teléfonos (8888-xxxx) de los datos de ejemplo son inventados.
 

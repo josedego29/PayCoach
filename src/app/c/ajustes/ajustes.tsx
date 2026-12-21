@@ -5,7 +5,7 @@ import { formatCRC } from "@/lib/format";
 import { getClientPackage, updateClientSettings, type ClientPackageView } from "@/lib/services";
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
-import { IconArrowLeft, IconBell, IconCard, IconPhone, IconTag, IconUsers } from "@/components/icons";
+import { IconLogout, IconBell, IconCard, IconPhone, IconTag, IconUsers } from "@/components/icons";
 import { ListRow } from "@/components/ListRow";
 import { errorMessage } from "@/components/run-action";
 import { ScreenTitle } from "@/components/ScreenTitle";
@@ -123,8 +123,8 @@ function Body({ token, view }: { token: string; view: ClientPackageView }) {
           }
           chevron={false}
         />
-        <ListRow icon={<IconUsers className={ico} />} title="Mi coach" value={<span className="text-sm text-muted">{firstName(coachName)}</span>} chevron={false} />
-        <ListRow icon={<IconArrowLeft className={ico} />} title="Cerrar sesión" danger href="/" chevron={false} />
+        <ListRow icon={<IconUsers className={ico} />} title="Mi coach" value={<span className="text-sm text-muted">{firstName(coachName)}</span>} />
+        <ListRow icon={<IconLogout className={ico} />} title="Cerrar sesión" danger href="/" chevron={false} />
       </div>
       <ExampleNote />
     </div>

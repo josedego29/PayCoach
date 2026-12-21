@@ -9,9 +9,19 @@ import { IconPlay } from "./icons";
  * Video de YouTube con el reproductor oficial. El iframe se crea solo al tocar "Ver video"
  * (privacidad, datos móviles y modo sin conexión).
  */
-export function YouTubeEmbed({ video, exerciseName }: { video: ExerciseVideo; exerciseName: string }) {
-  const [playing, setPlaying] = useState(false);
-  const [offline, setOffline] = useState(false);
+export function YouTubeEmbed({
+  video,
+  exerciseName,
+  startOnMount = false,
+}: {
+  video: ExerciseVideo;
+  exerciseName: string;
+  /** true cuando el componente aparece por un toque de la persona en "Ver video" (evita un segundo toque). */
+  startOnMount?: boolean;
+}) {
+  const online = () => typeof navigator === "undefined" || navigator.onLine !== false;
+  const [playing, setPlaying] = useState(() => startOnMount && online());
+  const [offline, setOffline] = useState(() => startOnMount && !online());
 
   function play() {
     if (typeof navigator !== "undefined" && navigator.onLine === false) {

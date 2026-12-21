@@ -1,19 +1,24 @@
-// E2E de PayCoach (v3): todo corre en el navegador, contra el sitio estático.
+// E2E de Flexivo (v6): recorre los flujos de la sección "v6 — Flexivo" de docs/DEMO_SPEC.md contra el sitio estático.
 // Uso: BASE_URL=http://localhost:3400/PayCoach node e2e/smoke.mjs
 // Cada caso usa un contexto nuevo (localStorage limpio) y imprime PASS/FAIL. Exit 1 si algo falla.
+// La hora del panel se congela con el modo Demo (píldora "Demo" → Hora → Congelar → 07:30) para que la
+// prueba no dependa de la hora real. Los hosts de YouTube nunca salen a red: se responde vacío y se registran.
 import { createRequire } from "node:module";
-import { readFileSync } from "node:fs";
 
 const require = createRequire(import.meta.url);
 const { chromium, devices } = require("/opt/node-tools/node_modules/playwright");
 
 const BASE = (process.env.BASE_URL ?? "http://localhost:3400/PayCoach").replace(/\/$/, "");
 const ORIGIN = new URL(BASE).origin;
+const BASE_PATH_NAME = new URL(BASE).pathname.replace(/\/$/, "");
 const IPHONE = devices["iPhone 13"];
 const PIXEL = devices["Pixel 7"];
+const W390 = { ...IPHONE, viewport: { width: 390, height: 844 } };
+const W360 = { ...IPHONE, viewport: { width: 360, height: 780 } };
 
 const results = [];
-const allErrors = []; // {label, text}
+const allErrors = []; // strings
+const notes = [];
 
 function assert(cond, msg) {
   if (!cond) throw new Error(msg);
@@ -52,8 +57,9 @@ async function routeYouTube(ctx, label) {
   });
   await ctx.route((url) => YT_HOST.test(url.hostname), (route) => route.fulfill({ status: 200, contentType: "text/html", body: "" }));
 }
+const ytCount = (label) => ytRequests.filter((r) => r.label === label).length;
 
-/** Caso con contexto nuevo (localStorage limpio). Los errores de consola se juntan para el caso o. */
+/** Caso de un solo paso con contexto nuevo. */
 async function caseRun(browser, name, device, label, fn) {
   const ctx = await browser.newContext({ ...device });
   await routeYouTube(ctx, label);
@@ -84,13 +90,30 @@ async function caseSteps(browser, device, label, steps) {
 }
 
 const goto = (page, path) => page.goto(`${BASE}${path}`, { waitUntil: "load" });
+/** Enlaces del sitio: pueden venir con o sin el prefijo /PayCoach. */
+const absUrl = (href) => (href.startsWith(`${BASE_PATH_NAME}/`) ? new URL(href, ORIGIN) : new URL(`${BASE_PATH_NAME}${href}`, ORIGIN));
 
-/** Portada → chooser de coach → "Entrar como X" → panel. */
-async function login(page, first) {
-  await goto(page, "/coach/");
-  await page.getByRole("button", { name: `Entrar como ${first}` }).click();
-  await page.waitForURL("**/t/");
-  await page.getByText("Cobrado en").first().waitFor();
+const demoDialog = (page) => page.getByRole("dialog");
+const demoBtn = (page) => page.getByRole("button", { name: "Demo", exact: true });
+
+async function closeDemo(page) {
+  await demoDialog(page).getByRole("button", { name: "Cerrar", exact: true }).click();
+  await demoDialog(page).waitFor({ state: "hidden" });
+}
+
+/** Abre la hoja Demo, fija la hora en `hhmm` con "Congelar" y cierra. */
+async function freezeAt(page, hhmm) {
+  await demoBtn(page).click();
+  await demoDialog(page).getByRole("button", { name: "Congelar", exact: true }).click();
+  const sel = demoDialog(page).locator("select");
+  await sel.waitFor();
+  await sel.selectOption(hhmm);
+  await closeDemo(page);
+}
+
+async function openDemoSheet(page) {
+  await demoBtn(page).click();
+  await demoDialog(page).getByRole("button", { name: "Cerrar", exact: true }).waitFor();
 }
 
 async function openPanel(page) {
@@ -98,933 +121,655 @@ async function openPanel(page) {
   await page.getByText("Cobrado en").first().waitFor();
 }
 
-/** Abre la hoja "Demo" (solo existe en el panel, el portal, la portada y la bandeja). */
-async function openDemo(page) {
-  await page.getByRole("button", { name: "Demo", exact: true }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Avanzar 1 día" }).waitFor();
-}
+/** Lista de la sección "SINPE por confirmar" (el contenedor que sigue al encabezado h2). */
+const sinpeList = (page) => page.locator('xpath=//h2[normalize-space()="SINPE por confirmar"]/ancestor::div[1]/following-sibling::div[1]');
+/** Fila de SINPE por confirmar de un cliente: el contenedor más interno con su nombre y el botón Confirmar. */
+const sinpeRow = (page, name) =>
+  sinpeList(page).locator(`xpath=.//div[.//p[normalize-space()="${name}"]][.//button[normalize-space()="Confirmar"]]`).last();
 
-const demoDialog = (page) => page.getByRole("dialog");
-
-async function closeDemo(page) {
-  await demoDialog(page).getByRole("button", { name: "Cerrar" }).click();
-  await demoDialog(page).waitFor({ state: "hidden" });
-}
-
-async function totalCRC(page) {
-  const loc = page.locator('section[aria-label="Resumen del mes"] p.text-5xl').first();
-  await loc.waitFor();
-  return Number((await loc.innerText()).replace(/\D/g, ""));
-}
-
-const clientLink = (page, name) => page.locator('a[href*="/t/cliente/?id="]', { hasText: name }).first();
-
-/**
- * Abre el detalle del cliente y devuelve el href del "Ver como cliente". Ana Rojas no está en la
- * lista del panel (vive en /t/clientes/), así que se entra directo por id.
- */
-async function portalHrefOf(page, name, id) {
-  if (id) {
-    await goto(page, `/t/cliente/?id=${id}`);
-  } else {
-    await openPanel(page);
-    await clientLink(page, name).click();
+async function chipCounts(page) {
+  const out = {};
+  for (const k of ["Todos", "Al día", "Pendiente", "Vencido"]) {
+    const t = await page.getByRole("button", { name: new RegExp(`^${k} \\d+$`) }).innerText();
+    out[k] = Number(t.match(/\d+$/)[0]);
   }
-  const link = page.getByRole("link", { name: "Ver como cliente" });
-  await link.waitFor();
-  return link.getAttribute("href");
+  return out;
 }
 
-async function gotoHref(page, href) {
-  await page.goto(new URL(href, ORIGIN).href, { waitUntil: "load" });
-}
+const clientLinks = (page) => page.locator('a[href*="/t/cliente/?id="]');
 
-/**
- * En el portal, "Pagar con tarjeta" está visible si el cliente debe; si está al día, los métodos
- * quedan detrás de "Adelantar pago". Abre lo que haga falta.
- */
-async function openPayOptions(page) {
-  const card = page.getByRole("button", { name: "Pagar con tarjeta" });
-  if (!(await card.isVisible())) await page.getByText("Adelantar pago", { exact: true }).click();
-  await card.waitFor();
-}
-
-/** El SINPE manual vive en un <details> dentro de "Adelantar pago" (si está al día). Lo abre. */
-async function openManualSinpe(page) {
-  const outer = page.locator("details", { hasText: "Adelantar pago" }).first();
-  if ((await outer.count()) > 0 && !(await outer.evaluate((d) => d.open))) {
-    await outer.locator("> summary").click();
+/** Medidas de táctil (botones y enlaces visibles con alto < 44 px). */
+function measureTargets() {
+  const out = [];
+  for (const el of document.querySelectorAll("button, a")) {
+    const cs = getComputedStyle(el);
+    if (cs.display === "none" || cs.visibility === "hidden") continue;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 2 || r.height <= 2) continue; // sr-only u oculto
+    if (r.height < 44) {
+      out.push({
+        tag: el.tagName,
+        text: (el.getAttribute("aria-label") || el.innerText || el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 60),
+        h: Math.round(r.height * 10) / 10,
+      });
+    }
   }
-  const inner = page.locator("details", { hasText: "Ya pagué por SINPE al número de mi entrenador" }).first();
-  await inner.waitFor({ state: "attached" });
-  if (!(await inner.evaluate((d) => d.open))) await inner.locator("> summary").click();
+  return out;
 }
 
-/** Fila (li) de pendientes o SINPE que contiene el nombre y tiene el botón indicado. */
-function rowWith(page, name, buttonName) {
-  return page
-    .locator("li")
-    .filter({ hasText: name })
-    .filter({ has: page.getByRole("button", { name: buttonName }) })
-    .first();
-}
-
-function pngSize(buf) {
-  const isPng = buf.subarray(0, 8).toString("hex") === "89504e470d0a1a0a";
-  return isPng ? { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) } : null;
-}
-
-async function noHScroll(page, route) {
-  const r = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth }));
-  assert(r.sw <= r.iw, `${route}: scrollWidth ${r.sw} > innerWidth ${r.iw}`);
-}
-
-/** Luminancia relativa (WCAG) de un color "rgb(...)" / "rgba(...)". */
-function luminance(css) {
-  const m = css.match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/);
-  if (!m) return null;
-  const [r, g, b] = m.slice(1, 4).map((v) => {
-    const c = Number(v) / 255;
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
+// ---------------------------------------------------------------------------------------------
 const browser = await chromium.launch({ headless: true });
 
 try {
-  // a. Portada sin errores de consola; "Soy coach" → Andrés abre el panel.
-  await caseRun(browser, "a. portada sin errores; Soy coach → Andrés abre el panel", IPHONE, "a", async (page, ctx, errs) => {
-    await goto(page, "/");
-    await page.getByText("Soy coach", { exact: true }).waitFor();
-    await page.getByText("Soy cliente", { exact: true }).waitFor();
-    await page.waitForLoadState("networkidle");
-    assert(errs.length === 0, `errores al cargar la portada: ${errs.join(" | ")}`);
-    await page.getByText("Soy coach", { exact: true }).click();
-    await page.waitForURL("**/coach/");
-    await page.getByRole("button", { name: "Entrar como Andrés" }).click();
-    await page.waitForURL("**/t/");
-    for (const t of ["Cobrado en", "SINPE por confirmar"]) await page.getByText(t).first().waitFor();
-    await page.getByRole("heading", { name: /^Pendientes/ }).waitFor();
-    await page.getByText("Clientes al día", { exact: true }).waitFor();
-    await page.getByRole("link", { name: "Fernanda Castro" }).first().waitFor();
-  });
-
-  // b. Confirmar SINPE pendiente: sale de la lista y el total sube.
-  await caseRun(browser, "b. confirmar SINPE pendiente sube el total", IPHONE, "b", async (page) => {
-    await login(page, "Andrés");
-    const before = await totalCRC(page);
-    const row = page
-      .locator("li")
-      .filter({ hasText: "Gabriel Chaves" })
-      .filter({ has: page.getByRole("button", { name: "Confirmar" }) });
-    await row.getByRole("button", { name: "Confirmar" }).click();
-    await row.waitFor({ state: "detached" });
-    const after = await totalCRC(page);
-    assert(after > before, `total ${before} -> ${after}, no subió`);
-  });
-
-  // c. Cliente vencido con tarjeta: rechazo y luego pago OK -> Al día.
-  await caseRun(browser, "c. pago con tarjeta: rechazo y luego al día", IPHONE, "c", async (page) => {
-    await login(page, "Andrés");
-    await clientLink(page, "Fernanda Castro").click();
-    await page.getByRole("link", { name: "Ver como cliente" }).click();
-    await page.getByText(/^Vencido/).first().waitFor();
-    await page.getByRole("button", { name: "Pagar con tarjeta" }).click();
-    await page.waitForURL("**/pasarela/**");
-    await page.getByRole("button", { name: "Simular tarjeta rechazada" }).click();
-    await page.waitForURL(/pago=rechazado/);
-    await page.getByText("El pago fue rechazado").waitFor();
-    await page.getByText(/^Vencido/).first().waitFor();
-    await page.getByRole("button", { name: "Pagar con tarjeta" }).click();
-    await page.waitForURL("**/pasarela/**");
-    await page.getByRole("button", { name: /^Pagar ₡/ }).click();
-    await page.waitForURL(/pago=ok/);
-    await page.getByText("¡Pago recibido!").waitFor();
-    await page.getByText("Al día", { exact: true }).first().waitFor();
-  });
-
-  // d. Recordatorio -> bandeja con enlace absoluto /PayCoach/c/?token=; segundo envío -> error.
-  await caseRun(browser, "d. recordatorio llega a WhatsApp y se repite con error", IPHONE, "d", async (page) => {
-    await login(page, "Andrés");
-    await rowWith(page, "Fernanda Castro", "Enviar recordatorio").getByRole("button", { name: "Enviar recordatorio" }).click();
-    // El éxito sale en el toast global (role="status"), no inline.
-    await page.getByRole("status").getByText("Recordatorio enviado a Fernanda Castro").waitFor();
-    await goto(page, "/demo/whatsapp/");
-    const body = await page.locator("main").innerText();
-    assert(body.includes(`${ORIGIN}/PayCoach/c/?token=`), "la bandeja no tiene el enlace absoluto /PayCoach/c/?token=");
-    await openPanel(page);
-    await rowWith(page, "Fernanda Castro", "Enviar recordatorio").getByRole("button", { name: "Enviar recordatorio" }).click();
-    await page.getByText("Ya le mandaste un recordatorio a este cliente hoy.").waitFor();
-  });
-
-  // e. Avanzar 1 día + cron (desde la hoja Demo) -> recordatorios > 0.
-  await caseRun(browser, "e. avanzar 1 día y correr cron envía recordatorios", IPHONE, "e", async (page) => {
-    await login(page, "Andrés");
-    await openDemo(page);
-    await demoDialog(page).getByRole("button", { name: "Avanzar 1 día" }).click();
-    await demoDialog(page).getByRole("button", { name: "Correr cron diario" }).click();
-    const msg = page.getByText(/Cron del .*recordatorio/);
-    await msg.waitFor();
-    const n = Number((await msg.innerText()).match(/:\s*(\d+) recordatorio/)?.[1] ?? -1);
-    assert(n > 0, `recordatorios enviados = ${n}`);
-  });
-
-  // f. Sofía: límite de 3 clientes en plan gratis; enlace de cliente solo SINPE manual; referencia visible.
-  await caseRun(browser, "f. plan gratis: límite, SINPE manual y referencia en el panel", IPHONE, "f", async (page) => {
-    await login(page, "Sofía");
-    await page.getByText("3 de 3 clientes").waitFor();
-    await goto(page, "/t/clientes/nuevo/");
-    await page.locator('input[name="name"]').fill("Cuarta Prueba");
-    await page.locator('input[name="whatsapp"]').fill("8888-9999");
-    await page.getByRole("button", { name: "Crear cliente" }).click();
-    await page.getByText("El plan gratis permite hasta 3 clientes").waitFor();
-    await openPanel(page);
-    await page.locator('a[href*="/t/cliente/?id="]').first().click();
-    const link = page.getByRole("link", { name: "Ver como cliente" });
-    await link.waitFor();
-    await gotoHref(page, await link.getAttribute("href"));
-    await openManualSinpe(page);
-    await page.getByText("SINPE Móvil a tu entrenador").waitFor();
-    assert((await page.getByRole("button", { name: "Pagar con tarjeta" }).count()) === 0, "plan gratis muestra pago con tarjeta");
-    assert((await page.getByRole("button", { name: "Pagar con SINPE Móvil" }).count()) === 0, "plan gratis muestra SINPE automático");
-    await page.locator('input[name="reference"]').fill("SJ2026121801");
-    await page.getByRole("button", { name: "Ya pagué, enviar referencia" }).click();
-    // La UI reemplaza el formulario por el aviso "Ya reportaste...": ese aviso es la confirmación.
-    await page.getByText("Ya reportaste un SINPE de").waitFor();
-    await openPanel(page);
-    await page.getByText("Referencia: SJ2026121801").waitFor();
-  });
-
-  // g. Descontar sesión reduce el contador.
-  await caseRun(browser, "g. descontar sesión baja el contador", IPHONE, "g", async (page) => {
-    await login(page, "Andrés");
-    await clientLink(page, "Hugo Jiménez").click();
-    await page.getByText("1 sesiones restantes").waitFor();
-    await page.getByRole("button", { name: "Descontar sesión" }).click();
-    await page.getByText("0 sesiones restantes").waitFor();
-  });
-
-  // h. Sin pago doble: pendiente -> sin botones de pago; "No me llegó" los devuelve.
-  await caseRun(browser, "h. SINPE pendiente bloquea pagos; 'No me llegó' los devuelve", IPHONE, "h", async (page) => {
-    await login(page, "Andrés");
-    const href = await portalHrefOf(page, "Gabriel Chaves");
-    await gotoHref(page, href);
-    await page.getByText("Ya reportaste un SINPE de").waitFor();
-    for (const b of ["Pagar con tarjeta", "Pagar con SINPE Móvil", "Ya pagué, enviar referencia"]) {
-      assert((await page.getByRole("button", { name: b }).count()) === 0, `aparece "${b}" con pago pendiente`);
-    }
-    await openPanel(page);
-    await rowWith(page, "Gabriel Chaves", "No me llegó").getByRole("button", { name: "No me llegó" }).click();
-    // El mensaje de éxito vive en la fila, que desaparece al rechazar: se verifica por estado más abajo.
-    await page.waitForLoadState("load");
-    await gotoHref(page, href);
-    await openManualSinpe(page);
-    await page.getByRole("button", { name: "Ya pagué, enviar referencia" }).waitFor();
-    assert((await page.getByText("Ya reportaste un SINPE de").count()) === 0, "sigue el aviso de SINPE pendiente");
-  });
-
-  // i. Persistencia: recargar conserva el cambio; "Reiniciar demo" lo revierte.
-  await caseRun(browser, "i. persistencia tras recargar y reinicio de demo", IPHONE, "i", async (page) => {
-    await login(page, "Andrés");
-    const t0 = await totalCRC(page);
-    const row = rowWith(page, "Gabriel Chaves", "Confirmar");
-    await row.getByRole("button", { name: "Confirmar" }).click();
-    // El mensaje "Pago confirmado." vive en la fila, que desaparece: se verifica por estado.
-    await row.waitFor({ state: "detached" });
-    const t1 = await totalCRC(page);
-    assert(t1 > t0, `total ${t0} -> ${t1}`);
-    await page.reload({ waitUntil: "load" });
-    await page.getByText("Cobrado en").first().waitFor();
-    assert((await totalCRC(page)) === t1, "el total cambió al recargar");
-    assert((await rowWith(page, "Gabriel Chaves", "Confirmar").count()) === 0, "Gabriel sigue por confirmar tras recargar");
-    await openDemo(page);
-    await demoDialog(page).getByRole("button", { name: "Reiniciar demo" }).click();
-    await page.getByText("Soy coach", { exact: true }).waitFor();
-    await goto(page, "/coach/");
-    await page.getByRole("button", { name: "Entrar como Andrés" }).click();
-    await page.waitForURL("**/t/");
-    await page.getByText("Cobrado en").first().waitFor();
-    assert((await totalCRC(page)) === t0, "Reiniciar demo no devolvió el total inicial");
-    await rowWith(page, "Gabriel Chaves", "Confirmar").waitFor();
-  });
-
-  // j. Reporte: descarga paycoach-YYYY-MM.csv con BOM y encabezado.
-  await caseRun(browser, "j. CSV mensual descarga con BOM y encabezado", IPHONE, "j", async (page) => {
-    await login(page, "Andrés");
-    await goto(page, "/t/reporte/");
-    const btn = page.getByRole("button", { name: /Descargar CSV/ });
-    await btn.waitFor();
-    const [dl] = await Promise.all([page.waitForEvent("download"), btn.click()]);
-    assert(/^paycoach-\d{4}-\d{2}\.csv$/.test(dl.suggestedFilename()), `nombre: ${dl.suggestedFilename()}`);
-    const buf = readFileSync(await dl.path());
-    assert(buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf, "el CSV no empieza con BOM");
-    const header = buf.subarray(3).toString("utf8").split(/\r?\n/)[0];
-    assert(header.includes(","), `encabezado sospechoso: ${header}`);
-  });
-
-  // k. Sin scroll horizontal en las rutas principales (incluye v3 y cada pestaña del portal).
-  await caseRun(browser, "k. sin scroll horizontal en rutas principales", IPHONE, "k", async (page) => {
-    await login(page, "Andrés");
-    const anaId = "client_ana";
-    const portalHref = await portalHrefOf(page, "Ana Rojas", anaId);
-    const token = new URL(portalHref, ORIGIN).searchParams.get("token");
-    await gotoHref(page, portalHref);
-    await openPayOptions(page);
-    await page.getByRole("button", { name: "Pagar con tarjeta" }).click();
-    await page.waitForURL("**/pasarela/**");
-    const pasarela = page.url();
-    const portal = `/c/?token=${encodeURIComponent(token)}`;
-    const routes = [
-      ["/", "/"],
-      ["/coach/", "/coach/"],
-      ["/cliente/", "/cliente/"],
-      ["/t/", "/t/"],
-      ["/t/clientes/", "/t/clientes/"],
-      [`/t/cliente/?id=${anaId}`, `/t/cliente/?id=…`],
-      [portal, "/c/?token=… (inicio)"],
-      [`${portal}&tab=rutinas`, "/c/ rutinas"],
-      [`${portal}&tab=medidas`, "/c/ medidas"],
-      [`${portal}&tab=ajustes`, "/c/ ajustes"],
-      [pasarela.slice(BASE.length), "/pasarela/?session=…"],
-      ["/demo/whatsapp/", "/demo/whatsapp/"],
-    ];
-    const bad = [];
-    for (const [path, label] of routes) {
-      await goto(page, path);
-      await page.waitForTimeout(400);
-      const r = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth }));
-      if (r.sw > r.iw) bad.push(`${label} (${r.sw}>${r.iw})`);
-    }
-    assert(bad.length === 0, `scroll horizontal en: ${bad.join(", ")}`);
-    await noHScroll(page, "última ruta");
-  });
-
-  // l. PWA: manifest, íconos, meta, service worker activo con scope /PayCoach/.
-  await caseRun(browser, "l. manifest, íconos y service worker", IPHONE, "l", async (page, ctx) => {
-    const html = await (await ctx.request.get(`${BASE}/`)).text();
-    assert(/<link[^>]+rel="manifest"/.test(html), 'falta <link rel="manifest">');
-    assert(/rel="apple-touch-icon"/.test(html), "falta apple-touch-icon");
-    assert(/name="theme-color"/.test(html), "falta meta theme-color");
-    const mr = await ctx.request.get(`${BASE}/manifest.webmanifest`);
-    assert(mr.status() === 200, `manifest HTTP ${mr.status()}`);
-    const m = JSON.parse(await mr.text());
-    assert(m.display === "standalone", `display=${m.display}`);
-    assert(m.start_url === "/PayCoach/", `start_url=${m.start_url}`);
-    assert(m.icons?.length === 3, `íconos declarados: ${m.icons?.length}`);
-    for (const icon of m.icons) {
-      const ir = await ctx.request.get(new URL(icon.src, ORIGIN).href);
-      assert(ir.status() === 200, `${icon.src} HTTP ${ir.status()}`);
-      const [w, h] = icon.sizes.split("x").map(Number);
-      const s = pngSize(await ir.body());
-      assert(s && s.w === w && s.h === h, `${icon.src}: PNG ${s?.w}x${s?.h}, declarado ${icon.sizes}`);
-    }
-    const ar = await ctx.request.get(`${BASE}/apple-touch-icon.png`);
-    assert(ar.status() === 200, `apple-touch-icon HTTP ${ar.status()}`);
-    const as = pngSize(await ar.body());
-    assert(as && as.w === 180 && as.h === 180, `apple-touch-icon ${as?.w}x${as?.h}`);
-    await goto(page, "/");
-    const sw = await page.evaluate(async () => {
-      const reg = await navigator.serviceWorker.ready;
-      for (let i = 0; i < 50 && reg.active?.state !== "activated"; i++) await new Promise((r) => setTimeout(r, 100));
-      return { scope: reg.scope, state: reg.active?.state };
-    });
-    assert(sw.scope.endsWith("/PayCoach/"), `scope=${sw.scope}`);
-    assert(sw.state === "activated", `estado del SW: ${sw.state}`);
-  });
-
-  // m. Offline: tras cargar una vez, / y /t/ cargan sin red.
-  await caseRun(browser, "m. offline: / y /t/ cargan desde caché", IPHONE, "m", async (page, ctx) => {
-    await login(page, "Andrés");
-    await page.evaluate(() => navigator.serviceWorker.ready);
-    await page.reload({ waitUntil: "load" });
-    await page.getByText("Cobrado en").first().waitFor();
-    await goto(page, "/");
-    await page.waitForFunction(() => navigator.serviceWorker.controller !== null, null, { timeout: 15000 });
-    await goto(page, "/t/");
-    await page.getByText("Cobrado en").first().waitFor();
-    await ctx.setOffline(true);
-    await goto(page, "/");
-    await page.getByRole("heading", { name: "PayCoach" }).waitFor();
-    await goto(page, "/t/");
-    await page.getByText("Cobrado en").first().waitFor();
-    await ctx.setOffline(false);
-  });
-
-  // n. Instalación: Android muestra el componente o no rompe; iPhone muestra la instrucción.
-  await caseRun(browser, "n1. Pixel 7: portada carga (componente de instalar opcional)", PIXEL, "n-android", async (page) => {
-    await goto(page, "/");
-    await page.getByRole("heading", { name: "PayCoach" }).waitFor();
-    const install = await page.getByRole("button", { name: "Instalar app" }).count();
-    if (install === 0) {
-      console.log("NOTE n1: 'Instalar app' no visible: beforeinstallprompt no se disparó en headless (no verificable en headless, no es falla).");
-    }
-  });
-
-  await caseRun(browser, "n2. iPhone: instrucción 'Agregar a inicio'", IPHONE, "n-ios", async (page) => {
-    await goto(page, "/");
-    await page.getByText("Agregar a inicio", { exact: false }).first().waitFor();
-    await page.getByText("Compartir", { exact: false }).first().waitFor();
-  });
-
-  // p. (v3) Portada → Soy cliente → cliente → portal con pestañas; los ajustes persisten al recargar.
-  await caseRun(browser, "p. cliente: portada → Soy cliente → portal y pestañas", IPHONE, "p", async (page) => {
-    await goto(page, "/");
-    await page.getByText("Soy cliente", { exact: true }).click();
-    await page.waitForURL("**/cliente/");
-    await page.getByRole("heading", { name: "Elegí un cliente de ejemplo" }).waitFor();
-    await page.locator("button", { hasText: "Ana Rojas" }).first().click();
-    await page.waitForURL("**/c/?token=**");
-    await page.getByText("Próximo pago", { exact: true }).waitFor();
-    await page.getByText(/^(Al día|Vence|Vencido|Pago en revisión|Sin sesiones)/).first().waitFor();
-    const nav = page.getByRole("navigation", { name: "Secciones" });
-
-    // Rutinas: al menos una, con ejercicios.
-    await nav.getByRole("link", { name: "Rutinas" }).click();
-    await page.waitForURL(/tab=rutinas/);
-    const routines = page.locator("section[aria-labelledby='sec-rut'] article");
-    await routines.first().waitFor();
-    assert((await routines.count()) >= 1, "no hay rutinas");
-    const exercises = await page.locator("section[aria-labelledby='sec-rut'] article li").count();
-    assert(exercises >= 1, "las rutinas no tienen ejercicios");
-
-    // Medidas: peso actual y lista de medidas.
-    await nav.getByRole("link", { name: "Medidas" }).click();
-    await page.waitForURL(/tab=medidas/);
-    await page.getByText("Peso actual", { exact: true }).waitFor();
-    assert((await page.locator("section[aria-labelledby='sec-med'] li").count()) >= 1, "Medidas sin lista");
-
-    // Ajustes: cambiar un interruptor, recargar y que siga cambiado; &tab= sobrevive a la recarga.
-    await nav.getByRole("link", { name: "Ajustes" }).click();
-    await page.waitForURL(/tab=ajustes/);
-    const sw = page.getByRole("switch", { name: /Recordatorios de pago/ });
-    await sw.waitFor();
-    const before = await sw.getAttribute("aria-checked");
-    await sw.click();
-    const expected = before === "true" ? "false" : "true";
-    assert((await sw.getAttribute("aria-checked")) === expected, "el interruptor no cambió al tocarlo");
-    await page.reload({ waitUntil: "load" });
-    assert(/tab=ajustes/.test(page.url()), `la recarga perdió &tab=: ${page.url()}`);
-    const sw2 = page.getByRole("switch", { name: /Recordatorios de pago/ });
-    await sw2.waitFor();
-    assert((await sw2.getAttribute("aria-checked")) === expected, "el interruptor volvió al valor anterior tras recargar");
-
-    // Salir vuelve a la portada.
-    await page.getByRole("button", { name: "Salir" }).click();
-    await page.waitForURL((u) => u.pathname === "/PayCoach/");
-    await page.getByText("Soy cliente", { exact: true }).waitFor();
-  });
-
-  // q. (v3) Panel de Andrés: agenda, héroe con % de cambio, gráfico de 6 meses con "Mes en curso".
-  await caseRun(browser, "q. panel: agenda ≥3, héroe con %, 'Mes en curso'", IPHONE, "q", async (page) => {
-    await login(page, "Andrés");
-    const agendaItems = () => page.locator('section[aria-labelledby="sec-agenda"] ol > li').count();
-    await page.getByRole("heading", { name: "Agenda de hoy" }).waitFor();
-    const n0 = await agendaItems();
-    assert(n0 >= 3, `agenda de hoy con ${n0} sesiones (se piden ≥3)`);
-    await openDemo(page);
-    await demoDialog(page).getByRole("button", { name: "Avanzar 1 día" }).click();
-    await closeDemo(page);
-    await page.waitForFunction(
-      () => document.querySelectorAll('section[aria-labelledby="sec-agenda"] ol > li').length >= 3,
-      null,
-      { timeout: 5000 },
-    ).catch(() => {});
-    const n1 = await agendaItems();
-    console.log(`NOTE q: agenda hoy=${n0} sesiones; tras avanzar 1 día=${n1}`);
-    assert(n1 >= 3, `tras avanzar 1 día la agenda tiene ${n1} sesiones (se piden ≥3)`);
-
-    const hero = page.locator('section[aria-label="Resumen del mes"]');
-    await hero.getByText(/Cobrado en/).waitFor();
-    const heroText = await hero.textContent();
-    assert(/[+−]\s?\d[\d.,]*\s?%/.test(heroText ?? ""), `el héroe no muestra un % de cambio: "${heroText}"`);
-
-    await page.getByText("Últimos 6 meses", { exact: false }).first().waitFor();
-    await page.getByText("Mes en curso", { exact: true }).first().waitFor();
-  });
-
-  // r. (v3) Gráficos: cada svg[role=img] con aria-label; último punto de peso alineado con la línea.
-  await caseRun(browser, "r. gráficos con aria-label y último punto sobre la línea", IPHONE, "r", async (page) => {
-    await login(page, "Andrés");
-    const emptyLabels = () =>
-      page.evaluate(() => document.querySelectorAll('svg[role="img"]').length - [...document.querySelectorAll('svg[role="img"]')].filter((e) => (e.getAttribute("aria-label") ?? "").trim() !== "").length);
-    const bad = [];
-    const svgCount = await page.locator('svg[role="img"]').count();
-    assert(svgCount >= 1, "el panel no tiene gráficos role=img");
-    const empty0 = await emptyLabels();
-    if (empty0) bad.push(`/t/: ${empty0} svg sin aria-label`);
-
-    const portalHref = await portalHrefOf(page, "Ana Rojas", "client_ana");
-    const token = new URL(portalHref, ORIGIN).searchParams.get("token");
-    await gotoHref(page, `/PayCoach/c/?token=${encodeURIComponent(token)}&tab=medidas`);
-    await page.getByText("Peso actual", { exact: true }).waitFor();
-    await page.locator('svg[role="img"][aria-label^="Peso en kilos"]').waitFor();
-    const empty1 = await emptyLabels();
-    if (empty1) bad.push(`medidas: ${empty1} svg sin aria-label`);
-    const gap = await page.evaluate(() => {
-      const svg = document.querySelector('svg[role="img"][aria-label^="Peso en kilos"]');
-      const path = svg?.querySelector("g.chart-fade > path");
-      const circles = svg ? svg.querySelectorAll("g.chart-fade > circle") : [];
-      if (!path || circles.length === 0) return { err: "sin path ni círculos en el gráfico de peso" };
-      const end = path.getPointAtLength(path.getTotalLength());
-      const endScreen = new DOMPoint(end.x, end.y).matrixTransform(path.getScreenCTM());
-      const c = circles[circles.length - 1].getBoundingClientRect();
-      return { gap: Math.hypot(c.left + c.width / 2 - endScreen.x, c.top + c.height / 2 - endScreen.y) };
-    });
-    assert(!gap.err, gap.err ?? "");
-    console.log(`NOTE r: distancia del último punto de peso al final de la línea = ${gap.gap.toFixed(2)} px`);
-    assert(gap.gap < 4, `último punto del peso a ${gap.gap.toFixed(1)} px del final de la línea (máx. 4)`);
-    assert(bad.length === 0, bad.join("; "));
-  });
-
-  // s. (v3) Tema oscuro: body oscuro y theme-color #0B1520.
-  await caseRun(browser, "s. tema oscuro: body y theme-color", IPHONE, "s", async (page) => {
-    for (const path of ["/", "/t/"]) {
-      await goto(page, path);
-      await page.waitForLoadState("load");
-      const { bg, metas } = await page.evaluate(() => ({
-        bg: getComputedStyle(document.body).backgroundColor,
-        metas: [...document.querySelectorAll('meta[name="theme-color"]')].map((m) => m.getAttribute("content") ?? ""),
-      }));
-      const lum = luminance(bg);
-      console.log(`NOTE s: ${path} body=${bg} luminancia=${lum?.toFixed(4)} theme-color=${metas.join(",")}`);
-      assert(lum !== null && lum < 0.1, `${path}: body background-color "${bg}" no es oscuro`);
-      assert(metas.length > 0, `${path}: falta meta theme-color`);
-      for (const m of metas) assert(m.toUpperCase() === "#0B1520", `${path}: theme-color "${m}" (se pide #0B1520)`);
-    }
-  });
-
-  // t. (v3) Portal: vencido muestra "Pagar con tarjeta" sin tocar; al día lo oculta hasta "Adelantar pago".
-  await caseRun(browser, "t. portal: vencido muestra pago; al día, detrás de 'Adelantar pago'", IPHONE, "t", async (page) => {
-    await goto(page, "/cliente/");
-    await page.locator("button", { hasText: "Entrenador: Andrés" }).filter({ hasText: /Vencido/ }).first().click();
-    await page.waitForURL("**/c/?token=**");
-    const card = page.getByRole("button", { name: "Pagar con tarjeta" });
-    await card.waitFor();
-    assert(await card.isVisible(), "cliente vencido: 'Pagar con tarjeta' no visible sin tocar nada");
-
-    await goto(page, "/cliente/");
-    await page.locator("button", { hasText: "Entrenador: Andrés" }).filter({ hasText: /Al día/ }).first().click();
-    await page.waitForURL("**/c/?token=**");
-    await page.getByText("Próximo pago", { exact: true }).waitFor();
-    assert(!(await card.isVisible()), "cliente al día muestra 'Pagar con tarjeta' sin tocar 'Adelantar pago'");
-    await page.getByText("Adelantar pago", { exact: true }).click();
-    await card.waitFor();
-    assert(await card.isVisible(), "al tocar 'Adelantar pago' no aparece 'Pagar con tarjeta'");
-  });
-
-  // ---------- v4: biblioteca de ejercicios y rutinas asignadas por el coach ----------
-  const RUT = "Piernas QA v4";
-  const ANA_DETAIL = "/t/cliente/?id=client_ana";
-  const EXERCISES = JSON.parse(readFileSync(new URL("../src/lib/exercises/exercises.json", import.meta.url), "utf8"));
-  const sheetOf = (page) => page.getByRole("dialog", { name: "Biblioteca de ejercicios" });
-  const exerciseItems = (page) => page.locator('section[aria-labelledby="sec-ejercicios"] li');
-  const routineArticles = (page) => page.locator("section[aria-labelledby='sec-rut'] article");
-  const closeSheet = async (page) => {
-    const sheet = sheetOf(page);
-    await sheet.getByRole("button", { name: /^(Listo|Cerrar)$/ }).click();
-    await sheet.waitFor({ state: "hidden" });
-  };
-
-  const openEditorFromDetail = async (page) => {
-    await goto(page, ANA_DETAIL);
-    await page.getByRole("link", { name: "Asignar rutina" }).click();
-    await page.waitForURL(/\/t\/rutina\//);
-    await page.getByLabel("Nombre de la rutina").waitFor();
-  };
-
-  /** Abre la biblioteca, busca, toca la primera tarjeta que cumple nameRe y la agrega. */
-  const addFromLibrary = async (page, query, nameRe) => {
-    await page.getByRole("button", { name: "Agregar ejercicio" }).click();
-    const sheet = sheetOf(page);
-    await sheet.waitFor();
-    await sheet.getByPlaceholder("Buscar ejercicio").fill(query);
-    await sheet.getByRole("button", { name: nameRe }).first().click();
-    await sheet.getByRole("button", { name: "Agregar", exact: true }).click();
-    if (await sheet.isVisible()) await closeSheet(page);
-  };
-
-  /** Crea y asigna a Ana: 2 días, "Sentadilla" (4 series) y "Remo", con nota opcional. */
-  const createRoutine = async (page, name, note) => {
-    await openEditorFromDetail(page);
-    await page.getByLabel("Nombre de la rutina").fill(name);
-    await page.getByRole("button", { name: "Lunes", exact: true }).click();
-    await page.getByRole("button", { name: "Jueves", exact: true }).click();
-    await addFromLibrary(page, "sentadilla", /sentadilla/i);
-    await addFromLibrary(page, "remo", /remo/i);
-    const first = exerciseItems(page).nth(0);
-    let n = Number(await first.locator("output").innerText());
-    while (n < 4) {
-      await first.getByRole("button", { name: /^Más series de/ }).click();
-      n++;
-    }
-    if (note) await first.getByLabel(/^Nota para/).fill(note);
-    await page.getByRole("button", { name: "Guardar y asignar" }).click();
-    await page.getByRole("status").getByText("Rutina asignada a Ana Rojas").waitFor();
-    await page.waitForURL(/\/t\/cliente\//);
-  };
-
-  /** Portal de Ana, pestaña Rutinas. Devuelve el locator de las rutinas. */
-  const anaPortalRoutines = async (page) => {
-    const href = await portalHrefOf(page, "Ana Rojas", "client_ana");
-    const url = new URL(href, ORIGIN);
-    url.searchParams.set("tab", "rutinas");
-    await page.goto(url.href, { waitUntil: "load" });
-    await routineArticles(page).first().waitFor();
-    return routineArticles(page);
-  };
-
-  // u. Asignar: 2 días, 2 ejercicios, series 1→4, nota; el portal la muestra primera con instrucciones.
-  await caseRun(browser, "u. asignar rutina y verla primera en el portal", IPHONE, "u", async (page) => {
-    await login(page, "Andrés");
-    await createRoutine(page, RUT, "Bajá despacio");
-    await page.getByText(RUT).first().waitFor();
-    const arts = await anaPortalRoutines(page);
-    const txt = await arts.first().innerText();
-    assert(txt.includes(RUT), `la primera rutina del portal no es la nueva: "${txt.split("\n")[0]}"`);
-    assert(txt.includes("4 ×"), `no aparece "4 ×" en la rutina: "${txt.slice(0, 200)}"`);
-    assert(txt.includes("Nota del coach: Bajá despacio"), "falta 'Nota del coach: Bajá despacio'");
-    assert(/remo/i.test(txt), "la rutina no lista el ejercicio Remo");
-    await arts.first().getByText("Cómo hacerlo").first().click();
-    const sentadillas = EXERCISES.filter((e) => e.nameEs.toLowerCase().includes("sentadilla"));
-    const after = await arts.first().innerText();
-    assert(
-      sentadillas.some((e) => after.includes(e.instructions[0].slice(0, 30))),
-      "'Cómo hacerlo' no despliega las instrucciones en español de la sentadilla",
-    );
-  });
-
-  // v. Validación: sin ejercicios o sin nombre, error visible y sin navegar.
-  await caseRun(browser, "v. validación: sin nombre o sin ejercicios muestra error y no navega", IPHONE, "v", async (page) => {
-    await login(page, "Andrés");
-    await openEditorFromDetail(page);
-    const save = page.getByRole("button", { name: "Guardar y asignar" });
-    await save.click();
-    await page.locator('p[role="alert"]').first().waitFor();
-    assert(page.url().includes("/t/rutina/"), "sin nombre ni ejercicios salió del editor");
-    await page.getByLabel("Nombre de la rutina").fill("Sin ejercicios");
-    await save.click();
-    await page.locator('p[role="alert"]').first().waitFor();
-    assert(page.url().includes("/t/rutina/"), "sin ejercicios salió del editor");
-    await page.getByLabel("Nombre de la rutina").fill("");
-    await addFromLibrary(page, "remo", /remo/i);
-    await save.click();
-    await page.locator('p[role="alert"]').first().waitFor();
-    assert(page.url().includes("/t/rutina/"), "sin nombre salió del editor");
-  });
-
-  // w. Editar (renombrar → toast → portal) y eliminar (detalle y portal).
-  await caseRun(browser, "w. editar nombre y eliminar rutina", IPHONE, "w", async (page) => {
-    await login(page, "Andrés");
-    await createRoutine(page, RUT, "");
-    const NEW = `${RUT} editada`;
-    await goto(page, ANA_DETAIL);
-    await page.getByRole("link", { name: `Editar ${RUT}` }).click();
-    await page.getByRole("heading", { name: "Editar rutina" }).waitFor();
-    await page.getByLabel("Nombre de la rutina").fill(NEW);
-    await page.getByRole("button", { name: "Guardar cambios" }).click();
-    await page.getByRole("status").getByText("Rutina actualizada").waitFor();
-    const names = await (await anaPortalRoutines(page)).allInnerTexts();
-    assert(names.some((t) => t.includes(NEW)), "el portal no muestra el nombre nuevo");
-    assert(!names.some((t) => t.includes(RUT) && !t.includes(NEW)), "el portal sigue mostrando el nombre anterior");
-
-    await goto(page, ANA_DETAIL);
-    await page.getByRole("button", { name: `Eliminar ${NEW}` }).click();
-    await page.getByRole("button", { name: "Sí, eliminar" }).click();
-    await page.getByRole("status").getByText("Rutina eliminada").waitFor();
-    assert((await page.getByText(NEW).count()) === 0, "el detalle sigue listando la rutina eliminada");
-    const after = await (await anaPortalRoutines(page)).allInnerTexts();
-    assert(!after.some((t) => t.includes(NEW)), "el portal sigue mostrando la rutina eliminada");
-  });
-
-  // x. Persistencia: tras recargar el detalle y el portal, la rutina sigue.
-  await caseRun(browser, "x. rutina persiste tras recargar", IPHONE, "x", async (page) => {
-    await login(page, "Andrés");
-    await createRoutine(page, RUT, "Persistente");
-    await page.reload({ waitUntil: "load" });
-    await page.getByText(RUT).first().waitFor();
-    const arts = await anaPortalRoutines(page);
-    await page.reload({ waitUntil: "load" });
-    await routineArticles(page).first().waitFor();
-    assert((await arts.first().innerText()).includes(RUT), "tras recargar el portal, la rutina no es la primera o no está");
-  });
-
-  // y. Biblioteca: búsqueda sin acento, filtro Pecho, sin red a raw.githubusercontent ni .jpg/.gif.
-  await caseRun(browser, "y. biblioteca: sin acento, filtro Pecho, sin imágenes de red", IPHONE, "y", async (page, ctx) => {
-    const requests = [];
-    ctx.on("request", (r) => requests.push(r.url()));
-    await login(page, "Andrés");
-    await openEditorFromDetail(page);
-    await page.getByRole("button", { name: "Agregar ejercicio" }).click();
-    const sheet = sheetOf(page);
-    await sheet.waitFor();
-    const cardTexts = async () =>
-      (await sheet.locator("button:not([aria-pressed])").allInnerTexts()).map((t) => t.replace(/\s+/g, " "));
-    const matches = (texts) => EXERCISES.filter((e) => texts.some((t) => t.includes(e.nameEs)));
-
-    await sheet.getByPlaceholder("Buscar ejercicio").fill("biceps");
-    const expectedBiceps = EXERCISES.filter((e) =>
-      `${e.nameEs} ${e.nameEn}`.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().includes("biceps"),
-    );
-    const bicepsFound = matches(await cardTexts());
-    assert(bicepsFound.length > 0, `"biceps" no da resultados (esperados ${expectedBiceps.length} en el dataset)`);
-
-    await sheet.getByPlaceholder("Buscar ejercicio").fill("");
-    await sheet.getByRole("button", { name: "Pecho", exact: true }).click();
-    assert((await sheet.getByRole("button", { name: "Pecho", exact: true }).getAttribute("aria-pressed")) === "true", "el chip Pecho no quedó activo");
-    const pecho = matches(await cardTexts());
-    assert(pecho.length > 0, "el filtro Pecho no muestra tarjetas");
-    const notPecho = pecho.filter((e) => e.muscle !== "Pecho").map((e) => e.nameEs);
-    assert(notPecho.length === 0, `el filtro Pecho muestra: ${notPecho.join(", ")}`);
-    assert((await sheet.getByText("Ejercicios basados en free-exercise-db (dominio público)").count()) > 0, "falta el pie de licencia");
-    assert((await sheet.getByLabel("Equipo").count()) > 0, "falta el select Equipo");
-    await closeSheet(page);
-
-    const bad = requests.filter((u) => /raw\.githubusercontent\.com/i.test(u) || /\.(jpe?g|gif)(\?|#|$)/i.test(u));
-    assert(bad.length === 0, `requests de imágenes externas: ${bad.slice(0, 3).join(" | ")}`);
-  });
-
-  // hs. /t/rutina/ sin scroll horizontal con la hoja abierta y cerrada.
-  await caseRun(browser, "hs. /t/rutina/ sin scroll horizontal con la hoja abierta y cerrada", IPHONE, "hs", async (page) => {
-    await login(page, "Andrés");
-    await openEditorFromDetail(page);
-    await noHScroll(page, "/t/rutina/ cerrada");
-    await page.getByRole("button", { name: "Agregar ejercicio" }).click();
-    await sheetOf(page).waitFor();
-    await page.waitForTimeout(300);
-    await noHScroll(page, "/t/rutina/ con hoja abierta");
-    await closeSheet(page);
-    await noHScroll(page, "/t/rutina/ con hoja cerrada");
-  });
-
-  // z. Aislamiento: Sofía no puede asignar a Ana; Ana no recibe nada.
-  await caseRun(browser, "z. aislamiento: Sofía no asigna a Ana", IPHONE, "z", async (page) => {
-    await login(page, "Andrés");
-    const before = (await (await anaPortalRoutines(page)).allInnerTexts()).length;
-    await login(page, "Sofía");
-    await goto(page, "/t/rutina/?cliente=client_ana");
-    await page.waitForLoadState("load");
-    const redirected = !page.url().includes("/t/rutina/?cliente=client_ana");
-    const notFound = await page.getByRole("heading", { name: "Cliente no encontrado" }).isVisible();
-    const formVisible = (await page.getByLabel("Nombre de la rutina").count()) > 0;
-    if (!formVisible) {
-      assert(redirected || notFound, "Sofía ve el editor de Ana sin error ni redirección");
-    } else {
-      await page.getByLabel("Nombre de la rutina").fill("Intruso");
-      await addFromLibrary(page, "remo", /remo/i);
-      await page.getByRole("button", { name: "Guardar y asignar" }).click();
-      await page.locator('p[role="alert"]').first().waitFor();
-      assert((await page.getByRole("status").getByText("Rutina asignada").count()) === 0, "Sofía asignó una rutina a Ana");
-      assert(page.url().includes("/t/rutina/"), "Sofía salió del editor sin error");
-    }
-    await login(page, "Andrés");
-    const after = await (await anaPortalRoutines(page)).allInnerTexts();
-    assert(after.length === before, `Ana tiene ${after.length} rutinas, antes ${before}`);
-    assert(!after.some((t) => t.includes("Intruso")), "la rutina de Sofía aparece en el portal de Ana");
-  });
-
-  // ---------- v5: videos de YouTube por ejercicio ----------
-  const COACH_ID = "dQw4w9WgXcQ";
-  const COACH_LINK = `https://youtu.be/${COACH_ID}`;
-  const PLANK_LINK = "https://www.youtube.com/watch?v=jNQXAC9IVRw";
-  const libVideo = (id) => EXERCISES.find((e) => e.id === id)?.video ?? null;
-  const libName = (id) => EXERCISES.find((e) => e.id === id)?.nameEs;
-  const videoRow = (page, name) => page.locator("section[aria-labelledby='sec-rut'] article li").filter({ hasText: name }).first();
-  const videoBtn = (row) => row.getByRole("button", { name: /^Ver video de / });
-  const howTo = (row) => row.getByText("Cómo hacerlo", { exact: true }).click();
-  const openRoutinesTab = async (page) => {
-    const url = new URL(page.url());
-    url.searchParams.set("tab", "rutinas");
-    await page.goto(url.href, { waitUntil: "load" });
-    await routineArticles(page).first().waitFor();
-  };
-  /** Biblioteca (dentro del editor): sale del detalle si hace falta, busca y abre la tarjeta. */
-  const openCard = async (page, nameEs) => {
-    const sheet = sheetOf(page);
-    const back = sheet.getByRole("button", { name: "Volver a la biblioteca" });
-    if ((await back.count()) > 0) await back.click();
-    await sheet.getByPlaceholder("Buscar ejercicio").fill(nameEs);
-    // La búsqueda es por subcadena ("Plancha" trae también "Limpiaparabrisas en plancha"): elige la tarjeta exacta.
-    const cards = sheet.getByRole("button");
-    let clicked = false;
-    for (let i = 0, n = await cards.count(); i < n && !clicked; i++) {
-      const first = (await cards.nth(i).innerText()).split("\n")[0].trim();
-      if (first === nameEs) {
-        await cards.nth(i).click();
-        clicked = true;
-      }
-    }
-    assert(clicked, `no hay tarjeta exacta para "${nameEs}" en la biblioteca`);
-    await sheet.getByRole("heading", { name: nameEs, level: 3 }).waitFor();
-  };
-  const closeLib = async (page) => {
-    const back = sheetOf(page).getByRole("button", { name: "Volver a la biblioteca" });
-    if ((await back.count()) > 0) await back.click();
-    await closeSheet(page);
-  };
-  const saveLink = async (page, link) => {
-    const sheet = sheetOf(page);
-    await sheet.getByLabel("Link de YouTube").fill(link);
-    await sheet.getByRole("button", { name: "Guardar video", exact: true }).click();
-  };
-  /** Portal público de Ana (sin login): /cliente/ → Ana → pestaña Rutinas. */
-  const openAnaPublicRoutines = async (page) => {
-    await goto(page, "/cliente/");
-    await page.locator("button", { hasText: "Ana Rojas" }).first().click();
-    await page.waitForURL("**/c/?token=**");
-    await page.getByRole("navigation", { name: "Secciones" }).getByRole("link", { name: "Rutinas" }).click();
-    await page.waitForURL(/tab=rutinas/);
-    await routineArticles(page).first().waitFor();
-  };
-
-  // ab + ac comparten localStorage: el coach pega el video y luego lo ven sus clientes.
-  await caseSteps(browser, IPHONE, "ab-ac", [
-    ["ab. coach: link de YouTube en la biblioteca → 'Video guardado' y 'Canal: Agregado por el coach'", async (page) => {
-      await login(page, "Andrés");
-      await openEditorFromDetail(page);
-      await page.getByRole("button", { name: "Agregar ejercicio" }).click();
-      await sheetOf(page).waitFor();
-      await openCard(page, libName("Pushups"));
-      await saveLink(page, COACH_LINK);
-      await page.getByText("Video guardado", { exact: true }).waitFor();
-      await sheetOf(page).getByText("Canal: Agregado por el coach").waitFor();
+  // a. Portada
+  await caseSteps(browser, IPHONE, "a", [
+    ["a1. portada: logo, 'Soy coach' y 'Soy cliente'", async (page) => {
+      await goto(page, "/");
+      await page.getByRole("img", { name: "Flexivo" }).first().waitFor();
+      await page.getByRole("link", { name: /Soy coach/ }).waitFor();
+      await page.getByRole("link", { name: /Soy cliente/ }).waitFor();
     }],
-    ["ab. link que no es de YouTube → 'Ese link no es de YouTube' y el video no cambia", async (page) => {
-      await saveLink(page, "https://vimeo.com/123");
-      await page.getByRole("alert").getByText("Ese link no es de YouTube").waitFor();
-      await sheetOf(page).getByText("Canal: Agregado por el coach").waitFor();
+    ["a2. 'Soy coach' lleva a /t/ tras la animación de 650 ms", async (page) => {
+      await goto(page, "/");
+      await page.getByRole("link", { name: /Soy coach/ }).click();
+      await page.waitForTimeout(900);
+      await page.waitForURL(/\/t\/$/);
+      await page.getByText("Cobrado en").first().waitFor();
     }],
-    ["ab. Quitar → 'Video quitado' y vuelve el precargado; sin video → 'Este ejercicio todavía no tiene video.'", async (page) => {
-      const sheet = sheetOf(page);
-      await openCard(page, libName("Plank"));
-      await saveLink(page, PLANK_LINK);
-      await sheet.getByText("Canal: Agregado por el coach").waitFor();
-      await sheet.getByRole("button", { name: "Quitar", exact: true }).click();
-      await page.getByText("Video quitado", { exact: true }).waitFor();
-      await sheet.getByText(`Canal: ${libVideo("Plank").channel}`).waitFor();
-      await openCard(page, libName("Cable_Deadlifts"));
-      await sheet.getByText("Este ejercicio todavía no tiene video.").waitFor();
-      assert(await sheet.getByRole("button", { name: "Quitar", exact: true }).isDisabled(), "Quitar debería estar deshabilitado sin video del coach");
+    ["a3. 'Soy cliente' lleva a /c/", async (page) => {
+      await goto(page, "/");
+      await page.getByRole("link", { name: /Soy cliente/ }).click();
+      await page.waitForURL(/\/c\/$/, { timeout: 5000 });
+      await page.getByText("Hola, Valeria").waitFor();
     }],
-    ["ab. editor: 'Video de Flexiones de pecho' muestra el video del coach", async (page) => {
-      await closeLib(page);
-      await addFromLibrary(page, "flexiones", new RegExp(libName("Pushups"), "i"));
-      const det = page.locator("details", { hasText: `Video de ${libName("Pushups")}` }).first();
-      await det.locator("> summary").click();
-      await det.getByText("Canal: Agregado por el coach").waitFor();
+  ]);
+  await caseRun(browser, "a4. reducedMotion 'reduce': 'Soy coach' navega igual", { ...IPHONE, reducedMotion: "reduce" }, "a-rm", async (page) => {
+    await goto(page, "/");
+    await page.getByRole("link", { name: /Soy coach/ }).click();
+    await page.waitForURL(/\/t\/$/, { timeout: 3000 });
+    await page.getByText("Cobrado en").first().waitFor();
+  });
+  await caseRun(browser, "a5. Pixel 7: 'Soy coach' lleva a /t/", PIXEL, "a-pixel", async (page) => {
+    await goto(page, "/");
+    await page.getByRole("link", { name: /Soy coach/ }).click();
+    await page.waitForTimeout(900);
+    await page.waitForURL(/\/t\/$/);
+    await page.getByText("Cobrado en").first().waitFor();
+  });
+
+  // b. Panel (hora congelada a 07:30: Valeria ya terminó su sesión de 6:00 y la pregunta de asistencia aparece)
+  {
+    let before = "";
+    await caseSteps(browser, IPHONE, "b", [
+      ["b0. Demo → Congelar a 07:30 (hora fija para la prueba)", async (page) => {
+        await openPanel(page);
+        await freezeAt(page, "07:30");
+        await goto(page, "/t/");
+        await page.getByText("Cobrado en").first().waitFor();
+      }],
+      ["b1. 'Hola, Andrés' y 'Cobrado en …' con ₡ y punto de miles", async (page) => {
+        await page.getByRole("heading", { name: "Hola, Andrés" }).waitFor();
+        const sec = page.locator("section", { hasText: "Cobrado en" }).first();
+        const txt = await sec.innerText();
+        notes.push(`b1 cifra: ${txt.replace(/\n/g, " | ")}`);
+        assert(/₡\d{1,3}(\.\d{3})+/.test(txt), `cifra sin formato ₡ y miles: ${txt.replace(/\n/g, " | ")}`);
+      }],
+      ["b2. agenda de hoy: 4 sesiones (Valeria, Daniel, Mariana, Esteban)", async (page) => {
+        const rows = page.locator("ol > li");
+        assert((await rows.count()) === 4, `agenda tiene ${await rows.count()} filas`);
+        const txt = await rows.allInnerTexts();
+        for (const n of ["Valeria", "Daniel", "Mariana", "Esteban"]) assert(txt.some((t) => t.includes(n)), `falta ${n} en la agenda`);
+      }],
+      ["b3. Clientes: Valeria muestra '5 de 8' antes de marcar", async (page) => {
+        await goto(page, "/t/clientes/");
+        const row = page.locator('a[href*="/t/cliente/?id="]', { hasText: "Valeria" }).first();
+        await row.waitFor();
+        before = await row.innerText();
+        assert(before.includes("5 de 8"), `Valeria antes: ${before.replace(/\n/g, " | ")}`);
+      }],
+      ["b4. 'Asistió' en Valeria → queda marcada (ícono de verificación)", async (page) => {
+        await goto(page, "/t/");
+        const row = page.locator("ol > li", { hasText: "Valeria" });
+        await row.getByRole("button", { name: /^Asistió$/ }).click();
+        await row.getByRole("button", { name: /Asistió\. Tocá para corregir/ }).waitFor();
+      }],
+      ["b5. Clientes y Detalle de Valeria pasan de 5 a 6 de 8", async (page) => {
+        await goto(page, "/t/clientes/");
+        const row = page.locator('a[href*="/t/cliente/?id="]', { hasText: "Valeria" }).first();
+        await row.waitFor();
+        const t = await row.innerText();
+        assert(t.includes("6 de 8"), `Clientes ahora: ${t.replace(/\n/g, " | ")}`);
+        await row.click();
+        await page.getByText("6 de 8 sesiones").waitFor();
+      }],
+      ["b6. tocar la marca la deshace (vuelve 'Asistió' y 5 de 8)", async (page) => {
+        await goto(page, "/t/");
+        const row = page.locator("ol > li", { hasText: "Valeria" });
+        await row.getByRole("button", { name: /Tocá para corregir/ }).click();
+        await row.getByRole("button", { name: "Deshacer marca" }).click();
+        await row.getByRole("button", { name: /^Asistió$/ }).waitFor();
+        await goto(page, "/t/clientes/");
+        const t = await page.locator('a[href*="/t/cliente/?id="]', { hasText: "Valeria" }).first().innerText();
+        assert(t.includes("5 de 8"), `tras deshacer: ${t.replace(/\n/g, " | ")}`);
+      }],
+    ]);
+  }
+
+  // c. Mensajes
+  await caseSteps(browser, IPHONE, "c", [
+    ["c1. 'Otro mensaje' cambia el texto de la sugerencia", async (page) => {
+      await openPanel(page);
+      const msg = page.locator("p.rounded-xl.bg-bg").first();
+      const a = await msg.innerText();
+      await page.getByRole("button", { name: "Otro mensaje" }).first().click();
+      await page.waitForTimeout(200);
+      const b = await page.locator("p.rounded-xl.bg-bg").first().innerText();
+      assert(a !== b, `el texto no cambió: "${a}"`);
     }],
-    ["ac. cliente de Ana ve el video del coach en 'Cómo hacerlo' (iframe con dQw4w9WgXcQ)", async (page) => {
-      const href = await portalHrefOf(page, "Ana Rojas", "client_ana");
-      await gotoHref(page, href);
-      await openRoutinesTab(page);
-      const row = videoRow(page, libName("Pushups"));
-      assert((await row.count()) > 0, "Ana no tiene 'Flexiones de pecho' en sus rutinas");
-      await howTo(row);
-      const btn = videoBtn(row);
-      await btn.waitFor();
-      assert((await btn.innerText()).includes("Agregado por el coach"), `canal visible: ${(await btn.innerText()).replace(/\n/g, " | ")}`);
-      await btn.click();
-      const frame = row.locator("iframe");
-      await frame.waitFor({ state: "attached" });
-      const src = await frame.getAttribute("src");
-      assert(src?.startsWith(`https://www.youtube-nocookie.com/embed/${COACH_ID}`), `src del iframe = ${src}`);
-    }],
-    ["ac. cliente de Sofía (Marta) NO ve el video de Andrés: ve el precargado de su canal", async (page) => {
-      await login(page, "Sofía");
-      const href = await portalHrefOf(page, "Marta Fallas", "client_marta");
-      await gotoHref(page, href);
-      await openRoutinesTab(page);
-      const pv = libVideo("Pushups");
-      const row = videoRow(page, libName("Pushups"));
-      assert((await row.count()) > 0, "Marta no tiene 'Flexiones de pecho' en sus rutinas");
-      await howTo(row);
-      const btn = videoBtn(row);
-      await btn.waitFor();
-      const txt = await btn.innerText();
-      assert(txt.includes(pv.channel) && !txt.includes("Agregado por el coach"), `canal visible: ${txt.replace(/\n/g, " | ")}`);
-      await btn.click();
-      const frame = row.locator("iframe");
-      await frame.waitFor({ state: "attached" });
-      const src = (await frame.getAttribute("src")) ?? "";
-      assert(src.includes(`/embed/${pv.youtubeId}`) && !src.includes(COACH_ID), `src del iframe = ${src}`);
+    ["c2. 'Enviar mensaje' → muestra 'Enviado'", async (page) => {
+      await page.getByRole("button", { name: "Enviar mensaje" }).first().click();
+      await page.getByRole("button", { name: /Enviado/ }).first().waitFor();
     }],
   ]);
 
-  // aa. Portal: "Ver video" y canal; sin iframe ni request a YouTube hasta tocar.
-  await caseRun(browser, "aa. portal: 'Cómo hacerlo' muestra 'Ver video' y canal; iframe solo al tocar (youtube-nocookie)", IPHONE, "aa", async (page) => {
-    const v = libVideo("Dumbbell_Lunges");
-    await openAnaPublicRoutines(page);
-    const row = videoRow(page, libName("Dumbbell_Lunges"));
-    assert((await row.count()) > 0, "Ana no tiene 'Zancadas con mancuernas' en sus rutinas");
-    assert((await page.locator("iframe").count()) === 0, "hay iframes antes de tocar");
-    assert(ytRequests.filter((r) => r.label === "aa").length === 0, "hay requests a YouTube antes de tocar");
-    await howTo(row);
-    const btn = videoBtn(row);
-    await btn.waitFor();
-    const txt = await btn.innerText();
-    assert(txt.includes("Ver video") && txt.includes(v.channel), `botón: ${txt.replace(/\n/g, " | ")}`);
-    assert((await row.locator("iframe").count()) === 0, "el iframe aparece sin tocar 'Ver video'");
-    assert(ytRequests.filter((r) => r.label === "aa").length === 0, "request a YouTube sin tocar 'Ver video'");
-    await btn.click();
-    const frame = row.locator("iframe");
-    await frame.waitFor({ state: "attached" });
-    const src = (await frame.getAttribute("src")) ?? "";
-    assert(src.startsWith(`https://www.youtube-nocookie.com/embed/${v.youtubeId}`), `src = ${src}`);
-    assert((await frame.getAttribute("title")) === `Video: ${libName("Dumbbell_Lunges")}`, "title del iframe no es el nombre del ejercicio");
-    assert(/picture-in-picture/.test((await frame.getAttribute("allow")) ?? ""), "falta allow picture-in-picture");
-    assert((await frame.getAttribute("loading")) === "lazy", "el iframe no es loading=lazy");
-    assert((await frame.getAttribute("allowfullscreen")) !== null, "falta allowFullScreen");
+  // d. SINPE por confirmar
+  await caseSteps(browser, IPHONE, "d", [
+    ["d1. 'Confirmar' en Lucía → desaparece de la lista de SINPE", async (page) => {
+      await openPanel(page);
+      await sinpeRow(page, "Lucía Campos").getByRole("button", { name: "Confirmar", exact: true }).click();
+      await page.getByText("SINPE de Lucía Campos confirmado").waitFor();
+      assert((await sinpeList(page).locator('xpath=.//p[normalize-space()="Lucía Campos"]').count()) === 0, "Lucía sigue en SINPE por confirmar");
+    }],
+    ["d2. Clientes: Lucía queda 'Al día'", async (page) => {
+      await goto(page, "/t/clientes/");
+      const t = await page.locator('a[href*="/t/cliente/?id="]', { hasText: "Lucía" }).first().innerText();
+      assert(t.includes("Al día"), `Lucía: ${t.replace(/\n/g, " | ")}`);
+    }],
+  ]);
+
+  // e. Clientes: filtros
+  await caseSteps(browser, IPHONE, "e", [
+    ["e1. chips Todos/Al día/Pendiente/Vencido con conteos que suman", async (page) => {
+      await goto(page, "/t/clientes/");
+      const c = await chipCounts(page);
+      notes.push(`e1 conteos: ${JSON.stringify(c)}`);
+      assert(c.Todos === 8, `Todos = ${c.Todos}, se esperaban 8 clientes`);
+      assert(c["Al día"] + c.Pendiente + c.Vencido === c.Todos, `la suma no da Todos: ${JSON.stringify(c)}`);
+    }],
+    ["e2. 'Vencido' deja solo a Esteban", async (page) => {
+      await page.getByRole("button", { name: /^Vencido \d+$/ }).click();
+      const links = clientLinks(page);
+      assert((await links.count()) === 1, `Vencido muestra ${await links.count()} clientes`);
+      assert((await links.first().innerText()).includes("Esteban"), "el único vencido no es Esteban");
+    }],
+  ]);
+
+  // f. Detalle de Valeria y asignar rutina favorita
+  {
+    let routinesBefore = -1;
+    let valeriaId = "";
+    await caseSteps(browser, IPHONE, "f", [
+      ["f1. Detalle de Valeria: 'Al día', 'Racha de 5', 5 de 8", async (page) => {
+        await goto(page, "/t/clientes/");
+        const link = page.locator('a[href*="/t/cliente/?id="]', { hasText: "Valeria" }).first();
+        valeriaId = new URL(await link.getAttribute("href"), ORIGIN).searchParams.get("id");
+        await link.click();
+        await page.getByText("Al día", { exact: true }).first().waitFor();
+        await page.getByText("Racha de 5").first().waitFor();
+        await page.getByText("5 de 8 sesiones").first().waitFor();
+      }],
+      ["f2. 'Asignar' → Favoritas → 'Asignar a Valeria' agrega la rutina", async (page) => {
+        await goto(page, `/t/cliente/?id=${valeriaId}`);
+        routinesBefore = await page.getByRole("link", { name: "Editar", exact: true }).count();
+        await page.getByRole("link", { name: /Asignar/ }).first().click();
+        await page.getByRole("heading", { name: "Rutinas favoritas" }).waitFor();
+        const card = page.locator(`xpath=//*[contains(normalize-space(.), "Cuerpo completo")][.//button[normalize-space()="Asignar a Valeria"]]`).last();
+        await card.getByRole("button", { name: "Asignar a Valeria", exact: true }).click();
+        await page.waitForURL(/\/t\/cliente\/\?id=/);
+        await page.getByRole("link", { name: "Editar", exact: true }).nth(routinesBefore).waitFor();
+        const after = await page.getByRole("link", { name: "Editar", exact: true }).count();
+        assert(after === routinesBefore + 1, `rutinas: antes ${routinesBefore}, después ${after}`);
+      }],
+    ]);
+  }
+
+  // g. Editor: nueva rutina con 2 ejercicios, favorita
+  await caseSteps(browser, IPHONE, "g", [
+    ["g1. nueva rutina con 2 ejercicios de la biblioteca → aparece en el detalle", async (page) => {
+      await goto(page, "/t/clientes/");
+      await page.locator('a[href*="/t/cliente/?id="]', { hasText: "Valeria" }).first().click();
+      await page.getByRole("link", { name: /Asignar/ }).first().click();
+      await page.getByRole("link", { name: "Crear rutina nueva" }).click();
+      await page.waitForURL(/\/t\/rutina\/\?cliente=/);
+      await page.getByLabel("Nombre de la rutina").fill("Prueba Flexivo");
+      await page.getByRole("button", { name: "Agregar", exact: true }).click();
+      const dlg = page.getByRole("dialog", { name: "Biblioteca de ejercicios" });
+      await dlg.getByPlaceholder("Buscar ejercicio").waitFor();
+      await dlg.locator("li button[aria-pressed]").nth(0).click();
+      await dlg.locator("li button[aria-pressed]").nth(1).click();
+      await dlg.getByRole("button", { name: /Agregar a la rutina \(2\)/ }).click();
+      await page.getByRole("dialog", { name: "Biblioteca de ejercicios" }).waitFor({ state: "detached" });
+      await page.getByRole("button", { name: "Marcar como favorita" }).click();
+      await page.getByRole("button", { name: "Guardar rutina", exact: true }).click();
+      await page.waitForURL(/\/t\/cliente\/\?id=/);
+      await page.getByText("Prueba Flexivo").first().waitFor();
+    }],
+    ["g2. estrella favorita: la rutina aparece en Favoritas", async (page) => {
+      await goto(page, "/t/favoritas/");
+      await page.getByText("Prueba Flexivo").first().waitFor();
+    }],
+  ]);
+
+  // h. Biblioteca
+  await caseSteps(browser, IPHONE, "h", [
+    ["h1. Biblioteca muestra '107 ejercicios'", async (page) => {
+      await goto(page, "/t/biblioteca/");
+      await page.getByText("107 ejercicios").first().waitFor();
+    }],
+    ["h2. filtro de músculo 'Pecho' deja solo ejercicios de pecho", async (page) => {
+      await page.getByRole("button", { name: "Pecho", exact: true }).click();
+      await page.waitForTimeout(200);
+      const items = await page.locator("ul li button").allInnerTexts();
+      assert(items.length > 0 && items.length < 107, `filas tras filtrar: ${items.length}`);
+      const bad = items.filter((t) => !t.includes("Pecho ·"));
+      assert(bad.length === 0, `filas que no son de pecho: ${bad.slice(0, 3).join(" | ").replace(/\n/g, " ")}`);
+    }],
+    ["h3. link que no es de YouTube → 'Ese link no es de YouTube'", async (page) => {
+      await page.getByRole("button", { name: "Todos", exact: true }).first().click();
+      await page.locator("ul li button").first().click();
+      await page.getByPlaceholder("https://youtu.be/…").fill("https://vimeo.com/123");
+      await page.getByRole("button", { name: "Guardar video", exact: true }).click();
+      await page.getByRole("alert").getByText("Ese link no es de YouTube").waitFor();
+    }],
+  ]);
+
+  // i. Notificaciones y ajuste de WhatsApp
+  await caseSteps(browser, IPHONE, "i", [
+    ["i0. congelar 07:30 para ver las preguntas de asistencia", async (page) => {
+      await openPanel(page);
+      await freezeAt(page, "07:30");
+    }],
+    ["i1. campana → lista con '¿… asistió?'", async (page) => {
+      await goto(page, "/t/");
+      await page.getByRole("link", { name: /^Notificaciones/ }).click();
+      await page.waitForURL(/\/t\/notificaciones\/$/);
+      await page.getByText(/asistió\?/).first().waitFor();
+    }],
+    ["i2. pago recibido y deuda de Esteban con 'Mensaje enviado por WhatsApp'", async (page) => {
+      await goto(page, "/t/notificaciones/");
+      await page.getByText(/ pagó ₡/).first().waitFor();
+      await page.getByRole("heading", { name: /Esteban Rojas debe ₡/ }).waitFor();
+      await page.getByText("Mensaje enviado por WhatsApp").first().waitFor();
+    }],
+    ["i3. apagar 'Aviso por WhatsApp si no paga' → el mensaje ya no se muestra", async (page) => {
+      await goto(page, "/t/ajustes/");
+      const sw = page.getByRole("switch", { name: "Aviso por WhatsApp si no paga" });
+      assert((await sw.getAttribute("aria-checked")) === "true", "el aviso ya estaba apagado al empezar");
+      await sw.click();
+      assert((await sw.getAttribute("aria-checked")) === "false", "el switch no cambió");
+      await goto(page, "/t/notificaciones/");
+      await page.getByText("Aviso por WhatsApp apagado").first().waitFor();
+      assert((await page.getByText("Mensaje enviado por WhatsApp").count()) === 0, "todavía se muestra 'Mensaje enviado por WhatsApp'");
+    }],
+  ]);
+
+  // j. Ajustes del coach
+  await caseSteps(browser, IPHONE, "j", [
+    ["j1. 'Ver Flexivo PRO' activa la prueba", async (page) => {
+      await goto(page, "/t/ajustes/");
+      await page.getByText("Ver Flexivo PRO", { exact: true }).click();
+      await page.getByText("PRO de prueba activo").first().waitFor();
+    }],
+    ["j2. toggles persisten tras recargar", async (page) => {
+      await goto(page, "/t/ajustes/");
+      const sw = page.getByRole("switch", { name: "Descontar sesión si no asiste" });
+      const before = await sw.getAttribute("aria-checked");
+      await sw.click();
+      const flipped = before === "true" ? "false" : "true";
+      await page.reload({ waitUntil: "load" });
+      await page.getByRole("switch", { name: "Descontar sesión si no asiste" }).waitFor();
+      assert((await page.getByRole("switch", { name: "Descontar sesión si no asiste" }).getAttribute("aria-checked")) === flipped, "el toggle no persistió tras recargar");
+      await page.getByText("PRO de prueba activo").first().waitFor();
+    }],
+  ]);
+
+  // k. Cliente Inicio
+  await caseRun(browser, "k. cliente Inicio: saludo, paquete, meta, racha, mensaje con corazón, sesiones", IPHONE, "k", async (page) => {
+    await goto(page, "/c/");
+    await page.getByText("Hola, Valeria").first().waitFor();
+    for (const t of ["Paquete pagado", "₡45.000", "Tu meta", "5 de 8 sesiones", "Racha de 5", "Tus sesiones", "Te falta agendar"]) {
+      await page.getByText(t, { exact: false }).first().waitFor();
+    }
+    const heart = page.getByRole("button", { name: /corazón$/ }).first();
+    const a = await heart.getAttribute("aria-label");
+    await heart.click();
+    const b = await page.getByRole("button", { name: /corazón$/ }).first().getAttribute("aria-label");
+    assert(a !== b, `el corazón no alterna: ${a} → ${b}`);
   });
 
-  // ad. Offline: "El video necesita internet" y ningún iframe.
-  await caseRun(browser, "ad. offline: 'Ver video' → 'El video necesita internet' y sin iframe", IPHONE, "ad", async (page, ctx) => {
-    await openAnaPublicRoutines(page);
-    const row = videoRow(page, libName("Dumbbell_Lunges"));
-    await howTo(row);
-    const btn = videoBtn(row);
-    await btn.waitFor();
+  // l. Agendar
+  await caseSteps(browser, IPHONE, "l", [
+    ["l1. agendar: elegir día y hora, 'Confirmar sesión' → vuelve a Inicio con la sesión", async (page) => {
+      await goto(page, "/c/");
+      await page.getByText("Hola, Valeria").first().waitFor();
+      const sessionsBefore = await page.locator("ol > li").count();
+      await page.getByRole("link", { name: /Agendar/ }).first().click();
+      await page.waitForURL(/\/c\/agendar\/$/);
+      await page.getByRole("radiogroup", { name: "Espacios libres" }).getByRole("radio").first().click();
+      await page.getByRole("button", { name: "Confirmar sesión" }).click();
+      await page.waitForURL(/\/c\/$/);
+      await page.getByText("Hola, Valeria").first().waitFor();
+      const sessionsAfter = await page.locator("ol > li").count();
+      assert(sessionsAfter === sessionsBefore + 1, `sesiones: antes ${sessionsBefore}, después ${sessionsAfter}`);
+    }],
+    ["l2. ya no dice 'Te falta agendar'", async (page) => {
+      const n = await page.getByText("Te falta agendar").count();
+      const txt = n ? await page.getByText("Te falta agendar").first().innerText() : "";
+      notes.push(`l2 texto restante: ${txt || "(ninguno)"}`);
+      assert(n === 0, `todavía dice: "${txt}"`);
+    }],
+  ]);
+
+  // m. Botón "+"
+  await caseSteps(browser, IPHONE, "m", [
+    ["m1. '+' abre 'Agendar sesión' y 'Pagar o renovar'; 'Pagar o renovar' lleva a /c/paquete/", async (page) => {
+      await goto(page, "/c/");
+      await page.getByRole("button", { name: "Agendar o pagar" }).click();
+      await page.getByRole("link", { name: "Agendar sesión" }).waitFor();
+      await page.getByRole("link", { name: "Pagar o renovar" }).waitFor();
+      await page.getByRole("link", { name: "Pagar o renovar" }).click();
+      await page.waitForURL(/\/c\/paquete\/$/);
+      await page.getByRole("heading", { name: "Tu paquete" }).waitFor();
+    }],
+  ]);
+
+  // n. Paquete
+  await caseSteps(browser, IPHONE, "n-card", [
+    ["n1. elegir 12 sesiones, 'Pagar ₡60.000' → pago aprobado y paquete nuevo", async (page) => {
+      await goto(page, "/c/paquete/");
+      await page.getByRole("radio", { name: /^12 sesiones/ }).click();
+      await page.getByRole("button", { name: /^Pagar ₡60\.000$/ }).click();
+      await page.getByText("Pago aprobado. Tu paquete nuevo ya está activo.").waitFor();
+      const pkgTxt = await page.getByText(/0 de \d+ sesiones/).first().innerText();
+      notes.push(`n1 paquete nuevo tras pagar 12 sesiones: "${pkgTxt}"`);
+      assert(/0 de (12|15) sesiones/.test(pkgTxt), `paquete nuevo: "${pkgTxt}"`);
+    }],
+  ]);
+  await caseSteps(browser, IPHONE, "n-sinpe", [
+    ["n2. SINPE con referencia → 'esperando que Andrés lo confirme' y no deja pagar de nuevo", async (page) => {
+      await goto(page, "/c/paquete/");
+      await page.getByRole("button", { name: "Pagar por SINPE en su lugar" }).click();
+      await page.getByPlaceholder("Ej. 123456").fill("REF123456");
+      await page.getByRole("button", { name: "Ya hice el SINPE", exact: true }).click();
+      await page.getByText("esperando que Andrés lo confirme").waitFor();
+      assert((await page.getByRole("button", { name: "Ya hice el SINPE", exact: true }).count()) === 0, "se puede volver a enviar el SINPE");
+      assert((await page.getByRole("button", { name: /^Pagar ₡/ }).count()) === 0, "se ofrece pagar de nuevo");
+      await page.reload({ waitUntil: "load" });
+      await page.getByText("esperando que Andrés lo confirme").waitFor();
+      assert((await page.getByRole("button", { name: /^Pagar ₡/ }).count()) === 0, "tras recargar se puede pagar de nuevo");
+    }],
+  ]);
+  await caseSteps(browser, IPHONE, "n-extra", [
+    ["n3. 'Sumar 1' suma una sesión al paquete", async (page) => {
+      await goto(page, "/c/paquete/");
+      await page.getByRole("button", { name: "Sumar 1", exact: true }).click();
+      await page.getByRole("button", { name: "Sí, sumar", exact: true }).click();
+      await page.getByText("Listo. Sumaste 1 sesión extra a tu paquete.").waitFor();
+      await page.getByText("de 9 sesiones").first().waitFor();
+    }],
+  ]);
+
+  // o. Rutinas del cliente: video solo al tocar (spec v5: el iframe se crea al tocar "Ver video")
+  const openTrenInferior = async (page) => {
+    const sec = page.locator("section", { has: page.getByRole("button", { name: /Tren inferior/ }) }).first();
+    await sec.getByRole("button", { name: /Tren inferior/ }).click();
+    await page.locator('[aria-expanded="true"]', { hasText: "Tren inferior" }).waitFor();
+    return sec;
+  };
+  await caseSteps(browser, IPHONE, "o", [
+    ["o1. 'Cómo hacerlo' muestra pasos; antes de tocar no hay iframes ni requests a YouTube", async (page) => {
+      await goto(page, "/c/rutinas/");
+      const sec = await openTrenInferior(page);
+      await sec.getByRole("button", { name: /Cómo hacerlo/ }).first().click();
+      await sec.locator("ol").first().waitFor();
+      assert((await page.locator("iframe").count()) === 0, "hay iframes antes de tocar 'Ver video'");
+      assert(ytCount("o") === 0, `hubo ${ytCount("o")} requests a YouTube antes de tocar`);
+    }],
+    ["o2. un toque en 'Ver video' crea el iframe youtube-nocookie (spec v5)", async (page) => {
+      const sec = page.locator("section", { has: page.getByRole("button", { name: /Tren inferior/ }) }).first();
+      await sec.getByRole("button", { name: /^Ver video/ }).first().click();
+      await page.waitForTimeout(400);
+      const n = await sec.locator("iframe").count();
+      assert(n > 0, `tras tocar 'Ver video' no hay iframe; aparece otro botón 'Ver video de …' (iframes: ${n})`);
+    }],
+    ["o3. el iframe tiene src youtube-nocookie, title, allow, loading y allowFullScreen", async (page) => {
+      const sec = page.locator("section", { has: page.getByRole("button", { name: /Tren inferior/ }) }).first();
+      const frame = sec.locator("iframe").first();
+      await frame.waitFor({ state: "attached" });
+      const src = (await frame.getAttribute("src")) ?? "";
+      assert(src.startsWith("https://www.youtube-nocookie.com/embed/"), `src del iframe = ${src}`);
+      assert(/picture-in-picture/.test((await frame.getAttribute("allow")) ?? ""), "falta allow picture-in-picture");
+      assert((await frame.getAttribute("loading")) === "lazy", "el iframe no es loading=lazy");
+      assert((await frame.getAttribute("allowfullscreen")) !== null, "falta allowFullScreen");
+      assert(((await frame.getAttribute("title")) ?? "").startsWith("Video: "), "el title no tiene el nombre del ejercicio");
+    }],
+  ]);
+  await caseRun(browser, "o4. sin conexión: 'El video necesita internet' y ningún iframe", IPHONE, "o4", async (page, ctx) => {
+    await goto(page, "/c/rutinas/");
+    const sec = await openTrenInferior(page);
     await ctx.setOffline(true);
-    await btn.click();
+    await sec.getByRole("button", { name: /^Ver video/ }).first().click();
     await page.getByText("El video necesita internet", { exact: true }).waitFor();
-    assert((await row.locator("iframe").count()) === 0, "se creó un iframe estando offline");
-    assert(ytRequests.filter((r) => r.label === "ad").length === 0, "hubo request a YouTube estando offline");
+    assert((await page.locator("iframe").count()) === 0, "se creó un iframe estando offline");
+    assert(ytCount("o4") === 0, "hubo requests a YouTube estando offline");
   });
 
-  // ae. Service worker: caché solo del mismo origen; sin requests a ytimg/googlevideo en toda la suite.
-  await caseRun(browser, "ae. service worker no cachea nada fuera del origen; caches revisado", IPHONE, "ae", async (page) => {
-    await openAnaPublicRoutines(page);
-    const row = videoRow(page, libName("Dumbbell_Lunges"));
-    await howTo(row);
-    await videoBtn(row).click();
-    await row.locator("iframe").waitFor({ state: "attached" });
-    const cache = await page.evaluate(async () => {
-      const sw = navigator.serviceWorker ? await navigator.serviceWorker.ready.then(() => true, () => false) : false;
-      const keys = await caches.keys();
-      const urls = [];
-      for (const k of keys) for (const r of await (await caches.open(k)).keys()) urls.push(r.url);
-      return { sw, keys, urls };
+  // p. Medidas
+  await caseRun(browser, "p. Medidas: 5 gráficos con primer y último valor", IPHONE, "p", async (page) => {
+    await goto(page, "/c/medidas/");
+    const expected = {
+      Peso: ["78,9", "72,4"],
+      Cintura: ["88", "81"],
+      Pecho: ["96", "98"],
+      Brazo: ["32,5", "34,5"],
+      Muslo: ["56", "57"],
+    };
+    for (const [label, [first, last]] of Object.entries(expected)) {
+      await page.getByRole("heading", { name: label, exact: true }).waitFor();
+      const chart = page.locator(`[aria-label^="${label}:"]`).first();
+      const al = (await chart.getAttribute("aria-label")) ?? "";
+      assert(al.includes(first) && al.includes(last), `${label}: aria-label = "${al}"`);
+    }
+  });
+
+  // q. Ajustes del cliente
+  await caseSteps(browser, IPHONE, "q", [
+    ["q1. toggle 'Recordatorios de pago' persiste tras recargar", async (page) => {
+      await goto(page, "/c/ajustes/");
+      const sw = page.getByRole("switch", { name: "Recordatorios de pago" });
+      const before = await sw.getAttribute("aria-checked");
+      await sw.click();
+      await page.reload({ waitUntil: "load" });
+      const after = await page.getByRole("switch", { name: "Recordatorios de pago" }).getAttribute("aria-checked");
+      assert(after !== before, `no persistió: antes ${before}, después ${after}`);
+    }],
+    ["q2. 'Mi paquete' lleva a /c/paquete/", async (page) => {
+      await goto(page, "/c/ajustes/");
+      await page.getByText("Mi paquete", { exact: true }).click();
+      await page.waitForURL(/\/c\/paquete\/$/);
+    }],
+  ]);
+
+  // r. Modo Demo
+  {
+    let dateBefore = "";
+    let confirmBefore = -1;
+    await caseSteps(browser, IPHONE, "r", [
+      ["r1. Demo '+7 días' cambia la fecha del panel", async (page) => {
+        await openPanel(page);
+        dateBefore = await page.locator("header p").first().innerText();
+        await openDemoSheet(page);
+        await demoDialog(page).getByRole("button", { name: "+7 días", exact: true }).click();
+        await page.getByText(/^Hoy es /).first().waitFor();
+        await closeDemo(page);
+        const after = await page.locator("header p").first().innerText();
+        assert(after !== dateBefore, `la fecha no cambió: ${dateBefore}`);
+      }],
+      ["r2. 'Simular SINPE recibido' agrega un SINPE por confirmar", async (page) => {
+        await openPanel(page);
+        confirmBefore = await page.getByRole("button", { name: "Confirmar", exact: true }).count();
+        await openDemoSheet(page);
+        await demoDialog(page).getByRole("button", { name: "Simular SINPE recibido", exact: true }).click();
+        await page.getByText(/reportó un SINPE de/).first().waitFor();
+        await closeDemo(page);
+        await openPanel(page);
+        const n = await page.getByRole("button", { name: "Confirmar", exact: true }).count();
+        assert(n === confirmBefore + 1, `Confirmar: antes ${confirmBefore}, después ${n}`);
+      }],
+      ["r3. 'Simular cobro con tarjeta' muestra un toast", async (page) => {
+        await openDemoSheet(page);
+        await demoDialog(page).getByRole("button", { name: "Simular cobro con tarjeta", exact: true }).click();
+        await page.getByText(/Cobro de ₡|No hay clientes por cobrar con tarjeta/).first().waitFor();
+        await closeDemo(page);
+      }],
+      ["r4. 'Restablecer datos de ejemplo' vuelve al estado inicial", async (page) => {
+        await openDemoSheet(page);
+        await demoDialog(page).getByRole("button", { name: "Restablecer datos de ejemplo", exact: true }).click();
+        await demoDialog(page).getByRole("button", { name: "Sí, restablecer", exact: true }).click();
+        await page.waitForURL(/\/PayCoach\/?$/, { timeout: 5000 });
+        await openPanel(page);
+        const after = await page.locator("header p").first().innerText();
+        assert(after === dateBefore, `fecha tras restablecer: "${after}", inicial: "${dateBefore}"`);
+        const n = await page.getByRole("button", { name: "Confirmar", exact: true }).count();
+        assert(n === confirmBefore, `Confirmar tras restablecer: ${n}, inicial: ${confirmBefore}`);
+      }],
+      ["r5. 'Ver como' → Daniel abre el portal del cliente", async (page) => {
+        await openPanel(page);
+        await openDemoSheet(page);
+        await demoDialog(page).getByRole("button", { name: "Cliente: Daniel Quesada", exact: true }).click();
+        await page.waitForURL(/\/c\/$/);
+        await page.getByText("Hola, Daniel").first().waitFor();
+      }],
+    ]);
+  }
+
+  // s. Token inválido
+  await caseRun(browser, "s. link del cliente con ?token= inválido → 'Este enlace no es válido'", IPHONE, "s", async (page) => {
+    await goto(page, "/c/?token=token-inventado-123");
+    await page.getByText("Este enlace no es válido").waitFor();
+  });
+
+  // s2. Los datos de ejemplo se guardan al cargar: el link del cliente y el editor sobreviven a recargar.
+  await caseRun(browser, "s2. sin tocar nada: el link del cliente del detalle y 'Editar' rutina funcionan tras recargar", IPHONE, "s2", async (page) => {
+    await goto(page, "/t/clientes/");
+    await page.getByText("Valeria Mora").first().click();
+    await page.waitForURL(/\/t\/cliente\//);
+    const link = (await page.getByText(/\/c\/\?token=/).first().textContent()).trim();
+    const editHref = await page.getByRole("link", { name: /Editar/ }).first().getAttribute("href");
+    await page.reload({ waitUntil: "load" });
+    await page.goto(link, { waitUntil: "load" });
+    await page.getByText("Hola, Valeria").first().waitFor();
+    await page.goto(absUrl(editHref).href, { waitUntil: "load" });
+    await page.getByText("No encontramos esa rutina").waitFor({ state: "detached", timeout: 1500 }).catch(() => {});
+    const missing = await page.getByText("No encontramos esa rutina").count();
+    assert(missing === 0, "el editor no encontró la rutina después de recargar");
+    await page.locator('input[value="Tren superior A"], input[value="Tren inferior"]').first().waitFor();
+  });
+
+  // t. PWA
+  await caseSteps(browser, IPHONE, "t", [
+    ["t1. manifest: name 'Flexivo', theme_color #07151C, íconos 192/512 responden 200", async (page) => {
+      await goto(page, "/");
+      const link = await page.locator('link[rel="manifest"]').count();
+      assert(link === 1, `link rel=manifest: ${link}`);
+      const res = await page.request.get(`${BASE}/manifest.webmanifest`);
+      assert(res.status() === 200, `manifest HTTP ${res.status()}`);
+      const m = await res.json();
+      assert(m.name === "Flexivo", `name = ${m.name}`);
+      assert(String(m.theme_color).toLowerCase() === "#07151c", `theme_color = ${m.theme_color}`);
+      for (const size of ["192x192", "512x512"]) {
+        const icon = m.icons.find((i) => i.sizes === size);
+        assert(icon, `falta ícono ${size}`);
+        const r = await page.request.get(absUrl(icon.src).href);
+        assert(r.status() === 200, `ícono ${size} HTTP ${r.status()}`);
+      }
+    }],
+    ["t2. sw.js con CACHE_VERSION v6 y service worker registrado", async (page) => {
+      const sw = await page.request.get(`${BASE}/sw.js`);
+      const body = await sw.text();
+      assert(/CACHE_VERSION\s*=\s*"v6"/.test(body), "sw.js no tiene CACHE_VERSION v6");
+      await goto(page, "/t/");
+      await page.getByText("Cobrado en").first().waitFor();
+      const ok = await page.evaluate(async () => {
+        for (let i = 0; i < 30; i++) {
+          const r = await navigator.serviceWorker.getRegistration();
+          if (r) return true;
+          await new Promise((res) => setTimeout(res, 200));
+        }
+        return false;
+      });
+      assert(ok, "no hay service worker registrado tras 6 s");
+    }],
+    ["t3. título del documento contiene 'Flexivo' (portada, panel, portal)", async (page) => {
+      for (const path of ["/", "/t/", "/c/"]) {
+        await goto(page, path);
+        await page.waitForLoadState("load");
+        const t = await page.title();
+        assert(t.includes("Flexivo"), `${path}: título "${t}"`);
+      }
+    }],
+  ]);
+
+  // u. Zonas táctiles ≥ 44 px
+  for (const path of ["/t/", "/t/clientes/", "/c/", "/c/agendar/", "/c/paquete/"]) {
+    await caseRun(browser, `u. zonas táctiles ≥ 44 px en ${path}`, IPHONE, `u${path}`, async (page) => {
+      await goto(page, path);
+      await page.waitForLoadState("load");
+      await page.waitForTimeout(400);
+      const small = await page.evaluate(measureTargets);
+      notes.push(`u ${path}: ${small.length} elementos < 44 px${small.length ? " → " + small.map((s) => `"${s.text}" (${s.tag} ${s.h}px)`).join("; ") : ""}`);
+      assert(small.length === 0, `${small.length} elementos < 44 px: ${small.slice(0, 6).map((s) => `"${s.text}" (${s.tag} ${s.h}px)`).join("; ")}`);
     });
-    console.log(`NOTE ae: service worker=${cache.sw}; caches=${JSON.stringify(cache.keys)}; entradas=${cache.urls.length}`);
-    const foreign = cache.urls.filter((u) => new URL(u).origin !== ORIGIN || YT_HOST.test(new URL(u).hostname));
-    assert(foreign.length === 0, `caché fuera del origen o de YouTube: ${foreign.slice(0, 3).join(", ")}`);
-  });
+  }
 
-  await check("ae. toda la suite: ninguna request a ytimg/googlevideo; a YouTube solo en aa, ab-ac o ae", async () => {
-    const bad = ytRequests.filter((r) => /ytimg|googlevideo|ggpht/.test(r.host) || !["aa", "ab-ac", "ae"].includes(r.label));
-    assert(bad.length === 0, `requests no permitidas: ${bad.slice(0, 5).map((r) => `[${r.label}] ${r.host} (${r.type})`).join(", ")}`);
-    console.log(`NOTE ae: requests a YouTube registradas=${ytRequests.length} (todas tras tocar 'Ver video')`);
-  });
+  // v. Sin desborde horizontal a 390 y 360 px en todas las pantallas
+  for (const [label, dev, w] of [["v390", W390, 390], ["v360", W360, 360]]) {
+    await caseRun(browser, `v. sin desborde horizontal a ${w} px en todas las pantallas`, dev, label, async (page) => {
+      await goto(page, "/t/clientes/");
+      await page.getByText("Clientes", { exact: true }).first().waitFor();
+      const href = await clientLinks(page).first().getAttribute("href");
+      const vid = new URL(absUrl(href)).searchParams.get("id");
+      const routes = [
+        "/", "/t/", "/t/notificaciones/", "/t/clientes/", "/t/clientes/nuevo/", `/t/cliente/?id=${vid}`,
+        "/t/favoritas/", `/t/rutina/?cliente=${vid}`, "/t/biblioteca/", "/t/ajustes/", "/t/ajustes/paquetes/",
+        "/t/ajustes/mensajes/", "/t/reporte/", "/c/", "/c/rutinas/", "/c/medidas/", "/c/ajustes/", "/c/agendar/", "/c/paquete/",
+      ];
+      const bad = [];
+      for (const r of routes) {
+        await goto(page, r);
+        await page.waitForLoadState("load");
+        await page.waitForTimeout(350);
+        const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        if (over > 0) bad.push(`${r} (+${over}px)`);
+      }
+      assert(bad.length === 0, `desborde en: ${bad.join(", ")}`);
+    });
+  }
 
-  // o. Errores de consola y excepciones de todos los casos.
-  // Ruido offline conocido: el <Link> de Next precarga rutas no cacheadas y falla sin red (no afecta la UI).
-  const offlinePrefetch = allErrors.filter((e) => /^\[m\] .*(ERR_INTERNET_DISCONNECTED|ERR_FAILED)/.test(e));
-  if (offlinePrefetch.length) console.log(`NOTE o: ${offlinePrefetch.length} errores ERR_INTERNET_DISCONNECTED durante el caso m (prefetch de Next sin red), no se cuentan`);
-  const real = allErrors.filter((e) => !/favicon/i.test(e) && !offlinePrefetch.includes(e));
-  const favicon404 = allErrors.filter((e) => /favicon/i.test(e));
-  if (favicon404.length) console.log(`NOTE o: ${favicon404.length} 404 de favicon (se ignoran: el sitio no define favicon.ico, el ícono va por <link rel="icon">)`);
-  results.push({ name: "o. sin pageerror ni console.error", ok: real.length === 0 });
-  console.log(`${real.length === 0 ? "PASS" : "FAIL"} o. sin pageerror ni console.error${real.length ? ` (${real.length})` : ""}`);
+  // w. Consola, página y HTTP ≥ 400
+  // Ruido conocido: el prefetch de Next sin red y el favicon no cuentan (el sitio no define favicon.ico).
+  const real = allErrors.filter((e) => !/favicon/i.test(e));
+  const favicon = allErrors.length - real.length;
+  if (favicon) notes.push(`w: ${favicon} 404 de favicon ignorados`);
+  results.push({ name: "w. sin pageerror, console.error ni HTTP ≥ 400", ok: real.length === 0 });
+  console.log(`${real.length === 0 ? "PASS" : "FAIL"} w. sin pageerror, console.error ni HTTP ≥ 400${real.length ? ` (${real.length})` : ""}`);
   for (const e of real) console.log(`   - ${e}`);
+
+  // YouTube: ninguna request fuera del caso o (que solo toca 'Ver video')
+  const stray = ytRequests.filter((r) => r.label !== "o");
+  results.push({ name: "x. ninguna request a YouTube fuera de 'Ver video'", ok: stray.length === 0 });
+  console.log(`${stray.length === 0 ? "PASS" : "FAIL"} x. ninguna request a YouTube fuera de 'Ver video'${stray.length ? ` (${stray.length})` : ""}`);
+  for (const n of notes) console.log(`NOTE ${n}`);
 } finally {
   await browser.close();
 }

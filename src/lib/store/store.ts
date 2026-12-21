@@ -90,7 +90,15 @@ function save(s: StoreState): void {
 export function db(): StoreState {
   if (state) return state;
   const raw = getStorage()?.getItem(STORAGE_KEY);
-  state = (raw ? deserialize(raw) : null) ?? buildSeed(new Date());
+  const loaded = raw ? deserialize(raw) : null;
+  if (loaded) {
+    state = loaded;
+  } else {
+    // Semilla nueva: se guarda de una vez para que ids y tokens (link del cliente, rutinas)
+    // sigan siendo los mismos al recargar.
+    state = buildSeed(new Date());
+    save(state);
+  }
   return state;
 }
 

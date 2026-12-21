@@ -123,7 +123,7 @@ function ExerciseItem({ ex }: { ex: RoutineExercise }) {
       )}
       {panel === "video" && ex.video && (
         <div className="mt-3">
-          <YouTubeEmbed video={ex.video} exerciseName={ex.name} />
+          <YouTubeEmbed video={ex.video} exerciseName={ex.name} startOnMount />
         </div>
       )}
     </li>
