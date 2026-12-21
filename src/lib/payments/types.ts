@@ -1,31 +1,28 @@
 // Capa propia de pagos: una interfaz interna con un adaptador por pasarela.
 // Si Tilopay u ONVO cambian condiciones, se cambia el adaptador, no la app.
 // En la demo solo existe MockGatewayProvider (modelo marketplace estilo ONVO, simulado).
+//
+// v6 (Flexivo): se cobra UNA vez por paquete (o sesión extra) a la tarjeta guardada del
+// cliente. No hay suscripciones mensuales. La tarjeta vive en la pasarela; nosotros solo
+// guardamos los últimos 4 dígitos para mostrarlos.
 
-import type { Client, Colones, Plan, Trainer } from "@/lib/domain/types";
+import type { Client, Colones, PaymentKind, Trainer } from "@/lib/domain/types";
 
-export type GatewayMethod = "card" | "sinpe";
+export type GatewayMethod = "card";
 
-export interface CheckoutInput {
+export interface ChargeInput {
   trainer: Trainer;
   client: Client;
   amountCRC: Colones;
-  method: GatewayMethod;
+  kind: PaymentKind;
+  /** "Paquete de 8 sesiones - Andrés" */
   description: string;
-  /** URL absoluta o relativa a la que vuelve el cliente tras pagar. */
-  returnUrl: string;
+  /** ID del Payment interno que este cargo liquida (viaja como metadata y vuelve en el webhook). */
+  paymentId: string;
 }
 
-export interface CheckoutSession {
-  sessionId: string;
-  /** Ruta a la página de checkout de la pasarela (en la demo, /mock-gateway/checkout/[sessionId]). */
-  checkoutUrl: string;
-}
-
-export interface SubscriptionInput {
-  trainer: Trainer;
-  client: Client;
-  plan: Plan;
+export interface ChargeResult {
+  chargeId: string;
 }
 
 export type WebhookEventType = "payment.succeeded" | "payment.failed";
@@ -35,13 +32,12 @@ export interface WebhookEvent {
   id: string;
   type: WebhookEventType;
   data: {
-    sessionId: string;
+    chargeId: string;
+    paymentId: string;
     merchantAccountId: string;
     clientId: string;
     amountCRC: Colones;
     method: GatewayMethod;
-    /** ID de cargo o referencia SINPE de la pasarela. */
-    reference: string;
     gatewayFeeCRC: Colones;
     platformFeeCRC: Colones;
   };
@@ -56,8 +52,11 @@ export class InvalidSignatureError extends Error {
 
 export interface PaymentProvider {
   readonly name: string;
-  createCheckout(input: CheckoutInput): Promise<CheckoutSession>;
-  createSubscription(input: SubscriptionInput): Promise<{ subscriptionId: string; customerId: string }>;
+  /**
+   * Cobra a la tarjeta guardada del cliente "en nombre de" la cuenta conectada del coach.
+   * La confirmación llega aparte, por webhook firmado (como en una pasarela real).
+   */
+  createCharge(input: ChargeInput): Promise<ChargeResult>;
   /**
    * Verifica la firma sobre el cuerpo crudo y devuelve el evento.
    * Rechaza con InvalidSignatureError si la firma no calza.

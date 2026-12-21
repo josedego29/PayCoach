@@ -290,3 +290,143 @@ el cliente la ve en su pestaña Rutinas. Todo en el navegador, guardado en el di
   canal, título, ejercicio).
 - **Service worker**: no cachear nada de YouTube (solo mismo origen).
 - `STORAGE_VERSION` → 4 (`paycoach-demo-v4`); `CACHE_VERSION` → `v4`.
+
+## v6 — Flexivo (rediseño de Claude Design)
+
+La app ahora se llama **Flexivo** ("MOVE. MANAGE. EVOLVE."). Fuente visual: el canvas de
+Claude Design (16 pantallas de 390 px). Fuente de producto: el documento "Flexivo: traspaso del
+diseño a Claude Code". Ninguno de los dos se sube al repo (son material de trabajo de Diego);
+referencias locales para los agentes en el scratchpad de la sesión (`flexivo/clean/*.html` =
+código de cada pantalla sin fuentes, `flexivo/shots/*.png` = captura de cada pantalla).
+**Se adapta el diseño a componentes propios; no se pega el HTML del canvas.**
+
+El repo y la URL de GitHub Pages siguen siendo `PayCoach` (Diego ya compartió el link). Cambia
+solo el nombre visible, el `<title>` y el manifest.
+
+### Decisiones de producto (cerradas por el cliente)
+
+- Se vende por **paquete de sesiones** con **un solo cobro** (tarjeta guardada o SINPE). No hay
+  mensualidad ni suscripción.
+- El **cliente agenda solo** en los espacios libres del coach. Agendar no descuenta; descuenta
+  asistir (o faltar, si el ajuste "Descontar sesión si no asiste" está activo para ese cliente).
+- La **racha cuenta sesiones asistidas** del paquete actual, no días. Barra de N segmentos.
+- El **coach valida la asistencia** ("Asistió" / "No asistió") en su agenda y en Notificaciones.
+  La marca se corrige tocando su ícono.
+- **Mensajes**: banco de felicitaciones y recordatorios; la app sugiere y el coach toca "Enviar"
+  (simulado: el cliente lo ve en su Inicio). Mensajes propios = PRO.
+- **Cobro vencido**: avisos en la app y, si el coach lo tiene activo, WhatsApp (solo se muestra
+  como ejemplo en Notificaciones; no se envía nada).
+- **Coach**: filtros Al día / Pendiente / Vencido; rutinas favoritas; crear ejercicios;
+  notificaciones de pagos y deudas; tarjeta Flexivo PRO (propuesta, simulada).
+
+### Supuestos tomados (preguntas abiertas del traspaso; no bloquean)
+
+Precios de ejemplo del diseño; una falta descuenta según el ajuste (por defecto: sí); espacios
+libres fijos (6:00, 7:30, 9:00, 10:30, 16:00, 17:30, lunes a sábado) sin pantalla para editarlos;
+no se puede cancelar ni reprogramar; la renovación entra directo (sin aprobación del coach); la
+pregunta de asistencia aparece 10 min después de terminar (configurable); PRO = "Probalo gratis"
+activa una prueba simulada.
+
+### Qué se conserva del demo anterior (con el estilo nuevo)
+
+Biblioteca de 104 ejercicios (con buscador, filtros por músculo y equipo, íconos propios sin
+fotos), videos de YouTube (v5, mismas reglas), editor de rutinas, link del cliente, pasarela
+simulada con webhook firmado e idempotencia, SINPE con confirmación del coach (sin doble pago),
+CSV del mes, nuevo cliente, PWA instalable y sin conexión, modo Demo con reinicio.
+
+**Se quita**: mensualidades, recordatorios automáticos por cron, bandeja de WhatsApp simulada,
+página de checkout de la pasarela (el cobro es a la tarjeta guardada, en un toque), selector de
+entrenador/cliente en la portada (la demo es Andrés y su cliente Valeria; el modo Demo permite
+ver como otro cliente), plan gratis/pagado por cantidad de clientes.
+
+### Rutas (export estático; parámetros por query, sin segmentos dinámicos)
+
+| Ruta | Pantalla del diseño |
+|---|---|
+| `/` | Portada animada → `/t/` o `/c/` |
+| `/t/` | Coach-Panel (campana → `/t/notificaciones/`) |
+| `/t/notificaciones/` | Coach-Notificaciones |
+| `/t/clientes/` | Coach-Clientes (filtros; botón "Nuevo cliente" → `/t/clientes/nuevo/`) |
+| `/t/clientes/nuevo/` | (sin pantalla en el diseño) nuevo cliente con paquete inicial |
+| `/t/cliente/?id=` | Coach-Cliente-Detalle |
+| `/t/favoritas/?cliente=` | Coach-Favoritas ("Asignar a [cliente]", "Editar", "Crear rutina nueva") |
+| `/t/rutina/?cliente=&id=` · `/t/rutina/?favorita=` | Coach-Rutina-Editor (la biblioteca se abre como hoja de pantalla completa dentro del editor, para no perder lo no guardado) |
+| `/t/biblioteca/` | Coach-Biblioteca para explorar, crear ejercicios y pegar links de YouTube |
+| `/t/ajustes/` | Coach-Ajustes y PRO (+ enlaces a Paquetes, Mensajes, Reporte, Biblioteca) |
+| `/t/ajustes/paquetes/` | (sin pantalla) paquetes que vende el coach y precio de sesión extra |
+| `/t/ajustes/mensajes/` | (sin pantalla) banco de mensajes; agregar propios con PRO |
+| `/t/reporte/` | (sin pantalla) total del mes y CSV |
+| `/c/` (`?token=` opcional: fija el cliente activo) | Cliente-Inicio |
+| `/c/rutinas/` · `/c/medidas/` · `/c/ajustes/` | Cliente-Rutinas / Medidas / Ajustes |
+| `/c/agendar/` | Cliente-Agendar |
+| `/c/paquete/` | Cliente-Plan (comprar o renovar, meta, sesión extra) |
+
+Se borran `/coach/`, `/cliente/`, `/pasarela/`, `/demo/whatsapp/`, `/t/planes/`.
+
+### Sistema visual
+
+Tokens del traspaso, definidos una vez en `globals.css` como variables y expuestos a Tailwind.
+El tema se elige por atributo en el contenedor: `data-theme="coach"` (azul marino) o
+`data-theme="cliente"` (verde azulado). Mismos nombres de token en ambos temas.
+
+| Token | Coach | Cliente |
+|---|---|---|
+| bg | #07151C | #0B3A46 |
+| surface | #0E232C | #10495A |
+| surface2 | #0B2A33 | #0D4150 |
+| nav (barra inferior) | #07151C | #082C36 |
+| line | #1B3A46 | #1D6577 |
+| ink | #EAF6F7 | #F2FBFB |
+| muted | #8FB0B8 | #A9CBD1 |
+| accent | #1CC9C6 (texto acento #5BE6E2; texto sobre acento #032A2E) | #4FE0DC |
+| avatar | — | #13596B |
+| warn / neg | #F6C766 / #FF9A92 | igual |
+| chart | #1FAFAD | #1FAFAD |
+
+Tipografía: **Space Grotesk** (títulos y cifras) e **Inter** (resto), con `next/font/google`
+(se descargan al compilar y se sirven desde el sitio). Zonas táctiles ≥ 44 px. Sin emoji ni
+fotos. Logo: `public/brand/flexivo-logo.png` (horizontal) y `public/brand/flexivo-symbol.png`
+(la F); íconos de la PWA generados con la F sobre #07151C. Mascota de la meta: SVG propio.
+
+Las pantallas del demo que no están en el diseño (nuevo cliente, paquetes, mensajes, reporte,
+biblioteca suelta, detalle de ejercicio con video) usan los mismos componentes y tokens.
+
+### Datos de ejemplo (relativos a la fecha del dispositivo al cargar o reiniciar)
+
+Coach **Andrés** (SINPE 8888-0000). Clientes (8): Valeria Mora (8 ses., ₡45.000, 5 de 8, al día,
+Bajar grasa, tarjeta ••4417, rutinas Tren superior A lunes 3 ejercicios y Tren inferior jueves 5);
+Daniel Quesada (12, ₡60.000, 7 de 12, al día); Mariana Solís (8, ₡45.000, 2 de 8, al día);
+Lucía Campos (8, ₡45.000, 8 de 8, renovó por SINPE por confirmar); José Pablo Vargas (12,
+₡60.000, 12 de 12, SINPE por confirmar); Esteban Rojas (8, ₡60.000, 8 de 8, vencido hace 2
+días); Carolina Araya (8, ₡35.000, 7 de 8, vence mañana); Andrea Jiménez (10, ₡55.000, 4 de 10,
+al día). Agenda de hoy: 6:00 Valeria (Pecho y espalda, 60), 7:30 Daniel (Pecho y tríceps, 60),
+9:00 Mariana (Cuerpo completo, 45), 17:30 Esteban (Espalda y bíceps, 60). Paquetes a la venta:
+8 ses. 2/sem 4 semanas ₡45.000 · 12 ses. 3/sem 4 semanas ₡60.000 · 10 ses. a tu ritmo
+8 semanas ₡55.000 · sesión extra ₡12.000. Favoritas: Tren superior A, Tren inferior, Cuerpo
+completo, Glúteos y core. Medidas de Valeria jul–dic (peso 78,9→72,4 kg; cintura 88→81;
+pecho 96→98; brazo 32,5→34,5; muslo 56→57). Mariana faltó ayer (sugerencia de recordatorio).
+
+**El total del Panel se calcula con los pagos guardados** (historial de compras de paquetes de
+estos 8 clientes), no es una cifra fija: el diseño muestra ₡1.185.000 con 22 clientes, que no
+cuadra con 8. Preferimos que la cifra sea coherente con la lista.
+
+### Modo Demo (píldora "Demo")
+
+Hoja inferior: Pagos (Simular cobro con tarjeta, Simular SINPE recibido), Pasar el tiempo (+1, +7,
++30 días), **Hora** (Hora real / Congelar a una hora, para presentar), **Ver como** (coach o un
+cliente), Restablecer datos de ejemplo. Toda pantalla con datos de ejemplo lo dice ("Datos de
+ejemplo").
+
+### Almacenamiento
+
+`STORAGE_VERSION` 6, clave `flexivo-demo-v6` (los datos v4 se ignoran). `CACHE_VERSION` del
+service worker `v6`.
+
+### Propiedad de archivos en v6
+
+- **Backend**: `src/lib/**` excepto los contratos; pruebas `src/lib/**/*.test.ts`.
+- **UI base y coach**: `src/app/globals.css`, `src/app/layout.tsx`, `src/app/manifest.ts`,
+  `src/app/page.tsx`, `src/app/t/**`, `src/components/**`, `public/**`.
+- **UI cliente**: `src/app/c/**` (usa los componentes de `src/components/**`; si necesita uno
+  nuevo compartido, lo crea en `src/app/c/_components/`).
+- **Verificación**: `e2e/**`.

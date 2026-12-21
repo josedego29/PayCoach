@@ -1,7 +1,11 @@
-// Contrato de dominio de PayCoach (demo). Lo define el agente de decisiones.
+// Contrato de dominio de Flexivo (demo, v6). Lo define el agente de decisiones.
 // No cambiar nombres ni formas sin acordarlo: UI y backend programan contra esto.
+//
+// v6 = rediseño Flexivo: se vende por PAQUETE DE SESIONES con un solo cobro (no mensualidad),
+// el cliente agenda en los espacios libres del coach, el coach marca asistencia, la racha
+// cuenta sesiones asistidas, banco de mensajes del coach, rutinas favoritas, notificaciones.
 
-/** Montos en colones enteros. El colón no usa céntimos en la práctica. */
+/** Montos en colones enteros. */
 export type Colones = number;
 
 /** Fecha de calendario en Costa Rica, formato YYYY-MM-DD. */
@@ -10,48 +14,93 @@ export type ISODate = string;
 /** Fecha y hora ISO 8601 completa. */
 export type ISODateTime = string;
 
-/**
- * Plan gratis: hasta 3 clientes, solo SINPE manual, recordatorios incluidos.
- * Plan pagado: clientes ilimitados, tarjeta y SINPE automático vía pasarela.
- * (Decisión del plan: separar por cantidad de clientes, no por funciones.)
- */
-export type TrainerTier = "free" | "paid";
+/** "HH:MM" 24 h, hora de Costa Rica. */
+export type HHMM = string;
 
-export const FREE_TIER_CLIENT_LIMIT = 3;
+/** 0 = domingo … 6 = sábado (como Date.getDay). */
+export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+
+// ---------- Coach ----------
 
 export interface Trainer {
   id: string;
   name: string;
-  /** Número SINPE Móvil personal, formato "8888-8888". Usado en SINPE manual. */
+  /** "Entrenador personal" */
+  title: string;
+  /** Número SINPE Móvil del coach, "8888-0000". Los clientes le pagan ahí. */
   sinpePhone: string;
-  tier: TrainerTier;
   /**
-   * ID de la cuenta conectada del entrenador en la pasarela (modelo marketplace).
-   * La plataforma cobra "en nombre de" esta cuenta: el dinero nunca pasa por nosotros.
-   * null en el plan gratis.
+   * ID de la cuenta conectada en la pasarela (modelo marketplace): el dinero va directo al coach.
+   * Simulado en la demo.
    */
-  merchantAccountId: string | null;
+  merchantAccountId: string;
 }
 
-/** monthly: mensualidad. sessions: paquete de N sesiones. */
-export type PlanKind = "monthly" | "sessions";
+/** Ajustes del coach (pantalla Ajustes y PRO). Se guardan en el almacén. */
+export interface TrainerSettings {
+  trainerId: string;
+  /** Minutos después de terminar la sesión para preguntar asistencia (diseño: 10). */
+  askAttendanceAfterMin: number;
+  /** Valor por defecto para clientes nuevos y para los que no tienen ajuste propio. */
+  deductOnNoShow: boolean;
+  /** Aviso por WhatsApp si el cliente no paga (después de los avisos en la app). */
+  whatsappOnOverdue: boolean;
+  /** Prueba de Flexivo PRO activada desde "Probalo gratis" / "Ver Flexivo PRO". Simulado. */
+  proTrial: boolean;
+  /** Horario fijo de espacios libres para que los clientes agenden. Diseño: 06:00, 07:30, 09:00, 10:30, 16:00, 17:30. */
+  freeSlotTimes: HHMM[];
+  /** Días de la semana en que atiende. Diseño: lunes a sábado. */
+  workDays: Weekday[];
+  /** Duración por defecto de cada sesión (60). */
+  sessionMinutes: number;
+}
 
-export interface Plan {
+// ---------- Paquetes ----------
+
+/** Paquete que el coach vende. Se cobra UNA sola vez al comprarlo o renovarlo. */
+export interface PackageOffer {
   id: string;
   trainerId: string;
-  name: string;
-  kind: PlanKind;
+  sessions: number;
+  /** Sesiones por semana; null = "a tu ritmo". */
+  perWeek: number | null;
+  /** Semanas de vigencia desde la compra. */
+  weeks: number;
   priceCRC: Colones;
-  /** Solo para kind = "sessions". */
-  sessionCount: number | null;
 }
 
+/** Precio de la "Sesión extra" (suma 1 sesión al paquete actual, cobro aparte). */
+export const EXTRA_SESSION_PRICE_DEFAULT: Colones = 12_000;
+
+export type Goal = "Bajar grasa" | "Ganar músculo" | "Tonificar";
+export const GOALS: Goal[] = ["Bajar grasa", "Ganar músculo", "Tonificar"];
+
 /**
- * card: cobro automático con tarjeta tokenizada en la pasarela.
- * sinpe_gateway: SINPE Móvil a la pasarela, confirmado por webhook.
- * sinpe_manual: SINPE al número del entrenador; el entrenador toca "Confirmar".
+ * Paquete comprado por un cliente. Un cliente tiene a lo sumo uno "activo" (el último).
+ * Las sesiones usadas se calculan con las asistencias: usadas = asistidas + faltas que descuentan.
  */
-export type PaymentMethod = "card" | "sinpe_gateway" | "sinpe_manual";
+export interface ClientPackage {
+  id: string;
+  trainerId: string;
+  clientId: string;
+  /** Copia de la oferta al comprar (si el coach cambia precios, esto no cambia). */
+  sessions: number;
+  perWeek: number | null;
+  priceCRC: Colones;
+  /** Sesiones extra sumadas a este paquete. */
+  extraSessions: number;
+  startDate: ISODate;
+  /** Último día válido. */
+  expiresOn: ISODate;
+  /** Pago que lo activó. */
+  paymentId: string;
+  /** pendiente_sinpe: el cliente reportó SINPE y falta que el coach confirme. */
+  state: "pagado" | "pendiente_sinpe";
+}
+
+// ---------- Clientes ----------
+
+export type PaymentMethod = "card" | "sinpe";
 
 export interface Client {
   id: string;
@@ -59,41 +108,74 @@ export interface Client {
   name: string;
   /** WhatsApp en formato E.164, p. ej. "+50688887777". */
   whatsapp: string;
-  planId: string;
-  /** Token no adivinable para el enlace del cliente /c/[accessToken]. Sin cuenta ni contraseña. */
+  /** Token no adivinable para la vista del cliente (/c/?token=). */
   accessToken: string;
+  goal: Goal;
   preferredMethod: PaymentMethod;
-  /** Plan mensual: último día cubierto por el pago. null si nunca ha pagado. */
-  paidThrough: ISODate | null;
-  /** Plan de sesiones: sesiones que le quedan. null en plan mensual. */
-  sessionsRemaining: number | null;
-  /** IDs de la pasarela. Nunca guardamos números de tarjeta. */
-  gatewayCustomerId: string | null;
-  gatewaySubscriptionId: string | null;
+  /** Últimos 4 de la tarjeta guardada en la pasarela (nunca el número). null si no tiene. */
+  cardLast4: string | null;
+  /** SINPE Móvil del cliente, "8888-0000" (para identificar sus pagos). */
+  sinpePhone: string;
+  /** Recordatorios de pago (ajuste del cliente). */
+  paymentReminders: boolean;
+  /** Ajuste propio "Descontar sesión si no asiste"; null = usa el del coach. */
+  deductOnNoShow: boolean | null;
   createdAt: ISODateTime;
 }
 
 /**
- * al_dia: cubierto por más de 3 días (o más de 1 sesión).
- * por_vencer: vence en 0 a 3 días (o queda 1 sesión).
- * vencido: paidThrough < hoy, nunca pagó, o 0 sesiones.
+ * al_dia: paquete pagado con sesiones disponibles y que no vence pronto.
+ * pendiente: vence en 0..DUE_SOON_DAYS días, le queda ≤ 1 sesión, o tiene un SINPE por confirmar.
+ * vencido: sin paquete, o el paquete venció o se terminó sin renovar.
  */
-export type ClientStatus = "al_dia" | "por_vencer" | "vencido";
+export type ClientStatus = "al_dia" | "pendiente" | "vencido";
+export const DUE_SOON_DAYS = 2;
 
-export const DUE_SOON_DAYS = 3;
+export interface PackageProgress {
+  /** Sesiones del paquete (incluye extras). */
+  total: number;
+  /** Sesiones asistidas en este paquete. */
+  attended: number;
+  /** Sesiones descontadas (asistidas + faltas que descuentan). */
+  used: number;
+  /** total − used (nunca negativo). */
+  remaining: number;
+  /** Sesiones agendadas a futuro, sin marcar. */
+  booked: number;
+  /** remaining − booked: cuántas le faltan agendar (nunca negativo). */
+  toBook: number;
+  /** La racha = sesiones asistidas en el paquete actual (no se reinicia por días sin entrenar). */
+  streak: number;
+}
+
+export interface ClientSummary {
+  client: Client;
+  /** Paquete actual (el último comprado), o null. */
+  pkg: ClientPackage | null;
+  progress: PackageProgress | null;
+  status: ClientStatus;
+  /** Texto corto del estado para la fila: "Al día", "SINPE por confirmar", "Vence mañana", "Vencido hace 2 días", "Sin paquete". */
+  statusDetail: string;
+  /** Monto a cobrar si está pendiente o vencido (precio del paquete a renovar). */
+  amountDueCRC: Colones;
+}
+
+// ---------- Pagos ----------
 
 export type PaymentStatus = "pending_confirmation" | "paid" | "failed";
+export type PaymentKind = "paquete" | "sesion_extra";
 
 export interface Payment {
   id: string;
   trainerId: string;
   clientId: string;
+  kind: PaymentKind;
   amountCRC: Colones;
   method: PaymentMethod;
   status: PaymentStatus;
-  /** Referencia SINPE (manual o de pasarela) o ID de cargo de la pasarela. */
+  /** Referencia SINPE o ID de cargo de la pasarela. */
   reference: string;
-  /** Desglose simulado del cargo de pasarela. null en SINPE manual. */
+  /** Desglose simulado del cargo con tarjeta; null en SINPE. */
   fees: PaymentFees | null;
   createdAt: ISODateTime;
   confirmedAt: ISODateTime | null;
@@ -105,135 +187,160 @@ export interface PaymentFees {
   netToTrainerCRC: Colones;
 }
 
-export type ReminderKind = "upcoming" | "due_today" | "overdue";
+// ---------- Sesiones, agenda y asistencia ----------
 
-export interface Reminder {
+export type Attendance = "sin_marcar" | "asistio" | "no_asistio";
+
+/** Una sesión agendada (por el cliente o en la semilla). */
+export interface Session {
   id: string;
   trainerId: string;
   clientId: string;
-  kind: ReminderKind;
-  /** E.164 */
-  to: string;
-  body: string;
-  /** Fecha (CR) en que se envió; sirve para no mandar dos el mismo día. */
-  sentOn: ISODate;
-  providerMessageId: string;
-  /** true si lo mandó el cron; false si el entrenador tocó "Enviar recordatorio". */
-  automatic: boolean;
-}
-
-/** Fila de la lista de pendientes del entrenador. */
-export interface PendingItem {
-  client: Client;
-  plan: Plan;
-  status: Exclude<ClientStatus, "al_dia">;
-  /** Días de atraso (>0) o días que faltan (<=0). null para planes de sesiones. */
-  daysOverdue: number | null;
-  amountDueCRC: Colones;
-  lastReminder: Reminder | null;
-}
-
-// ---------- v3: agenda, rutinas, medidas y ajustes (datos simulados del demo) ----------
-
-/** 0 = domingo … 6 = sábado (como Date.getDay). */
-export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
-
-/** Horario fijo semanal de un cliente con su entrenador. */
-export interface ScheduleSlot {
-  id: string;
-  trainerId: string;
-  clientId: string;
-  weekday: Weekday;
-  /** "HH:MM" 24 h, hora de Costa Rica. */
-  start: string;
-  durationMin: number;
-  /** Texto corto: "Gimnasio Sabana", "Parque La Paz", "Virtual". */
-  location: string;
-}
-
-/** Fila de la agenda de hoy del entrenador. */
-export interface AgendaItem {
-  slot: ScheduleSlot;
-  client: Client;
-  status: ClientStatus;
-  /** "HH:MM" */
-  end: string;
-  /** Según la hora actual (reloj del demo): ya pasó, en curso o próxima. */
-  timing: "past" | "now" | "upcoming";
-}
-
-export interface RoutineExercise {
-  /** ID del ejercicio en la biblioteca (free-exercise-db), o null en rutinas de la semilla antiguas. */
-  exerciseId: string | null;
-  /** Nombre en español para mostrar. */
-  name: string;
-  /** "4 × 10", "3 × 45 s", "20 min". */
-  prescription: string;
-  note: string | null;
-}
-
-export interface Routine {
-  id: string;
-  trainerId: string;
-  clientId: string;
-  /** "Día A — Tren inferior" */
-  name: string;
-  /** Días sugeridos, p. ej. [1, 4]. */
-  weekdays: Weekday[];
-  exercises: RoutineExercise[];
-}
-
-export interface Measurement {
-  id: string;
-  clientId: string;
+  /** Paquete contra el que cuenta. */
+  packageId: string;
   date: ISODate;
-  weightKg: number;
-  bodyFatPct: number | null;
-  waistCm: number | null;
+  start: HHMM;
+  durationMin: number;
+  /** Rutina de ese día, si hay. */
+  routineId: string | null;
+  /** "Pecho y espalda" (texto que se ve en la agenda). */
+  focus: string;
+  attendance: Attendance;
+  /** Si la falta descontó sesión (se fija al marcar "No asistió"). */
+  deducted: boolean;
 }
 
-export interface ClientSettings {
+/**
+ * Momento de una sesión respecto al reloj del dispositivo:
+ * past = ya terminó; now = en curso; next = la próxima por empezar; later = después.
+ */
+export type SessionTiming = "past" | "now" | "next" | "later";
+
+/** Fila de la agenda (coach: de hoy; cliente: sus sesiones). */
+export interface AgendaEntry {
+  session: Session;
+  clientName: string;
+  routineName: string | null;
+  end: HHMM;
+  timing: SessionTiming;
+  /** true si la sesión ya empezó y no está marcada: mostrar "Asistió" / "No asistió". */
+  needsAttendance: boolean;
+}
+
+/** Espacio libre del coach para agendar. */
+export interface FreeSlot {
+  date: ISODate;
+  start: HHMM;
+  durationMin: number;
+}
+
+// ---------- Mensajes del coach ----------
+
+export type MessageKind = "felicitacion" | "recordatorio";
+
+/** Mensaje del banco. {nombre} se reemplaza por el primer nombre del cliente. */
+export interface MessageTemplate {
+  id: string;
+  /** null = del banco de Flexivo; trainerId = propio del coach (función PRO). */
+  trainerId: string | null;
+  kind: MessageKind;
+  text: string;
+}
+
+/** Sugerencia de mensaje en el Panel ("Mensajes para tus clientes"). */
+export interface MessageSuggestion {
+  /** Estable mientras la sugerencia exista: `${clientId}:${reason}`. */
+  id: string;
   clientId: string;
-  /** Recordatorios de pago por WhatsApp. */
-  paymentReminders: boolean;
-  /** Aviso el día antes de cada sesión. */
-  sessionReminders: boolean;
-  preferredMethod: PaymentMethod;
+  clientName: string;
+  kind: MessageKind;
+  /** "Completó 5 de 8 sesiones", "Faltó a su sesión de ayer". */
+  reason: string;
+  /** Plantilla propuesta (con {nombre} ya reemplazado en `text`). */
+  templateId: string;
+  text: string;
+  /** Si ya se envió, el mensaje enviado (la tarjeta muestra "Enviado"). */
+  sent: SentMessage | null;
 }
 
-/** Total cobrado por mes (para la tendencia del panel). */
-export interface MonthTotal {
-  /** YYYY-MM */
+/** Mensaje "enviado" al cliente. Simulado: no sale del navegador; el cliente lo ve en su Inicio. */
+export interface SentMessage {
+  id: string;
+  trainerId: string;
+  clientId: string;
+  kind: MessageKind;
+  text: string;
+  /** id de la sugerencia que lo originó, si vino de una. */
+  suggestionId: string | null;
+  sentAt: ISODateTime;
+  /** El cliente tocó el corazón. */
+  liked: boolean;
+}
+
+// ---------- Notificaciones del coach ----------
+
+export type CoachNotification =
+  | {
+      kind: "asistencia";
+      id: string;
+      at: ISODateTime;
+      session: Session;
+      clientName: string;
+    }
+  | {
+      kind: "pago_recibido";
+      id: string;
+      at: ISODateTime;
+      payment: Payment;
+      clientName: string;
+      /** "SINPE Móvil · paquete de 8 sesiones" */
+      detail: string;
+    }
+  | {
+      kind: "deuda";
+      id: string;
+      at: ISODateTime;
+      clientId: string;
+      clientName: string;
+      amountCRC: Colones;
+      /** "Venció hace 2 días. Ya recibió los avisos de cobro." */
+      detail: string;
+      /** Mensaje de WhatsApp simulado que "se envió", o null si el aviso por WhatsApp está apagado. */
+      whatsappText: string | null;
+    }
+  | {
+      kind: "por_terminar";
+      id: string;
+      at: ISODateTime;
+      clientId: string;
+      clientName: string;
+      /** "Le queda 1 de 8 sesiones. Avisale para que renueve." */
+      detail: string;
+    };
+
+// ---------- Panel ----------
+
+export interface DashboardSummary {
+  /** YYYY-MM del mes actual. */
   month: string;
-  totalCRC: Colones;
+  collectedCRC: Colones;
+  previousCRC: Colones;
+  /** % contra el mes anterior, redondeado; null si el anterior fue 0. */
+  changePct: number | null;
+  agenda: AgendaEntry[];
+  suggestions: MessageSuggestion[];
+  /** Pagos SINPE por confirmar. */
+  awaitingSinpe: { payment: Payment; clientName: string }[];
+  /** Clientes pendientes por vencer o vencidos (no incluye los de SINPE por confirmar). */
+  pending: ClientSummary[];
+  /** Hay notificaciones (punto en la campana). */
+  hasNotifications: boolean;
 }
 
-// ---------- v4: biblioteca de ejercicios y rutinas asignadas por el coach ----------
+// ---------- Rutinas ----------
 
 export type ExerciseCategory = "fuerza" | "estiramiento" | "cardio" | "pliometria";
 export type ExerciseLevel = "principiante" | "intermedio";
-
-/**
- * Ejercicio de la biblioteca. Textos derivados de free-exercise-db (Unlicense, dominio público),
- * traducidos al español. SIN imágenes: las del dataset no son de dominio público.
- */
-export interface LibraryExercise {
-  /** ID original del dataset, p. ej. "Barbell_Squat". */
-  id: string;
-  nameEs: string;
-  nameEn: string;
-  category: ExerciseCategory;
-  /** Equipo en español: "Peso corporal", "Mancuernas", "Barra", "Polea", "Máquina", "Kettlebell", "Bandas". */
-  equipment: string;
-  level: ExerciseLevel;
-  /** Grupo muscular principal en español (ver MUSCLE_GROUPS). */
-  muscle: MuscleGroup;
-  secondaryMuscles: MuscleGroup[];
-  /** Pasos en español. */
-  instructions: string[];
-  /** Video precargado (verificado por oEmbed), o null si no se encontró uno confiable. */
-  video: ExerciseVideo | null;
-}
 
 export const MUSCLE_GROUPS = [
   "Pecho",
@@ -255,7 +362,37 @@ export const MUSCLE_GROUPS = [
 ] as const;
 export type MuscleGroup = (typeof MUSCLE_GROUPS)[number];
 
-/** Ejercicio dentro de una rutina que arma el coach. */
+/**
+ * Ejercicio de la biblioteca. Textos derivados de free-exercise-db (Unlicense), en español,
+ * SIN imágenes. Los que crea el coach tienen id "custom_…" y source "coach".
+ */
+export interface LibraryExercise {
+  id: string;
+  nameEs: string;
+  nameEn: string;
+  category: ExerciseCategory;
+  /** "Peso corporal", "Mancuernas", "Barra", "Polea", "Máquina", "Kettlebell", "Bandas", … */
+  equipment: string;
+  level: ExerciseLevel;
+  muscle: MuscleGroup;
+  secondaryMuscles: MuscleGroup[];
+  /** Pasos de "Cómo hacerlo". */
+  instructions: string[];
+  /** Video (precargado o del coach), o null. */
+  video: ExerciseVideo | null;
+  /** "biblioteca" = de las 104; "coach" = creado por el coach. */
+  source?: "biblioteca" | "coach";
+}
+
+/** Video de YouTube. Solo con el reproductor oficial (youtube-nocookie.com/embed). Nunca se descarga. */
+export interface ExerciseVideo {
+  /** 11 caracteres [A-Za-z0-9_-]. */
+  youtubeId: string;
+  title: string | null;
+  channel: string;
+  source: "precargado" | "coach";
+}
+
 export interface RoutineExerciseInput {
   exerciseId: string;
   sets: number;
@@ -271,18 +408,67 @@ export interface RoutineInput {
   exercises: RoutineExerciseInput[];
 }
 
-// ---------- v5: videos de YouTube por ejercicio ----------
+/** Ejercicio de una rutina, ya resuelto para mostrar. */
+export interface RoutineExercise extends RoutineExerciseInput {
+  name: string;
+  muscle: MuscleGroup | null;
+  equipment: string | null;
+  instructions: string[];
+  video: ExerciseVideo | null;
+}
 
-/**
- * Video de YouTube. Se muestra SOLO con el reproductor oficial
- * (iframe https://www.youtube-nocookie.com/embed/{youtubeId}); nunca se descarga ni se aloja.
- */
-export interface ExerciseVideo {
-  /** 11 caracteres [A-Za-z0-9_-]. */
-  youtubeId: string;
-  /** Título según oEmbed (o null si lo pegó el coach y no se verificó). */
-  title: string | null;
-  /** Canal según oEmbed (author_name), o "Agregado por el coach". */
-  channel: string;
-  source: "precargado" | "coach";
+/** Rutina asignada a un cliente. */
+export interface Routine {
+  id: string;
+  trainerId: string;
+  clientId: string;
+  name: string;
+  weekdays: Weekday[];
+  exercises: RoutineExercise[];
+  /** id de la favorita de la que salió, si salió de una. */
+  fromFavoriteId: string | null;
+}
+
+/** Rutina favorita del coach (plantilla reutilizable, sin cliente). */
+export interface FavoriteRoutine {
+  id: string;
+  trainerId: string;
+  name: string;
+  weekdays: Weekday[];
+  exercises: RoutineExerciseInput[];
+  /** Duración estimada en minutos, o null. */
+  durationMin: number | null;
+}
+
+/** Límite de favoritas sin PRO (con PRO: sin límite). */
+export const FREE_FAVORITES_LIMIT = 5;
+
+export interface NewExerciseInput {
+  nameEs: string;
+  muscle: MuscleGroup;
+  equipment: string;
+  instructions: string[];
+  /** Link de YouTube opcional. */
+  youtubeUrl: string | null;
+}
+
+// ---------- Medidas ----------
+
+export type MeasureKey = "peso" | "cintura" | "pecho" | "brazo" | "muslo";
+
+export interface MeasureSeries {
+  key: MeasureKey;
+  /** "Peso", "Cintura", … */
+  label: string;
+  /** "kg" o "cm". */
+  unit: string;
+  /** Un punto por mes, del más viejo al más nuevo. */
+  points: { month: string; value: number }[];
+}
+
+export interface Measurement {
+  id: string;
+  clientId: string;
+  date: ISODate;
+  values: Record<MeasureKey, number>;
 }
