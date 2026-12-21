@@ -45,14 +45,56 @@ export interface TrainerSettings {
   deductOnNoShow: boolean;
   /** Aviso por WhatsApp si el cliente no paga (después de los avisos en la app). */
   whatsappOnOverdue: boolean;
-  /** Prueba de Flexivo PRO activada desde "Probalo gratis" / "Ver Flexivo PRO". Simulado. */
+  /**
+   * Flexivo PRO activo (simulado). En la demo se prende con "Ver Flexivo PRO" o con el
+   * interruptor Free/Pro del modo Demo. Lo que es solo PRO se muestra en Free con
+   * "Disponible en Pro".
+   */
   proTrial: boolean;
+  /** Personalización de la app de sus clientes (solo PRO; en Free se guarda pero no se aplica). */
+  branding: Branding;
   /** Horario fijo de espacios libres para que los clientes agenden. Diseño: 06:00, 07:30, 09:00, 10:30, 16:00, 17:30. */
   freeSlotTimes: HHMM[];
   /** Días de la semana en que atiende. Diseño: lunes a sábado. */
   workDays: Weekday[];
   /** Duración por defecto de cada sesión (60). */
   sessionMinutes: number;
+}
+
+// ---------- v7: Free / PRO y personalización ----------
+
+/** Límites del plan Free (en PRO no hay límite). */
+export const FREE_CLIENT_LIMIT = 10;
+/** Planes de entrenamiento propios (pestaña Rutinas del coach) en Free. */
+export const FREE_FAVORITES_LIMIT = 5;
+
+/** Qué es solo PRO (para mostrar "Disponible en Pro"). */
+export type ProFeature =
+  | "clientes_ilimitados"
+  | "personalizacion"
+  | "rutinas_ilimitadas"
+  | "ejercicios_propios"
+  | "mensajes_propios"
+  | "whatsapp_automatico"
+  | "historial_pesos";
+
+/** Colores de acento que el coach puede elegir para la app de sus clientes. */
+export const ACCENT_PRESETS = {
+  turquesa: { label: "Turquesa", hex: "#4FE0DC" },
+  verde: { label: "Verde", hex: "#5EE38B" },
+  azul: { label: "Azul", hex: "#6CB8FF" },
+  violeta: { label: "Violeta", hex: "#B79CFF" },
+  coral: { label: "Coral", hex: "#FF9A92" },
+  ambar: { label: "Ámbar", hex: "#F6C766" },
+} as const;
+export type AccentKey = keyof typeof ACCENT_PRESETS;
+
+export interface Branding {
+  /** Nombre que ven sus clientes ("Andrés Fit"); null = su nombre. 2–30 caracteres. */
+  businessName: string | null;
+  accent: AccentKey;
+  /** Frase corta de bienvenida en el Inicio del cliente; null = ninguna. Máx. 80 caracteres. */
+  welcome: string | null;
 }
 
 // ---------- Paquetes ----------
@@ -440,8 +482,6 @@ export interface FavoriteRoutine {
   durationMin: number | null;
 }
 
-/** Límite de favoritas sin PRO (con PRO: sin límite). */
-export const FREE_FAVORITES_LIMIT = 5;
 
 export interface NewExerciseInput {
   nameEs: string;
@@ -454,13 +494,14 @@ export interface NewExerciseInput {
 
 // ---------- Medidas ----------
 
-export type MeasureKey = "peso" | "cintura" | "pecho" | "brazo" | "muslo";
+/** v7: solo peso, % de grasa y masa muscular en kilos. */
+export type MeasureKey = "peso" | "grasa" | "musculo";
 
 export interface MeasureSeries {
   key: MeasureKey;
-  /** "Peso", "Cintura", … */
+  /** "Peso", "% de grasa", "Masa muscular" */
   label: string;
-  /** "kg" o "cm". */
+  /** "kg" o "%". */
   unit: string;
   /** Un punto por mes, del más viejo al más nuevo. */
   points: { month: string; value: number }[];
@@ -471,4 +512,36 @@ export interface Measurement {
   clientId: string;
   date: ISODate;
   values: Record<MeasureKey, number>;
+}
+
+// ---------- v7: agenda completa, ánimo de la mascota, pesos y descanso ----------
+
+/** Ánimo de la mascota de la meta, con un mensaje de motivación (en voseo, del coach o de la app). */
+export interface Mood {
+  /**
+   * feliz: asistió a su última sesión. triste: faltó a su última sesión.
+   * celebrando: completó el paquete o llegó a un hito (mitad, múltiplo de 3).
+   * tranquilo: todavía no tiene sesiones marcadas en este paquete o lleva días sin entrenar.
+   */
+  kind: "feliz" | "triste" | "celebrando" | "tranquilo";
+  message: string;
+}
+
+/** Peso registrado por el cliente para un ejercicio (PRO). */
+export interface WeightLog {
+  id: string;
+  clientId: string;
+  exerciseId: string;
+  date: ISODate;
+  /** Kilos, hasta 1 decimal, 0.5–500. */
+  kg: number;
+  /** Repeticiones hechas con ese peso, opcional. */
+  reps: number | null;
+}
+
+export interface NewPackageOfferInput {
+  sessions: number;
+  perWeek: number | null;
+  weeks: number;
+  priceCRC: Colones;
 }

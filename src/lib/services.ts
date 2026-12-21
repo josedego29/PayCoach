@@ -47,6 +47,11 @@ import {
   type Session,
   type Trainer,
   type TrainerSettings,
+  type Branding,
+  type Mood,
+  type NewPackageOfferInput,
+  type ProFeature,
+  type WeightLog,
 } from "@/lib/domain/types";
 import {
   STATUS_ORDER,
@@ -1022,6 +1027,15 @@ export interface ClientHome {
   sessions: AgendaEntry[];
   /** "Lun y Jue · 6:00 a. m." (según sus sesiones agendadas), o null. */
   scheduleLabel: string | null;
+  // ---- v7 ----
+  /** Ánimo de la mascota y mensaje de motivación. */
+  mood: Mood;
+  /** Próxima fecha de pago: vencimiento del paquete actual (o hoy si está vencido); null sin paquete. */
+  nextPaymentDate: ISODate | null;
+  /** Personalización del coach que ve este cliente (solo si el coach tiene PRO; si no, la de Flexivo). */
+  branding: Branding;
+  /** El coach tiene PRO (habilita historial de pesos para el cliente). */
+  pro: boolean;
 }
 /** null si el token no es válido. */
 export function getClientHome(accessToken: string): ClientHome | null {
@@ -1279,7 +1293,7 @@ export function listMyRoutines(accessToken: string): Routine[] {
   const mine = db().routines.filter((r) => r.trainerId === client.trainerId && r.clientId === client.id).map(toRoutine);
   return [...mine.filter((r) => r.weekdays.includes(weekday)), ...mine.filter((r) => !r.weekdays.includes(weekday))];
 }
-/** Peso, cintura, pecho, brazo y muslo, un punto por mes. */
+/** v7: Peso (kg), % de grasa (%) y Masa muscular (kg), un punto por mes. */
 export function listMeasureSeries(accessToken: string): MeasureSeries[] {
   const client = requireClientByToken(accessToken);
   const rows = db().measurements.filter((m) => m.clientId === client.id).sort((a, b) => a.date.localeCompare(b.date));
@@ -1318,3 +1332,62 @@ export function updateClientSettings(accessToken: string, patch: ClientSettingsP
   commit();
   return { ...client };
 }
+
+// =====================================================================================
+// v7 (cambios pedidos por Brian). Contrato fijado por el agente de decisiones.
+// =====================================================================================
+
+// ---------- Free / PRO ----------
+
+/** Si el coach tiene PRO (simulado). */
+export function isPro(trainerId: string): boolean { void trainerId; return pending(); }
+/** Free/Pro del modo Demo y de "Ver Flexivo PRO". Pasar a Free NO borra nada: solo vuelve a aplicar los límites al crear cosas nuevas. */
+export function setPro(trainerId: string, pro: boolean): void { void trainerId; void pro; return pending(); }
+/** Qué es PRO, para la tarjeta de Ajustes (en orden de lo que más vende). */
+export function listProFeatures(): { key: ProFeature; title: string; detail: string }[] { return pending(); }
+
+// ---------- Personalización (PRO) ----------
+
+export function getBranding(trainerId: string): Branding { void trainerId; return pending(); }
+/** Error "La personalización es de Flexivo PRO." si no tiene PRO. Valida largos (ver Branding). */
+export function updateBranding(trainerId: string, patch: Partial<Branding>): Branding { void trainerId; void patch; return pending(); }
+/** Lo que ve el cliente: la del coach si tiene PRO, si no la de Flexivo (turquesa, sin nombre ni bienvenida). */
+export function getBrandingForClient(accessToken: string): Branding | null { void accessToken; return pending(); }
+
+// ---------- Paquetes: crear y borrar ----------
+
+/** "Agregar paquete". Mismas validaciones que updatePackageOffer. Máximo 8 ofertas. */
+export function createPackageOffer(trainerId: string, input: NewPackageOfferInput): PackageOffer { void trainerId; void input; return pending(); }
+/** Quita una oferta (no afecta paquetes ya comprados). Error si es la última. */
+export function deletePackageOffer(trainerId: string, offerId: string): void { void trainerId; void offerId; return pending(); }
+/** Precio de la sesión extra: 1.000–200.000. */
+export function setExtraSessionPrice(trainerId: string, priceCRC: Colones): Colones { void trainerId; void priceCRC; return pending(); }
+
+// ---------- Agenda completa y edición por el coach ----------
+
+/** Agenda del coach de `from` por `days` días (1–31), ordenada por fecha y hora. Incluye marcadas y sin marcar. */
+export function listAgenda(trainerId: string, from: ISODate, days: number): AgendaEntry[] { void trainerId; void from; void days; return pending(); }
+/**
+ * Mover una sesión (solo sin marcar). Hora entre 05:00 y 21:00 en pasos de 15 min, que no se
+ * cruce con otra sesión del coach. No puede quedar en el pasado. Error en español si no.
+ */
+export function rescheduleSession(trainerId: string, sessionId: string, date: ISODate, start: HHMM): AgendaEntry {
+  void trainerId; void sessionId; void date; void start; return pending();
+}
+/** Cancelar una sesión sin marcar (no descuenta: el cliente vuelve a tenerla por agendar). */
+export function cancelSession(trainerId: string, sessionId: string): void { void trainerId; void sessionId; return pending(); }
+/** El coach agenda una sesión para un cliente (mismas reglas de hora que rescheduleSession; requiere que le queden sesiones por agendar). */
+export function addSessionForClient(trainerId: string, clientId: string, date: ISODate, start: HHMM): AgendaEntry {
+  void trainerId; void clientId; void date; void start; return pending();
+}
+
+// ---------- Pesos por ejercicio (PRO) y descanso ----------
+
+/** Registrar el peso de hoy en un ejercicio. Error "Registrar pesos es de Flexivo PRO." si el coach no tiene PRO. */
+export function logExerciseWeight(accessToken: string, exerciseId: string, kg: number, reps: number | null): WeightLog {
+  void accessToken; void exerciseId; void kg; void reps; return pending();
+}
+/** Historial de pesos de un ejercicio, del más nuevo al más viejo (también en Free: lo ya registrado se ve). */
+export function listExerciseWeights(accessToken: string, exerciseId: string): WeightLog[] { void accessToken; void exerciseId; return pending(); }
+/** Borrar un registro propio. */
+export function deleteExerciseWeight(accessToken: string, logId: string): void { void accessToken; void logId; return pending(); }

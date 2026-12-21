@@ -430,3 +430,65 @@ service worker `v6`.
 - **UI cliente**: `src/app/c/**` (usa los componentes de `src/components/**`; si necesita uno
   nuevo compartido, lo crea en `src/app/c/_components/`).
 - **Verificación**: `e2e/**`.
+
+## v7 — cambios pedidos por Bryan (coach)
+
+Pedido de Diego (21 dic), con cambios que propuso Bryan después de ver la v6. Mismo estilo
+Flexivo; rutinas, biblioteca y videos siguen funcionando.
+
+### Free y PRO (simulado)
+
+- `proTrial` = PRO activo. Se prende con "Ver Flexivo PRO" y con un interruptor **Free / Pro** en
+  el modo Demo, para mostrar ambos a los coaches. Pasar a Free no borra nada: los límites solo
+  aplican al crear cosas nuevas.
+- Lo que es solo PRO se ve en Free con la etiqueta **"Disponible en Pro"** y no se puede usar.
+- Tarjeta PRO, en orden de lo que más vende: clientes ilimitados (Free: hasta
+  `FREE_CLIENT_LIMIT` = 10), personalización de la app de tus clientes, rutinas y planes
+  ilimitados (Free: hasta 5 planes propios), crear tus propios ejercicios, mensajes propios,
+  aviso automático por WhatsApp, historial de pesos para tus clientes.
+- Supuesto: "modificaciones ilimitadas" de rutinas se interpreta como planes guardados
+  ilimitados; editar rutinas existentes sigue libre en Free (limitar ediciones castiga el uso
+  diario y no se puede explicar en una línea).
+
+### Coach
+
+1. **Paquetes**: agregar y quitar paquetes (máx. 8), editar precio de la sesión extra.
+2. **PRO** con los beneficios de arriba.
+3. **Mensajes automáticos en primera persona**, desde el coach ("Te extrañé ayer, Mariana…",
+   "Hola Esteban, soy Andrés: tu paquete venció. Podés renovarlo desde la app.").
+4. **Voseo moderno** en toda la UI y mensajes: "vos", "podés", "tenés", "agendá", "pagá"; nada
+   de "tú"/"usted" ni voseo arcaico ("vos sabéis"). Revisar textos de botones, vacíos y errores.
+5. **Agenda completa** en `/t/agenda/` (vista por semana con días; lista por día) y el coach
+   puede **mover**, **cancelar** o **agregar** una sesión para un cliente. Acceso desde "Agenda
+   de hoy → Ver agenda completa".
+6. **Pestaña "Rutinas"** en la barra inferior del coach (Panel · Clientes · Rutinas · Ajustes):
+   `/t/rutinas/` = sus planes de entrenamiento (las favoritas), crear/editar/borrar/asignar.
+   Free: hasta 5; PRO: ilimitados.
+7. **Personalización** en Ajustes (`/t/ajustes/personalizacion/`): nombre del negocio, color de
+   acento (6 opciones) y frase de bienvenida, con vista previa de la app del cliente. En Free se
+   ve con "Disponible en Pro" y bloqueada. Con PRO, el Inicio del cliente usa ese nombre, color y
+   frase.
+
+### Cliente
+
+1. Franja de pago: **"Próximo pago: 18 de enero"** (vencimiento del paquete).
+2. **Botón "+" en ámbar cálido** (degradado #F6C766 → #FFB37A, ícono oscuro): resalta sobre el
+   verde azulado sin chocar con el resto.
+3. **Medidas**: un solo gráfico grande con selector **Peso · % de grasa · Masa muscular (kg)**;
+   resumen arriba (último valor y cambio desde el primero).
+4. **Mascota con ánimo** (feliz, triste, celebrando, tranquilo) según su última sesión y su
+   progreso, con un mensaje de motivación debajo.
+5. **Peso por ejercicio + historial** (PRO del coach): en Rutinas, "Registrar peso" (kg y reps)
+   y el historial de ese ejercicio con el último peso para la próxima sesión. En Free: "Disponible
+   en Pro" (lo ya registrado se sigue viendo).
+6. **Temporizador de descanso** por ejercicio: "Descanso 90 s" inicia una cuenta regresiva con
+   anillo, pausa y reinicio; al terminar suena un tono corto (Web Audio) y vibra si el teléfono
+   lo permite. Funciona sin conexión. Una sola cuenta a la vez.
+
+### Datos de ejemplo v7
+
+Medidas de Valeria jul→dic: peso 78,9 → 72,4 kg; % de grasa 31,5 → 27,2; masa muscular
+28,1 → 29,4 kg. Valeria tiene 3 registros de peso en Press de banca (25, 27,5, 27,5 kg) y 2 en
+Jalón al pecho. La demo arranca en **Free** con 8 clientes (bajo el límite de 10).
+
+`STORAGE_VERSION` 7 (`flexivo-demo-v7`); `CACHE_VERSION` `v7`.
