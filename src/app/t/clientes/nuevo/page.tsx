@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { NewClient } from "./form";
+import { NewClientForm } from "./form";
 
 export const metadata: Metadata = { title: "Nuevo cliente" };
 
-export default function NewClientPage() {
-  return <NewClient />;
+export default function Page() {
+  return <NewClientForm />;
 }

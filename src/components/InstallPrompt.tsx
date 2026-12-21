@@ -57,7 +57,7 @@ export function InstallPrompt({ className = "" }: { className?: string }) {
             await deferred.userChoice;
             setDeferred(null);
           }}
-          className="mt-3 min-h-11 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-bg hover:bg-accent/90"
+          className="mt-3 min-h-11 rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-on-accent hover:brightness-105"
         >
           Instalar app
         </button>

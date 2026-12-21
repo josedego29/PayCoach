@@ -5,14 +5,14 @@ export const dynamic = "force-static";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "PayCoach",
-    short_name: "PayCoach",
-    description: "Cobros y recordatorios para entrenadores personales (demo).",
+    name: "Flexivo",
+    short_name: "Flexivo",
+    description: "Cobrá tus paquetes de sesiones, validá asistencias y mantené motivados a tus clientes (demo).",
     start_url: `${BASE_PATH}/`,
     scope: `${BASE_PATH}/`,
     display: "standalone",
-    background_color: "#0B1520",
-    theme_color: "#0B1520",
+    background_color: "#07151C",
+    theme_color: "#07151C",
     lang: "es-CR",
     icons: [
       { src: `${BASE_PATH}/icons/icon-192.png`, sizes: "192x192", type: "image/png", purpose: "any" },

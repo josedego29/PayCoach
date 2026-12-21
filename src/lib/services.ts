@@ -9,102 +9,351 @@
 // Reloj: "ahora" = reloj del dispositivo + desfase de días del modo Demo, con la hora
 // opcionalmente congelada (setDemoTime) para presentar. Hora de Costa Rica.
 
-import type {
-  AgendaEntry,
-  Attendance,
-  Client,
-  ClientPackage,
-  ClientStatus,
-  ClientSummary,
-  Colones,
-  CoachNotification,
-  DashboardSummary,
-  ExerciseVideo,
-  FavoriteRoutine,
-  FreeSlot,
-  Goal,
-  HHMM,
-  ISODate,
-  LibraryExercise,
-  MeasureSeries,
-  MessageKind,
-  MessageSuggestion,
-  MessageTemplate,
-  MuscleGroup,
-  NewExerciseInput,
-  PackageOffer,
-  PackageProgress,
-  Payment,
-  PaymentMethod,
-  Routine,
-  RoutineInput,
-  SentMessage,
-  Trainer,
-  TrainerSettings,
+import {
+  FREE_FAVORITES_LIMIT,
+  MUSCLE_GROUPS,
+  type AgendaEntry,
+  type Attendance,
+  type Client,
+  type ClientPackage,
+  type ClientStatus,
+  type ClientSummary,
+  type Colones,
+  type CoachNotification,
+  type DashboardSummary,
+  type ExerciseVideo,
+  type FavoriteRoutine,
+  type FreeSlot,
+  type Goal,
+  type HHMM,
+  type ISODate,
+  type LibraryExercise,
+  type MeasureKey,
+  type MeasureSeries,
+  type MessageKind,
+  type MessageSuggestion,
+  type MessageTemplate,
+  type MuscleGroup,
+  type NewExerciseInput,
+  type PackageOffer,
+  type PackageProgress,
+  type Payment,
+  type PaymentKind,
+  type PaymentMethod,
+  type Routine,
+  type RoutineExerciseInput,
+  type RoutineInput,
+  type SentMessage,
+  type Session,
+  type Trainer,
+  type TrainerSettings,
 } from "@/lib/domain/types";
+import {
+  STATUS_ORDER,
+  addDays,
+  buildCsv,
+  changePct,
+  computeFees,
+  crDate,
+  crInstant,
+  deductedFor,
+  diffDays,
+  expiryFor,
+  firstName,
+  formatTime12,
+  hasStarted,
+  isValidMonth,
+  isValidTime,
+  joinList,
+  milestoneFor,
+  missedReason,
+  monthOf,
+  normalizeSinpePhone,
+  normalizeSinpeReference,
+  normalizeWhatsapp,
+  overlaps,
+  previousMonth,
+  sessionEnd,
+  sessionWindow,
+  sinpePhoneFromWhatsapp,
+  timingsFor,
+  weekdayOf,
+  weekdayShort,
+  type SuggestionContext,
+} from "@/lib/domain/logic";
+import { bankTemplates, fillTemplate, toTemplate } from "@/lib/messaging/bank";
+import { buildChargeEvent, getPaymentProvider, signEvent } from "@/lib/payments/mock-gateway";
+import type { ChargeInput } from "@/lib/payments/types";
+import { processWebhookEvent } from "@/lib/payments/webhook";
+import { parseYouTubeId } from "@/lib/format";
+import {
+  allExercises,
+  clientByToken,
+  clientOf,
+  clientsOf,
+  commit,
+  currentPackage,
+  db,
+  deductsFor,
+  equipmentOptionsOf,
+  newId,
+  nowDate,
+  nowISO,
+  owns,
+  paymentOf,
+  paymentsOf,
+  pendingSinpeOf,
+  progressOf,
+  resolveExercise,
+  resetStore,
+  sessionOf,
+  sessionsOf,
+  settlePaid,
+  storeVersion,
+  subscribeStore,
+  summaryOf,
+  todayCR,
+  toRoutine,
+} from "@/lib/store/store";
+import { DEMO_TRAINER_ID } from "@/lib/store/seed";
+import type { StoredRoutine } from "@/lib/store/state";
+import { normalizeText } from "@/lib/exercises/library";
 
-const pending = (): never => {
-  throw new Error("Pendiente de implementar");
-};
+function fail(message: string): never {
+  throw new Error(message);
+}
+
+function requireTrainer(trainerId: string): Trainer {
+  if (!owns(trainerId)) fail("Entrenador no encontrado.");
+  return db().trainer;
+}
+
+function requireClient(trainerId: string, clientId: string): Client {
+  requireTrainer(trainerId);
+  return clientOf(trainerId, clientId) ?? fail("Cliente no encontrado.");
+}
+
+function requireClientByToken(accessToken: string): Client {
+  return clientByToken(accessToken) ?? fail("Este enlace no es válido.");
+}
 
 // ---------- Estado y reloj (modo Demo) ----------
 
 /** Suscribe a cambios del estado (para useSyncExternalStore). */
-export function subscribe(listener: () => void): () => void { void listener; return pending(); }
+export function subscribe(listener: () => void): () => void {
+  return subscribeStore(listener);
+}
 /** Cambia en cada mutación (snapshot para useSyncExternalStore). */
-export function getStoreVersion(): number { return pending(); }
+export function getStoreVersion(): number {
+  return storeVersion();
+}
 
 /** Ahora (reloj de la demo). */
-export function now(): Date { return pending(); }
+export function now(): Date {
+  return nowDate();
+}
 /** Hoy en Costa Rica, con el desfase de la demo. */
-export function today(): ISODate { return pending(); }
+export function today(): ISODate {
+  return todayCR();
+}
 /** "Pasar el tiempo": +1, +7, +30 días. Error si no es entero positivo. */
-export function advanceDemoClock(days: number): ISODate { void days; return pending(); }
+export function advanceDemoClock(days: number): ISODate {
+  if (!Number.isInteger(days) || days <= 0) fail("Indicá una cantidad de días entera y mayor a cero.");
+  db().clockOffsetDays += days;
+  commit();
+  return todayCR();
+}
 /** Congela la hora del día para presentar ("07:10"), o null para usar la hora real. */
-export function setDemoTime(time: HHMM | null): void { void time; return pending(); }
+export function setDemoTime(time: HHMM | null): void {
+  if (time !== null && !isValidTime(time)) fail("La hora debe tener el formato HH:MM, por ejemplo 07:10.");
+  db().frozenTime = time;
+  commit();
+}
 /** Hora congelada, o null si se usa la real. */
-export function getDemoTime(): HHMM | null { return pending(); }
+export function getDemoTime(): HHMM | null {
+  return db().frozenTime;
+}
 /** Restablece los datos de ejemplo, el reloj y la hora real. */
-export function resetDemo(): void { return pending(); }
+export function resetDemo(): void {
+  inFlight.clear();
+  resetStore();
+}
 
 /** Modo Demo: "Simular cobro con tarjeta". Cobra con tarjeta la renovación del primer cliente vencido o pendiente que tenga tarjeta (pasa por la pasarela simulada con webhook firmado). Devuelve qué pasó para el toast, o null si no hay a quién cobrar. */
-export function demoSimulateCardCharge(): Promise<{ clientName: string; amountCRC: Colones } | null> { return pending(); }
+export async function demoSimulateCardCharge(): Promise<{ clientName: string; amountCRC: Colones } | null> {
+  const target = demoCandidates().find((s) => s.client.cardLast4);
+  if (!target) return null;
+  const offer = renewalOffer(target);
+  const payment = await chargeCard(target.client, "paquete", offer.id, offer.priceCRC, `Paquete de ${offer.sessions} sesiones - ${db().trainer.name}`);
+  return { clientName: target.client.name, amountCRC: payment.amountCRC };
+}
 /** Modo Demo: "Simular SINPE recibido". Un cliente pendiente o vencido sin SINPE en curso reporta su SINPE (queda "SINPE por confirmar"). null si no hay a quién. */
-export function demoSimulateSinpe(): { clientName: string; amountCRC: Colones } | null { return pending(); }
+export function demoSimulateSinpe(): { clientName: string; amountCRC: Colones } | null {
+  const target = demoCandidates()[0];
+  if (!target) return null;
+  const offer = renewalOffer(target);
+  const reference = uniqueSinpeReference();
+  const payment = reportSinpe(target.client, offer, reference);
+  return { clientName: target.client.name, amountCRC: payment.amountCRC };
+}
+
+function demoCandidates(): ClientSummary[] {
+  return clientsOf(DEMO_TRAINER_ID)
+    .map(summaryOf)
+    .filter((s) => (s.status === "pendiente" || s.status === "vencido") && !pendingSinpeOf(s.client.id))
+    .sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || a.client.name.localeCompare(b.client.name, "es"));
+}
+
+/** Oferta con la que se renueva: la de las mismas sesiones del paquete anterior, o la primera. */
+function renewalOffer(summary: ClientSummary): PackageOffer {
+  const offers = db().offers;
+  return offers.find((o) => o.sessions === summary.pkg?.sessions) ?? offers[0] ?? fail("El coach no tiene paquetes a la venta.");
+}
+
+function uniqueSinpeReference(): string {
+  const taken = new Set(db().payments.map((p) => p.reference.toLowerCase()));
+  for (;;) {
+    const ref = `SINPE${Math.floor(10_000_000 + Math.random() * 89_999_999)}`;
+    if (!taken.has(ref.toLowerCase())) return ref;
+  }
+}
 
 // ---------- Identidad de la demo ----------
 
 /** El coach de la demo (Andrés). "Soy coach" entra con este id. */
-export function getDemoTrainerId(): string { return pending(); }
+export function getDemoTrainerId(): string {
+  return db().trainer.id;
+}
 /** Token del cliente activo en este dispositivo; por defecto el de Valeria Mora. */
-export function getActiveClientToken(): string { return pending(); }
+export function getActiveClientToken(): string {
+  const s = db();
+  const active = s.clients.find((c) => c.id === s.activeClientId) ?? s.clients.find((c) => c.name.startsWith("Valeria")) ?? s.clients[0];
+  return active?.accessToken ?? "";
+}
 /** Cambia el cliente que se ve en "Soy cliente" (modo Demo). Error si el token no existe. */
-export function setActiveClientToken(accessToken: string): void { void accessToken; return pending(); }
+export function setActiveClientToken(accessToken: string): void {
+  const client = requireClientByToken(accessToken);
+  db().activeClientId = client.id;
+  commit();
+}
 /** Clientes de la demo para cambiar de vista. */
-export function listDemoClients(): { accessToken: string; name: string; status: ClientStatus }[] { return pending(); }
+export function listDemoClients(): { accessToken: string; name: string; status: ClientStatus }[] {
+  return clientsOf(DEMO_TRAINER_ID).map((c) => ({ accessToken: c.accessToken, name: c.name, status: summaryOf(c).status }));
+}
 
 // ---------- Coach: perfil y ajustes ----------
 
-export function getTrainer(trainerId: string): Trainer | null { void trainerId; return pending(); }
-export function getTrainerSettings(trainerId: string): TrainerSettings { void trainerId; return pending(); }
+export function getTrainer(trainerId: string): Trainer | null {
+  return owns(trainerId) ? { ...db().trainer } : null;
+}
+export function getTrainerSettings(trainerId: string): TrainerSettings {
+  requireTrainer(trainerId);
+  return cloneSettings(db().settings);
+}
+const cloneSettings = (s: TrainerSettings): TrainerSettings => ({ ...s, freeSlotTimes: [...s.freeSlotTimes], workDays: [...s.workDays] });
+
 /** Actualiza ajustes. askAttendanceAfterMin: 0–120. Devuelve los ajustes nuevos. */
 export function updateTrainerSettings(
   trainerId: string,
   patch: Partial<Omit<TrainerSettings, "trainerId">>,
-): TrainerSettings { void trainerId; void patch; return pending(); }
+): TrainerSettings {
+  requireTrainer(trainerId);
+  const s = db().settings;
+  if (patch.askAttendanceAfterMin !== undefined) {
+    const v = patch.askAttendanceAfterMin;
+    if (!Number.isInteger(v) || v < 0 || v > 120) fail("Los minutos para preguntar la asistencia deben ser de 0 a 120.");
+  }
+  if (patch.sessionMinutes !== undefined) {
+    const v = patch.sessionMinutes;
+    if (!Number.isInteger(v) || v < 15 || v > 180) fail("La duración de la sesión debe ser de 15 a 180 minutos.");
+  }
+  if (patch.freeSlotTimes !== undefined) {
+    const times = patch.freeSlotTimes;
+    if (!Array.isArray(times) || times.length === 0 || !times.every((t) => typeof t === "string" && isValidTime(t))) {
+      fail("Los horarios deben tener el formato HH:MM.");
+    }
+  }
+  if (patch.workDays !== undefined) {
+    const days = patch.workDays;
+    if (!Array.isArray(days) || days.some((d) => !Number.isInteger(d) || d < 0 || d > 6) || new Set(days).size !== days.length) {
+      fail("Los días de atención no son válidos.");
+    }
+  }
+  for (const key of ["deductOnNoShow", "whatsappOnOverdue", "proTrial"] as const) {
+    if (patch[key] !== undefined && typeof patch[key] !== "boolean") fail("Ajuste inválido.");
+  }
+  if (patch.askAttendanceAfterMin !== undefined) s.askAttendanceAfterMin = patch.askAttendanceAfterMin;
+  if (patch.deductOnNoShow !== undefined) s.deductOnNoShow = patch.deductOnNoShow;
+  if (patch.whatsappOnOverdue !== undefined) s.whatsappOnOverdue = patch.whatsappOnOverdue;
+  if (patch.proTrial !== undefined) s.proTrial = patch.proTrial;
+  if (patch.freeSlotTimes !== undefined) s.freeSlotTimes = [...new Set(patch.freeSlotTimes)].sort();
+  if (patch.workDays !== undefined) s.workDays = [...patch.workDays].sort((a, b) => a - b);
+  if (patch.sessionMinutes !== undefined) s.sessionMinutes = patch.sessionMinutes;
+  commit();
+  return cloneSettings(s);
+}
 
 // ---------- Coach: panel, agenda y asistencia ----------
 
-export function getDashboard(trainerId: string): DashboardSummary { void trainerId; return pending(); }
+function routineName(routineId: string | null): string | null {
+  return routineId ? (db().routines.find((r) => r.id === routineId)?.name ?? null) : null;
+}
+
+function agendaEntries(sessions: Session[], timingPool: Session[] = sessions): AgendaEntry[] {
+  const at = nowDate();
+  const timings = timingsFor(timingPool, at);
+  const names = new Map(db().clients.map((c) => [c.id, c.name]));
+  return sessions.map((session) => ({
+    session: { ...session },
+    clientName: names.get(session.clientId) ?? "",
+    routineName: routineName(session.routineId),
+    end: sessionEnd(session.start, session.durationMin),
+    timing: timings.get(session.id) ?? "later",
+    needsAttendance: session.attendance === "sin_marcar" && hasStarted(session, at),
+  }));
+}
+
+const bySessionTime = (a: Session, b: Session) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start);
+
+export function getDashboard(trainerId: string): DashboardSummary {
+  requireTrainer(trainerId);
+  const month = todayCR().slice(0, 7);
+  const collectedCRC = monthTotal(trainerId, month);
+  const previousCRC = monthTotal(trainerId, previousMonth(month));
+  return {
+    month,
+    collectedCRC,
+    previousCRC,
+    changePct: changePct(collectedCRC, previousCRC),
+    agenda: listTodayAgenda(trainerId),
+    suggestions: listMessageSuggestions(trainerId),
+    awaitingSinpe: listAwaitingSinpe(trainerId),
+    pending: listClients(trainerId).filter((c) => c.status !== "al_dia" && !pendingSinpeOf(c.client.id)),
+    hasNotifications: listNotifications(trainerId).length > 0,
+  };
+}
+
 /** Agenda de hoy ordenada por hora. */
-export function listTodayAgenda(trainerId: string): AgendaEntry[] { void trainerId; return pending(); }
+export function listTodayAgenda(trainerId: string): AgendaEntry[] {
+  const t = todayCR();
+  const todays = sessionsOf(trainerId).filter((s) => s.date === t).sort(bySessionTime);
+  return agendaEntries(todays);
+}
+
 /**
  * Marca o corrige la asistencia. Solo si la sesión ya empezó (Error si no).
  * "asistio" suma a la racha; "no_asistio" descuenta solo si el ajuste del cliente (o del
  * coach) lo indica. "sin_marcar" deshace la marca.
  */
 export function markAttendance(trainerId: string, sessionId: string, attendance: Attendance): void {
-  void trainerId; void sessionId; void attendance; return pending();
+  requireTrainer(trainerId);
+  if (attendance !== "asistio" && attendance !== "no_asistio" && attendance !== "sin_marcar") fail("Marca de asistencia inválida.");
+  const session = sessionOf(trainerId, sessionId) ?? fail("Sesión no encontrada.");
+  if (!hasStarted(session, nowDate())) fail("Esa sesión todavía no empieza.");
+  const client = clientOf(trainerId, session.clientId) ?? fail("Cliente no encontrado.");
+  session.attendance = attendance;
+  session.deducted = deductedFor(attendance, deductsFor(client));
+  commit();
 }
 
 // ---------- Coach: clientes ----------
@@ -112,10 +361,26 @@ export function markAttendance(trainerId: string, sessionId: string, attendance:
 export type ClientFilter = ClientStatus | "todos";
 
 /** Clientes del coach (ordenados como el diseño: al día, luego pendientes, luego vencidos; por nombre). */
-export function listClients(trainerId: string, filter?: ClientFilter): ClientSummary[] { void trainerId; void filter; return pending(); }
+export function listClients(trainerId: string, filter?: ClientFilter): ClientSummary[] {
+  return clientsOf(trainerId)
+    .map(summaryOf)
+    .filter((s) => !filter || filter === "todos" || s.status === filter)
+    .sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || a.client.name.localeCompare(b.client.name, "es"));
+}
 /** Conteos para los chips de filtro. */
-export function countClients(trainerId: string): Record<ClientFilter, number> { void trainerId; return pending(); }
-export function getClientSummary(trainerId: string, clientId: string): ClientSummary | null { void trainerId; void clientId; return pending(); }
+export function countClients(trainerId: string): Record<ClientFilter, number> {
+  const all = listClients(trainerId);
+  return {
+    todos: all.length,
+    al_dia: all.filter((s) => s.status === "al_dia").length,
+    pendiente: all.filter((s) => s.status === "pendiente").length,
+    vencido: all.filter((s) => s.status === "vencido").length,
+  };
+}
+export function getClientSummary(trainerId: string, clientId: string): ClientSummary | null {
+  const client = clientOf(trainerId, clientId);
+  return client ? summaryOf(client) : null;
+}
 
 export interface CreateClientInput {
   name: string;
@@ -127,62 +392,435 @@ export interface CreateClientInput {
   method: PaymentMethod;
 }
 /** Error si nombre vacío, WhatsApp inválido u oferta inexistente. */
-export function createClient(trainerId: string, input: CreateClientInput): Client { void trainerId; void input; return pending(); }
+export function createClient(trainerId: string, input: CreateClientInput): Client {
+  const trainer = requireTrainer(trainerId);
+  const name = input.name?.trim();
+  if (!name) fail("Ponele el nombre al cliente.");
+  const whatsapp = normalizeWhatsapp(input.whatsapp ?? "") ?? fail("El WhatsApp no es válido. Usá 8 dígitos, por ejemplo 8888-7777.");
+  const offer = db().offers.find((o) => o.id === input.offerId && o.trainerId === trainerId) ?? fail("El paquete elegido no existe.");
+  if (input.method !== "card" && input.method !== "sinpe") fail("Método de pago inválido.");
+  const goal: Goal = (["Bajar grasa", "Ganar músculo", "Tonificar"] as Goal[]).includes(input.goal) ? input.goal : "Tonificar";
+  const s = db();
+  const at = nowISO();
+  const today = todayCR();
+  const client: Client = {
+    id: newId("client"),
+    trainerId,
+    name,
+    whatsapp,
+    accessToken: globalThis.crypto.randomUUID(),
+    goal,
+    preferredMethod: input.method,
+    cardLast4: input.method === "card" ? "4242" : null,
+    sinpePhone: sinpePhoneFromWhatsapp(whatsapp),
+    paymentReminders: true,
+    deductOnNoShow: null,
+    createdAt: at,
+  };
+  const payment: Payment = {
+    id: newId("pay"),
+    trainerId: trainer.id,
+    clientId: client.id,
+    kind: "paquete",
+    amountCRC: offer.priceCRC,
+    method: input.method,
+    status: "paid",
+    reference: input.method === "card" ? `ch_mock_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 14)}` : uniqueSinpeReference(),
+    fees: input.method === "card" ? computeFees(offer.priceCRC) : null,
+    createdAt: at,
+    confirmedAt: at,
+  };
+  const pkg: ClientPackage = {
+    id: newId("pkg"),
+    trainerId,
+    clientId: client.id,
+    sessions: offer.sessions,
+    perWeek: offer.perWeek,
+    priceCRC: offer.priceCRC,
+    extraSessions: 0,
+    startDate: today,
+    expiresOn: expiryFor(today, offer.weeks),
+    paymentId: payment.id,
+    state: "pagado",
+  };
+  s.clients.push(client);
+  s.payments.push(payment);
+  s.packages.push(pkg);
+  commit();
+  return client;
+}
 /** Ajuste por cliente "Descontar sesión si no asiste" (null = usa el del coach). */
 export function setClientDeductOnNoShow(trainerId: string, clientId: string, value: boolean | null): void {
-  void trainerId; void clientId; void value; return pending();
+  const client = requireClient(trainerId, clientId);
+  if (value !== null && typeof value !== "boolean") fail("Ajuste inválido.");
+  client.deductOnNoShow = value;
+  commit();
 }
 
 // ---------- Coach: pagos ----------
 
-export function listPayments(trainerId: string, clientId?: string): Payment[] { void trainerId; void clientId; return pending(); }
+export function listPayments(trainerId: string, clientId?: string): Payment[] {
+  return paymentsOf(trainerId)
+    .filter((p) => !clientId || p.clientId === clientId)
+    .map((p) => ({ ...p }))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
 /** SINPE por confirmar (con nombre del cliente). */
-export function listAwaitingSinpe(trainerId: string): { payment: Payment; clientName: string }[] { void trainerId; return pending(); }
+export function listAwaitingSinpe(trainerId: string): { payment: Payment; clientName: string }[] {
+  const names = new Map(clientsOf(trainerId).map((c) => [c.id, c.name]));
+  return paymentsOf(trainerId)
+    .filter((p) => p.method === "sinpe" && p.status === "pending_confirmation")
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    .map((p) => ({ payment: { ...p }, clientName: names.get(p.clientId) ?? "" }));
+}
+
+function awaitingSinpePayment(trainerId: string, paymentId: string): Payment {
+  requireTrainer(trainerId);
+  const payment = paymentOf(trainerId, paymentId) ?? fail("Pago no encontrado.");
+  if (payment.method !== "sinpe" || payment.status !== "pending_confirmation") fail("Este pago ya no está por confirmar.");
+  return payment;
+}
+
 /** El coach confirma el SINPE: el pago pasa a "paid" y el paquete a "pagado". */
-export function confirmSinpe(trainerId: string, paymentId: string): Payment { void trainerId; void paymentId; return pending(); }
+export function confirmSinpe(trainerId: string, paymentId: string): Payment {
+  const payment = awaitingSinpePayment(trainerId, paymentId);
+  settlePaid(payment, null);
+  commit();
+  return { ...payment };
+}
 /** El coach rechaza el SINPE (no llegó): pago "failed", el paquete pendiente se descarta. */
-export function rejectSinpe(trainerId: string, paymentId: string): Payment { void trainerId; void paymentId; return pending(); }
+export function rejectSinpe(trainerId: string, paymentId: string): Payment {
+  const payment = awaitingSinpePayment(trainerId, paymentId);
+  payment.status = "failed";
+  const s = db();
+  s.packages = s.packages.filter((p) => !(p.paymentId === payment.id && p.state === "pendiente_sinpe"));
+  commit();
+  return { ...payment };
+}
+
+function paidInMonth(trainerId: string, month: string): Payment[] {
+  return paymentsOf(trainerId)
+    .filter((p) => p.status === "paid" && p.confirmedAt !== null && monthOf(crDate(p.confirmedAt)) === month)
+    .sort((a, b) => (a.confirmedAt ?? "").localeCompare(b.confirmedAt ?? ""));
+}
 /** Total cobrado en un mes YYYY-MM (pagos "paid" confirmados ese mes). */
-export function monthTotal(trainerId: string, month: string): Colones { void trainerId; void month; return pending(); }
+export function monthTotal(trainerId: string, month: string): Colones {
+  return paidInMonth(trainerId, month).reduce((sum, p) => sum + p.amountCRC, 0);
+}
 /** CSV del mes para contabilidad (mismas columnas que v5, más "Tipo"). Error si el mes no es YYYY-MM. */
-export function monthlyReportCsv(trainerId: string, month: string): string { void trainerId; void month; return pending(); }
+export function monthlyReportCsv(trainerId: string, month: string): string {
+  if (!isValidMonth(month)) fail("El mes debe tener el formato AAAA-MM.");
+  const names = new Map(clientsOf(trainerId).map((c) => [c.id, c.name]));
+  return buildCsv(paidInMonth(trainerId, month).map((payment) => ({ payment, clientName: names.get(payment.clientId) ?? "" })));
+}
 
 // ---------- Coach: paquetes que vende ----------
 
-export function listPackageOffers(trainerId: string): PackageOffer[] { void trainerId; return pending(); }
+export function listPackageOffers(trainerId: string): PackageOffer[] {
+  return owns(trainerId) ? db().offers.filter((o) => o.trainerId === trainerId).map((o) => ({ ...o })) : [];
+}
 /** Precio de la sesión extra del coach. */
-export function getExtraSessionPrice(trainerId: string): Colones { void trainerId; return pending(); }
+export function getExtraSessionPrice(trainerId: string): Colones {
+  requireTrainer(trainerId);
+  return db().extraSessionPriceCRC;
+}
 /** Edita una oferta. Validaciones: sesiones 1–50, perWeek null o 1–7, semanas 1–26, precio 1.000–2.000.000. */
 export function updatePackageOffer(
   trainerId: string,
   offerId: string,
   patch: Partial<Omit<PackageOffer, "id" | "trainerId">>,
-): PackageOffer { void trainerId; void offerId; void patch; return pending(); }
+): PackageOffer {
+  requireTrainer(trainerId);
+  const offer = db().offers.find((o) => o.id === offerId && o.trainerId === trainerId) ?? fail("Paquete no encontrado.");
+  const intIn = (v: unknown, min: number, max: number): v is number => Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
+  if (patch.sessions !== undefined && !intIn(patch.sessions, 1, 50)) fail("Las sesiones deben ser de 1 a 50.");
+  if (patch.perWeek !== undefined && patch.perWeek !== null && !intIn(patch.perWeek, 1, 7)) fail("Las sesiones por semana deben ser de 1 a 7.");
+  if (patch.weeks !== undefined && !intIn(patch.weeks, 1, 26)) fail("Las semanas de vigencia deben ser de 1 a 26.");
+  if (patch.priceCRC !== undefined && !intIn(patch.priceCRC, 1_000, 2_000_000)) fail("El precio debe estar entre ₡1.000 y ₡2.000.000.");
+  if (patch.sessions !== undefined) offer.sessions = patch.sessions;
+  if (patch.perWeek !== undefined) offer.perWeek = patch.perWeek;
+  if (patch.weeks !== undefined) offer.weeks = patch.weeks;
+  if (patch.priceCRC !== undefined) offer.priceCRC = patch.priceCRC;
+  commit();
+  return { ...offer };
+}
 
 // ---------- Coach: mensajes ----------
 
+/** Plantillas elegibles para una sugerencia: las que calzan con el momento primero, luego las genéricas y las propias. */
+function eligibleTemplates(trainerId: string, kind: MessageKind, context: SuggestionContext): MessageTemplate[] {
+  const bank = bankTemplates(kind);
+  const custom = db().customTemplates.filter((t) => t.trainerId === trainerId && t.kind === kind);
+  return [...bank.filter((t) => t.fit === context), ...bank.filter((t) => !t.fit), ...custom].map((t) => ({
+    id: t.id,
+    trainerId: t.trainerId,
+    kind: t.kind,
+    text: t.text,
+  }));
+}
+
+interface RawSuggestion {
+  clientId: string;
+  clientName: string;
+  kind: MessageKind;
+  reason: string;
+  context: SuggestionContext;
+}
+
+function rawSuggestions(trainerId: string): RawSuggestion[] {
+  const t = todayCR();
+  const out: RawSuggestion[] = [];
+  for (const client of clientsOf(trainerId).sort((a, b) => a.name.localeCompare(b.name, "es"))) {
+    const pkg = currentPackage(client.id);
+    const mine = db().sessions.filter((s) => s.clientId === client.id);
+    if (pkg && pkg.state === "pagado") {
+      const progress = progressOf(pkg);
+      const milestone = milestoneFor(progress.attended, progress.total);
+      const attendedDates = mine.filter((s) => s.packageId === pkg.id && s.attendance === "asistio").map((s) => s.date).sort();
+      const last = attendedDates[attendedDates.length - 1];
+      if (milestone && last && diffDays(t, last) <= 2) {
+        out.push({ clientId: client.id, clientName: client.name, kind: milestone.kind, reason: milestone.reason, context: milestone.context });
+      }
+    }
+    const missed = mine.filter((s) => s.attendance === "no_asistio").sort((a, b) => b.date.localeCompare(a.date))[0];
+    if (missed) {
+      const info = missedReason(missed.date, t);
+      const attendedAfter = mine.some((s) => s.attendance === "asistio" && s.date > missed.date);
+      if (info && !attendedAfter) {
+        out.push({ clientId: client.id, clientName: client.name, kind: "recordatorio", reason: info.reason, context: info.context });
+      }
+    }
+  }
+  return out;
+}
+
+function buildSuggestions(trainerId: string): MessageSuggestion[] {
+  const s = db();
+  return rawSuggestions(trainerId).map((raw) => {
+    const id = `${raw.clientId}:${raw.reason}`;
+    const templates = eligibleTemplates(trainerId, raw.kind, raw.context);
+    const template = templates[(s.suggestionPicks[id] ?? 0) % templates.length];
+    const sent = s.sentMessages.find((m) => m.trainerId === trainerId && m.suggestionId === id) ?? null;
+    return {
+      id,
+      clientId: raw.clientId,
+      clientName: raw.clientName,
+      kind: raw.kind,
+      reason: raw.reason,
+      templateId: template.id,
+      text: fillTemplate(template.text, firstName(raw.clientName)),
+      sent: sent ? { ...sent } : null,
+    };
+  });
+}
+
 /** Sugerencias de hoy (felicitación al cumplir hitos, recordatorio tras una falta). Incluye las ya enviadas, marcadas con `sent`. */
-export function listMessageSuggestions(trainerId: string): MessageSuggestion[] { void trainerId; return pending(); }
+export function listMessageSuggestions(trainerId: string): MessageSuggestion[] {
+  return owns(trainerId) ? buildSuggestions(trainerId) : [];
+}
+function suggestionOf(trainerId: string, suggestionId: string): MessageSuggestion {
+  requireTrainer(trainerId);
+  return buildSuggestions(trainerId).find((x) => x.id === suggestionId) ?? fail("Esa sugerencia ya no está disponible.");
+}
 /** "Enviar mensaje" (simulado: el cliente lo ve en su Inicio). Error si ya se envió. */
-export function sendSuggestion(trainerId: string, suggestionId: string): SentMessage { void trainerId; void suggestionId; return pending(); }
+export function sendSuggestion(trainerId: string, suggestionId: string): SentMessage {
+  const suggestion = suggestionOf(trainerId, suggestionId);
+  if (suggestion.sent) fail(`Ya le enviaste este mensaje a ${firstName(suggestion.clientName)}.`);
+  const message: SentMessage = {
+    id: newId("msg"),
+    trainerId,
+    clientId: suggestion.clientId,
+    kind: suggestion.kind,
+    text: suggestion.text,
+    suggestionId: suggestion.id,
+    sentAt: nowISO(),
+    liked: false,
+  };
+  db().sentMessages.push(message);
+  commit();
+  return { ...message };
+}
 /** "Otro mensaje": cambia a la siguiente plantilla del mismo tipo. */
-export function nextSuggestionText(trainerId: string, suggestionId: string): MessageSuggestion { void trainerId; void suggestionId; return pending(); }
+export function nextSuggestionText(trainerId: string, suggestionId: string): MessageSuggestion {
+  const suggestion = suggestionOf(trainerId, suggestionId);
+  if (suggestion.sent) fail("Este mensaje ya se envió.");
+  const raw = rawSuggestions(trainerId).find((r) => `${r.clientId}:${r.reason}` === suggestionId)!;
+  const count = eligibleTemplates(trainerId, raw.kind, raw.context).length;
+  const picks = db().suggestionPicks;
+  picks[suggestionId] = ((picks[suggestionId] ?? 0) + 1) % count;
+  commit();
+  return suggestionOf(trainerId, suggestionId);
+}
 /** Banco de mensajes (de Flexivo + propios del coach). */
-export function listMessageTemplates(trainerId: string, kind?: MessageKind): MessageTemplate[] { void trainerId; void kind; return pending(); }
+export function listMessageTemplates(trainerId: string, kind?: MessageKind): MessageTemplate[] {
+  if (!owns(trainerId)) return [];
+  const custom = db().customTemplates.filter((t) => t.trainerId === trainerId && (!kind || t.kind === kind));
+  return [...bankTemplates(kind).map(toTemplate), ...custom.map((t) => ({ ...t }))];
+}
 /** Mensaje propio. Requiere PRO (prueba activada); Error "Los mensajes propios son de Flexivo PRO." si no. Texto 5–200 caracteres. */
 export function addMessageTemplate(trainerId: string, kind: MessageKind, text: string): MessageTemplate {
-  void trainerId; void kind; void text; return pending();
+  requireTrainer(trainerId);
+  if (!db().settings.proTrial) fail("Los mensajes propios son de Flexivo PRO.");
+  if (kind !== "felicitacion" && kind !== "recordatorio") fail("Tipo de mensaje inválido.");
+  const clean = (text ?? "").trim();
+  if (clean.length < 5 || clean.length > 200) fail("El mensaje debe tener entre 5 y 200 caracteres.");
+  const template: MessageTemplate = { id: newId("tpl"), trainerId, kind, text: clean };
+  db().customTemplates.push(template);
+  commit();
+  return { ...template };
 }
 
 // ---------- Coach: notificaciones ----------
 
 /** Más nuevas primero. */
-export function listNotifications(trainerId: string): CoachNotification[] { void trainerId; return pending(); }
+export function listNotifications(trainerId: string): CoachNotification[] {
+  if (!owns(trainerId)) return [];
+  const s = db();
+  const at = nowDate();
+  const nowMs = at.getTime();
+  const out: CoachNotification[] = [];
+  const names = new Map(clientsOf(trainerId).map((c) => [c.id, c.name]));
+
+  // Asistencia: sesiones terminadas hace al menos `askAttendanceAfterMin` sin marcar.
+  for (const session of sessionsOf(trainerId)) {
+    if (session.attendance !== "sin_marcar") continue;
+    const askAt = new Date(sessionWindow(session).end.getTime() + s.settings.askAttendanceAfterMin * 60_000);
+    if (askAt.getTime() <= nowMs) {
+      out.push({ kind: "asistencia", id: `asistencia:${session.id}`, at: askAt.toISOString(), session: { ...session }, clientName: names.get(session.clientId) ?? "" });
+    }
+  }
+
+  // Pagos recibidos en los últimos 7 días.
+  for (const payment of paymentsOf(trainerId)) {
+    if (payment.status !== "paid" || !payment.confirmedAt) continue;
+    const confirmedMs = new Date(payment.confirmedAt).getTime();
+    if (confirmedMs > nowMs || nowMs - confirmedMs > 7 * 86_400_000) continue;
+    const pkg = s.packages.find((p) => p.paymentId === payment.id);
+    const what = payment.kind === "sesion_extra" ? "sesión extra" : pkg ? `paquete de ${pkg.sessions} sesiones` : "paquete";
+    out.push({
+      kind: "pago_recibido",
+      id: `pago:${payment.id}`,
+      at: payment.confirmedAt,
+      payment: { ...payment },
+      clientName: names.get(payment.clientId) ?? "",
+      detail: `${payment.method === "card" ? "Tarjeta" : "SINPE Móvil"} · ${what}`,
+    });
+  }
+
+  // Deudas y paquetes por terminar.
+  const t = todayCR();
+  for (const client of clientsOf(trainerId)) {
+    const summary = summaryOf(client);
+    const { pkg, progress } = summary;
+    if (summary.status === "vencido") {
+      let atMs: number;
+      let detail: string;
+      if (pkg && pkg.expiresOn < t) {
+        const days = diffDays(t, pkg.expiresOn);
+        atMs = crInstant(addDays(pkg.expiresOn, 1), "08:00").getTime();
+        detail = `Venció hace ${days} ${days === 1 ? "día" : "días"}. Ya recibió los avisos de cobro.`;
+      } else if (pkg) {
+        const last = s.sessions.filter((x) => x.packageId === pkg.id && x.attendance !== "sin_marcar").sort(bySessionTime).pop();
+        atMs = last ? sessionWindow(last).end.getTime() : crInstant(pkg.startDate, "08:00").getTime();
+        detail = "Terminó su paquete. Ya recibió los avisos de cobro.";
+      } else {
+        atMs = new Date(client.createdAt).getTime();
+        detail = "No tiene paquete. Ya recibió los avisos de cobro.";
+      }
+      out.push({
+        kind: "deuda",
+        id: `deuda:${client.id}:${pkg?.id ?? "sin-paquete"}`,
+        at: new Date(Math.min(atMs, nowMs)).toISOString(),
+        clientId: client.id,
+        clientName: client.name,
+        amountCRC: summary.amountDueCRC,
+        detail,
+        whatsappText: s.settings.whatsappOnOverdue ? `Hola ${firstName(client.name)}, tu paquete venció. Podés renovarlo desde la app.` : null,
+      });
+    } else if (pkg && progress && pkg.state === "pagado" && !pendingSinpeOf(client.id) && progress.remaining === 1) {
+      const last = s.sessions.filter((x) => x.packageId === pkg.id && x.attendance !== "sin_marcar").sort(bySessionTime).pop();
+      const atMs = last ? sessionWindow(last).end.getTime() : crInstant(pkg.startDate, "08:00").getTime();
+      out.push({
+        kind: "por_terminar",
+        id: `terminar:${client.id}:${pkg.id}`,
+        at: new Date(Math.min(atMs, nowMs)).toISOString(),
+        clientId: client.id,
+        clientName: client.name,
+        detail: `Le queda 1 de ${progress.total} sesiones. Avisale para que renueve.`,
+      });
+    }
+  }
+  return out.sort((a, b) => b.at.localeCompare(a.at));
+}
 
 // ---------- Coach: rutinas, favoritas y biblioteca ----------
 
-export function listClientRoutines(trainerId: string, clientId: string): Routine[] { void trainerId; void clientId; return pending(); }
-export function getRoutineInput(trainerId: string, routineId: string): RoutineInput | null { void trainerId; void routineId; return pending(); }
+export function listClientRoutines(trainerId: string, clientId: string): Routine[] {
+  if (!clientOf(trainerId, clientId)) return [];
+  return db().routines.filter((r) => r.trainerId === trainerId && r.clientId === clientId).map(toRoutine);
+}
+export function getRoutineInput(trainerId: string, routineId: string): RoutineInput | null {
+  const r = owns(trainerId) ? db().routines.find((x) => x.id === routineId && x.trainerId === trainerId) : undefined;
+  return r ? { name: r.name, weekdays: [...r.weekdays], exercises: r.exercises.map((e) => ({ ...e })) } : null;
+}
+
+function validateRoutineInput(trainerId: string, input: RoutineInput): RoutineExerciseInput[] {
+  const name = typeof input?.name === "string" ? input.name.trim() : "";
+  if (name.length < 1 || name.length > 60) fail("El nombre de la rutina debe tener entre 1 y 60 caracteres.");
+  if (!Array.isArray(input.exercises) || input.exercises.length < 1) fail("Agregá al menos un ejercicio.");
+  if (input.exercises.length > 20) fail("Una rutina puede tener hasta 20 ejercicios.");
+  if (!Array.isArray(input.weekdays) || input.weekdays.some((d) => !Number.isInteger(d) || d < 0 || d > 6) || new Set(input.weekdays).size !== input.weekdays.length) {
+    fail("Los días de la rutina no pueden repetirse.");
+  }
+  return input.exercises.map((e) => {
+    if (!resolveExercise(trainerId, e.exerciseId)) fail("Hay un ejercicio que no existe en la biblioteca.");
+    if (!Number.isInteger(e.sets) || e.sets < 1 || e.sets > 10) fail("Las series deben ser de 1 a 10.");
+    const reps = typeof e.reps === "string" ? e.reps.trim() : "";
+    if (reps.length < 1 || reps.length > 12) fail("Indicá las repeticiones (máximo 12 caracteres).");
+    if (e.restSec !== null && (!Number.isInteger(e.restSec) || e.restSec < 0 || e.restSec > 600)) fail("El descanso debe ser de 0 a 600 segundos.");
+    const note = typeof e.note === "string" ? e.note.trim() : "";
+    return { exerciseId: e.exerciseId, sets: e.sets, reps, restSec: e.restSec, note: note || null };
+  });
+}
+
+/** Duración estimada: series × (45 s de trabajo + descanso), redondeada a 5 min. */
+function estimateDuration(items: RoutineExerciseInput[]): number {
+  const seconds = items.reduce((sum, e) => sum + e.sets * (45 + (e.restSec ?? 60)), 0);
+  return Math.max(5, Math.round(seconds / 60 / 5) * 5);
+}
+
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+function ensureFavoriteRoom(trainerId: string): void {
+  if (!db().settings.proTrial && db().favorites.filter((f) => f.trainerId === trainerId).length >= FREE_FAVORITES_LIMIT) {
+    fail(`Podés guardar hasta ${FREE_FAVORITES_LIMIT} rutinas favoritas. Pasate a Flexivo PRO para guardar más.`);
+  }
+}
+
+/** Guarda (o actualiza, si ya hay una con el mismo nombre) la favorita de una rutina. */
+function upsertFavorite(trainerId: string, input: RoutineInput, items: RoutineExerciseInput[]): FavoriteRoutine {
+  const name = input.name.trim();
+  const existing = db().favorites.find((f) => f.trainerId === trainerId && sameName(f.name, name));
+  if (existing) {
+    existing.name = name;
+    existing.weekdays = [...input.weekdays];
+    existing.exercises = items.map((e) => ({ ...e }));
+    existing.durationMin = estimateDuration(items);
+    return existing;
+  }
+  ensureFavoriteRoom(trainerId);
+  const fav: FavoriteRoutine = {
+    id: newId("fav"),
+    trainerId,
+    name,
+    weekdays: [...input.weekdays],
+    exercises: items.map((e) => ({ ...e })),
+    durationMin: estimateDuration(items),
+  };
+  db().favorites.push(fav);
+  return fav;
+}
+
 /**
  * Valida (Error en español): nombre 1–60, 1–20 ejercicios existentes (biblioteca o del coach),
  * sets 1–10, reps 1–12 caracteres, restSec null o 0–600, días sin repetir.
@@ -193,28 +831,105 @@ export function assignRoutine(
   clientId: string,
   input: RoutineInput,
   options?: { favorite?: boolean; fromFavoriteId?: string | null },
-): Routine { void trainerId; void clientId; void input; void options; return pending(); }
+): Routine {
+  const client = requireClient(trainerId, clientId);
+  const items = validateRoutineInput(trainerId, input);
+  if (options?.favorite) upsertFavorite(trainerId, input, items);
+  const routine: StoredRoutine = {
+    id: newId("rut"),
+    trainerId,
+    clientId: client.id,
+    name: input.name.trim(),
+    weekdays: [...input.weekdays],
+    exercises: items,
+    fromFavoriteId: options?.fromFavoriteId ?? null,
+  };
+  // Al frente: las asignadas más nuevas salen primero.
+  db().routines.unshift(routine);
+  commit();
+  return toRoutine(routine);
+}
 export function updateRoutine(
   trainerId: string,
   routineId: string,
   input: RoutineInput,
   options?: { favorite?: boolean },
-): Routine { void trainerId; void routineId; void input; void options; return pending(); }
-export function deleteRoutine(trainerId: string, routineId: string): void { void trainerId; void routineId; return pending(); }
-/** true si la rutina tiene una favorita con su mismo nombre (estrella encendida en el editor). */
-export function isRoutineFavorite(trainerId: string, routineId: string): boolean { void trainerId; void routineId; return pending(); }
-
-export function listFavorites(trainerId: string): FavoriteRoutine[] { void trainerId; return pending(); }
-export function getFavorite(trainerId: string, favoriteId: string): FavoriteRoutine | null { void trainerId; void favoriteId; return pending(); }
-/** Crea una favorita. Sin PRO, máximo FREE_FAVORITES_LIMIT (Error explicando PRO). */
-export function createFavorite(trainerId: string, input: RoutineInput): FavoriteRoutine { void trainerId; void input; return pending(); }
-export function updateFavorite(trainerId: string, favoriteId: string, input: RoutineInput): FavoriteRoutine {
-  void trainerId; void favoriteId; void input; return pending();
+): Routine {
+  requireTrainer(trainerId);
+  const routine = db().routines.find((r) => r.id === routineId && r.trainerId === trainerId) ?? fail("Rutina no encontrada.");
+  const items = validateRoutineInput(trainerId, input);
+  if (options?.favorite) upsertFavorite(trainerId, input, items);
+  routine.name = input.name.trim();
+  routine.weekdays = [...input.weekdays];
+  routine.exercises = items;
+  commit();
+  return toRoutine(routine);
 }
-export function deleteFavorite(trainerId: string, favoriteId: string): void { void trainerId; void favoriteId; return pending(); }
+export function deleteRoutine(trainerId: string, routineId: string): void {
+  requireTrainer(trainerId);
+  const s = db();
+  if (!s.routines.some((r) => r.id === routineId && r.trainerId === trainerId)) fail("Rutina no encontrada.");
+  s.routines = s.routines.filter((r) => r.id !== routineId);
+  for (const session of s.sessions) if (session.routineId === routineId) session.routineId = null;
+  commit();
+}
+/** true si la rutina tiene una favorita con su mismo nombre (estrella encendida en el editor). */
+export function isRoutineFavorite(trainerId: string, routineId: string): boolean {
+  if (!owns(trainerId)) return false;
+  const s = db();
+  const routine = s.routines.find((r) => r.id === routineId && r.trainerId === trainerId);
+  return !!routine && s.favorites.some((f) => f.trainerId === trainerId && sameName(f.name, routine.name));
+}
+
+const cloneFavorite = (f: FavoriteRoutine): FavoriteRoutine => ({ ...f, weekdays: [...f.weekdays], exercises: f.exercises.map((e) => ({ ...e })) });
+
+export function listFavorites(trainerId: string): FavoriteRoutine[] {
+  return owns(trainerId) ? db().favorites.filter((f) => f.trainerId === trainerId).map(cloneFavorite) : [];
+}
+export function getFavorite(trainerId: string, favoriteId: string): FavoriteRoutine | null {
+  const f = owns(trainerId) ? db().favorites.find((x) => x.id === favoriteId && x.trainerId === trainerId) : undefined;
+  return f ? cloneFavorite(f) : null;
+}
+/** Crea una favorita. Sin PRO, máximo FREE_FAVORITES_LIMIT (Error explicando PRO). */
+export function createFavorite(trainerId: string, input: RoutineInput): FavoriteRoutine {
+  requireTrainer(trainerId);
+  const items = validateRoutineInput(trainerId, input);
+  ensureFavoriteRoom(trainerId);
+  const fav: FavoriteRoutine = {
+    id: newId("fav"),
+    trainerId,
+    name: input.name.trim(),
+    weekdays: [...input.weekdays],
+    exercises: items,
+    durationMin: estimateDuration(items),
+  };
+  db().favorites.push(fav);
+  commit();
+  return cloneFavorite(fav);
+}
+export function updateFavorite(trainerId: string, favoriteId: string, input: RoutineInput): FavoriteRoutine {
+  requireTrainer(trainerId);
+  const fav = db().favorites.find((f) => f.id === favoriteId && f.trainerId === trainerId) ?? fail("Favorita no encontrada.");
+  const items = validateRoutineInput(trainerId, input);
+  fav.name = input.name.trim();
+  fav.weekdays = [...input.weekdays];
+  fav.exercises = items;
+  fav.durationMin = estimateDuration(items);
+  commit();
+  return cloneFavorite(fav);
+}
+export function deleteFavorite(trainerId: string, favoriteId: string): void {
+  requireTrainer(trainerId);
+  const s = db();
+  if (!s.favorites.some((f) => f.id === favoriteId && f.trainerId === trainerId)) fail("Favorita no encontrada.");
+  s.favorites = s.favorites.filter((f) => f.id !== favoriteId);
+  commit();
+}
 /** "Asignar a [cliente]": copia la favorita como rutina del cliente. */
 export function assignFavorite(trainerId: string, favoriteId: string, clientId: string): Routine {
-  void trainerId; void favoriteId; void clientId; return pending();
+  requireClient(trainerId, clientId);
+  const fav = db().favorites.find((f) => f.id === favoriteId && f.trainerId === trainerId) ?? fail("Favorita no encontrada.");
+  return assignRoutine(trainerId, clientId, { name: fav.name, weekdays: fav.weekdays, exercises: fav.exercises }, { fromFavoriteId: fav.id });
 }
 
 export interface ExerciseFilter {
@@ -222,17 +937,77 @@ export interface ExerciseFilter {
   muscle?: MuscleGroup;
   equipment?: string;
 }
-/** 104 de la biblioteca + los creados por el coach; con el video que ve este coach. Orden por nombre. */
-export function listExerciseLibrary(trainerId: string, filter?: ExerciseFilter): LibraryExercise[] { void trainerId; void filter; return pending(); }
-export function getLibraryExercise(trainerId: string, exerciseId: string): LibraryExercise | null { void trainerId; void exerciseId; return pending(); }
-export function listEquipmentOptions(trainerId: string): string[] { void trainerId; return pending(); }
-/** Total de ejercicios disponibles para el coach (104 + propios). */
-export function countLibrary(trainerId: string): number { void trainerId; return pending(); }
+/** 107 de la biblioteca + los creados por el coach; con el video que ve este coach. Orden por nombre. */
+export function listExerciseLibrary(trainerId: string, filter?: ExerciseFilter): LibraryExercise[] {
+  const q = normalizeText(filter?.query ?? "");
+  return allExercises(trainerId).filter(
+    (e) =>
+      (!filter?.muscle || e.muscle === filter.muscle) &&
+      (!filter?.equipment || e.equipment === filter.equipment) &&
+      (!q || normalizeText(`${e.nameEs} ${e.nameEn}`).includes(q)),
+  );
+}
+export function getLibraryExercise(trainerId: string, exerciseId: string): LibraryExercise | null {
+  return resolveExercise(trainerId, exerciseId);
+}
+export function listEquipmentOptions(trainerId: string): string[] {
+  return equipmentOptionsOf(trainerId);
+}
+/** Total de ejercicios disponibles para el coach (107 + propios). */
+export function countLibrary(trainerId: string): number {
+  return allExercises(trainerId).length;
+}
+
+function coachVideo(youtubeId: string): ExerciseVideo {
+  return { youtubeId, title: null, channel: "Agregado por el coach", source: "coach" };
+}
+
 /** "Crear ejercicio nuevo". Nombre 2–60, al menos 1 paso, link de YouTube opcional (validado). */
-export function createExercise(trainerId: string, input: NewExerciseInput): LibraryExercise { void trainerId; void input; return pending(); }
+export function createExercise(trainerId: string, input: NewExerciseInput): LibraryExercise {
+  requireTrainer(trainerId);
+  const nameEs = (input.nameEs ?? "").trim();
+  if (nameEs.length < 2 || nameEs.length > 60) fail("El nombre del ejercicio debe tener entre 2 y 60 caracteres.");
+  if (!(MUSCLE_GROUPS as readonly string[]).includes(input.muscle)) fail("Elegí el músculo principal.");
+  const equipment = (input.equipment ?? "").trim();
+  if (!equipment || equipment.length > 40) fail("Indicá el equipo (por ejemplo, Mancuernas o Peso corporal).");
+  const instructions = (input.instructions ?? []).map((i) => i.trim()).filter(Boolean);
+  if (instructions.length < 1) fail("Agregá al menos un paso de cómo hacerlo.");
+  const url = (input.youtubeUrl ?? "").trim();
+  const youtubeId = url ? (parseYouTubeId(url) ?? fail("Ese link no es de YouTube")) : null;
+  const exercise: LibraryExercise = {
+    id: `custom_${newId("ex").slice(3)}`,
+    nameEs,
+    nameEn: nameEs,
+    category: "fuerza",
+    equipment,
+    level: "principiante",
+    muscle: input.muscle,
+    secondaryMuscles: [],
+    instructions,
+    video: null,
+    source: "coach",
+  };
+  const s = db();
+  s.customExercises.push(exercise);
+  if (youtubeId) s.exerciseVideos[exercise.id] = coachVideo(youtubeId);
+  commit();
+  return resolveExercise(trainerId, exercise.id)!;
+}
 /** Link de YouTube por ejercicio (v5). Error "Ese link no es de YouTube". null o "" vuelve al precargado. */
 export function setExerciseVideo(trainerId: string, exerciseId: string, url: string | null): ExerciseVideo | null {
-  void trainerId; void exerciseId; void url; return pending();
+  requireTrainer(trainerId);
+  if (!resolveExercise(trainerId, exerciseId)) fail("Ejercicio no encontrado.");
+  const raw = (url ?? "").trim();
+  if (!raw) {
+    delete db().exerciseVideos[exerciseId];
+    commit();
+    return resolveExercise(trainerId, exerciseId)?.video ?? null;
+  }
+  const youtubeId = parseYouTubeId(raw) ?? fail("Ese link no es de YouTube");
+  const video = coachVideo(youtubeId);
+  db().exerciseVideos[exerciseId] = video;
+  commit();
+  return { ...video };
 }
 
 // ---------- Cliente (por accessToken) ----------
@@ -249,17 +1024,98 @@ export interface ClientHome {
   scheduleLabel: string | null;
 }
 /** null si el token no es válido. */
-export function getClientHome(accessToken: string): ClientHome | null { void accessToken; return pending(); }
+export function getClientHome(accessToken: string): ClientHome | null {
+  const client = clientByToken(accessToken);
+  if (!client) return null;
+  const s = db();
+  const at = nowDate();
+  const mine = s.sessions.filter((x) => x.clientId === client.id).sort(bySessionTime);
+  const finished = mine.filter((x) => sessionWindow(x).end.getTime() <= at.getTime());
+  const upcoming = mine.filter((x) => sessionWindow(x).end.getTime() > at.getTime());
+  const shown = [...finished.slice(-1), ...upcoming.slice(0, 2)];
+  const agendaBase = [...mine];
+  const entries = agendaEntries(shown, agendaBase);
+
+  const planned = mine.filter((x) => x.date >= todayCR() && x.attendance !== "no_asistio");
+  let scheduleLabel: string | null = null;
+  if (planned.length > 0) {
+    const days = [...new Set(planned.map((x) => weekdayOf(x.date)))].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
+    scheduleLabel = `${joinList(days.map(weekdayShort))} · ${formatTime12(planned[0].start)}`;
+  }
+  const latest = s.sentMessages.filter((m) => m.clientId === client.id).sort((a, b) => b.sentAt.localeCompare(a.sentAt))[0];
+  return {
+    client: { ...client },
+    coachName: s.trainer.name,
+    summary: summaryOf(client),
+    latestMessage: latest ? { ...latest } : null,
+    sessions: entries,
+    scheduleLabel,
+  };
+}
 /** Corazón en el mensaje del coach (alterna). */
-export function toggleMessageLike(accessToken: string, messageId: string): void { void accessToken; void messageId; return pending(); }
+export function toggleMessageLike(accessToken: string, messageId: string): void {
+  const client = requireClientByToken(accessToken);
+  const message = db().sentMessages.find((m) => m.id === messageId && m.clientId === client.id) ?? fail("No encontramos ese mensaje.");
+  message.liked = !message.liked;
+  commit();
+}
+
+function freeSlotsFor(trainerId: string, from: ISODate, days: number): FreeSlot[] {
+  const settings = db().settings;
+  const nowMs = nowDate().getTime();
+  const taken = sessionsOf(trainerId);
+  const times = [...settings.freeSlotTimes].sort();
+  const out: FreeSlot[] = [];
+  for (let i = 0; i < days; i++) {
+    const date = addDays(from, i);
+    if (!settings.workDays.includes(weekdayOf(date))) continue;
+    for (const start of times) {
+      const slot = { start, durationMin: settings.sessionMinutes };
+      if (crInstant(date, start).getTime() <= nowMs) continue;
+      if (taken.some((x) => x.date === date && overlaps(x, slot))) continue;
+      out.push({ date, start, durationMin: settings.sessionMinutes });
+    }
+  }
+  return out;
+}
 
 /** Espacios libres del coach desde `from` por `days` días (sin los ocupados ni los que ya pasaron). */
 export function listFreeSlots(accessToken: string, from: ISODate, days: number): FreeSlot[] {
-  void accessToken; void from; void days; return pending();
+  const client = requireClientByToken(accessToken);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from)) fail("La fecha no es válida.");
+  if (!Number.isInteger(days) || days < 1 || days > 90) fail("Los días a mostrar deben ser de 1 a 90.");
+  return freeSlotsFor(client.trainerId, from, days);
 }
 /** Agenda una sesión. Error si no le quedan sesiones por agendar, si el espacio no está libre o ya pasó, o si el paquete no está pagado. */
 export function bookSession(accessToken: string, date: ISODate, start: HHMM): AgendaEntry {
-  void accessToken; void date; void start; return pending();
+  const client = requireClientByToken(accessToken);
+  const pkg = currentPackage(client.id);
+  if (!pkg || pkg.state !== "pagado") fail("Tu paquete todavía no está pagado. Cuando tu coach confirme el pago podés agendar.");
+  if (date > pkg.expiresOn) fail("Esa fecha es después del vencimiento de tu paquete.");
+  const progress = progressOf(pkg);
+  if (progress.remaining <= 0) fail("Ya usaste todas las sesiones de tu paquete. Renovalo para agendar más.");
+  if (progress.toBook <= 0) fail("Ya agendaste todas las sesiones de tu paquete.");
+  if (crInstant(date, start).getTime() <= nowDate().getTime()) fail("Ese horario ya pasó. Elegí otro.");
+  const free = freeSlotsFor(client.trainerId, date, 1).find((slot) => slot.start === start);
+  if (!free) fail("Ese espacio ya no está disponible. Elegí otro.");
+  const routine = db().routines.find((r) => r.clientId === client.id && r.weekdays.includes(weekdayOf(date))) ?? null;
+  const session: Session = {
+    id: newId("ses"),
+    trainerId: client.trainerId,
+    clientId: client.id,
+    packageId: pkg.id,
+    date,
+    start,
+    durationMin: free.durationMin,
+    routineId: routine?.id ?? null,
+    focus: routine?.name ?? "Entrenamiento",
+    attendance: "sin_marcar",
+    deducted: false,
+  };
+  db().sessions.push(session);
+  commit();
+  const mine = db().sessions.filter((x) => x.clientId === client.id);
+  return agendaEntries([session], mine)[0];
 }
 
 export interface ClientPackageView {
@@ -275,8 +1131,118 @@ export interface ClientPackageView {
   pendingPayment: Payment | null;
   payments: Payment[];
 }
-export function getClientPackage(accessToken: string): ClientPackageView | null { void accessToken; return pending(); }
-export function setClientGoal(accessToken: string, goal: Goal): void { void accessToken; void goal; return pending(); }
+export function getClientPackage(accessToken: string): ClientPackageView | null {
+  const client = clientByToken(accessToken);
+  if (!client) return null;
+  const s = db();
+  const summary = summaryOf(client);
+  const pending = pendingSinpeOf(client.id);
+  return {
+    client: { ...client },
+    coachName: s.trainer.name,
+    coachSinpe: s.trainer.sinpePhone,
+    pkg: summary.pkg ? { ...summary.pkg } : null,
+    progress: summary.progress,
+    status: summary.status,
+    offers: listPackageOffers(client.trainerId),
+    extraSessionPriceCRC: s.extraSessionPriceCRC,
+    pendingPayment: pending ? { ...pending } : null,
+    payments: listPayments(client.trainerId, client.id),
+  };
+}
+export function setClientGoal(accessToken: string, goal: Goal): void {
+  const client = requireClientByToken(accessToken);
+  if (!(["Bajar grasa", "Ganar músculo", "Tonificar"] as Goal[]).includes(goal)) fail("Meta inválida.");
+  client.goal = goal;
+  commit();
+}
+
+/** Cobros con tarjeta en curso por cliente (evita el doble toque mientras se espera a la pasarela). */
+const inFlight = new Set<string>();
+
+/** Cobra con la tarjeta guardada: cargo en la pasarela simulada y confirmación por webhook firmado (verificado e idempotente). */
+async function chargeCard(client: Client, kind: PaymentKind, offerId: string | null, amountCRC: Colones, description: string): Promise<Payment> {
+  const s = db();
+  if (!client.cardLast4) fail("Todavía no tenés una tarjeta guardada. Pagá por SINPE.");
+  if (pendingSinpeOf(client.id)) fail("Ya tenés un SINPE por confirmar. Esperá a que tu coach lo revise.");
+  if (inFlight.has(client.id)) fail("Ya estamos procesando tu pago. Esperá un momento.");
+  inFlight.add(client.id);
+  let payment: Payment | null = null;
+  try {
+    const provider = getPaymentProvider();
+    const paymentId = newId("pay");
+    const input: ChargeInput = { trainer: s.trainer, client, amountCRC, kind, description, paymentId };
+    const charge = await provider.createCharge(input);
+    payment = {
+      id: paymentId,
+      trainerId: client.trainerId,
+      clientId: client.id,
+      kind,
+      amountCRC,
+      method: "card",
+      status: "pending_confirmation",
+      reference: charge.chargeId,
+      fees: null,
+      createdAt: nowISO(),
+      confirmedAt: null,
+    };
+    s.payments.push(payment);
+    s.cardIntents[paymentId] = { kind, offerId };
+    const { rawBody, headers } = await signEvent(buildChargeEvent(input, charge));
+    processWebhookEvent(await provider.verifyWebhook(rawBody, headers));
+    if (payment.status !== "paid") fail("La tarjeta rechazó el cobro. Probá con SINPE.");
+    return { ...payment };
+  } catch (error) {
+    if (payment && payment.status === "pending_confirmation") {
+      payment.status = "failed";
+      delete s.cardIntents[payment.id];
+      commit();
+    }
+    throw error;
+  } finally {
+    inFlight.delete(client.id);
+  }
+}
+
+/** El cliente reporta su SINPE: pago por confirmar y paquete nuevo en pendiente_sinpe. */
+function reportSinpe(client: Client, offer: PackageOffer, reference: string): Payment {
+  const s = db();
+  const ref = normalizeSinpeReference(reference ?? "") ?? fail("La referencia debe tener entre 6 y 30 letras o números.");
+  if (pendingSinpeOf(client.id)) fail("Ya tenés un SINPE por confirmar. Esperá a que tu coach lo revise.");
+  const used = s.payments.some((p) => p.trainerId === client.trainerId && p.method === "sinpe" && p.status !== "failed" && p.reference.toLowerCase() === ref.toLowerCase());
+  if (used) fail("Esa referencia ya fue usada. Revisá el comprobante de tu SINPE.");
+  const today = todayCR();
+  const payment: Payment = {
+    id: newId("pay"),
+    trainerId: client.trainerId,
+    clientId: client.id,
+    kind: "paquete",
+    amountCRC: offer.priceCRC,
+    method: "sinpe",
+    status: "pending_confirmation",
+    reference: ref,
+    fees: null,
+    createdAt: nowISO(),
+    confirmedAt: null,
+  };
+  s.payments.push(payment);
+  s.packages.push({
+    id: newId("pkg"),
+    trainerId: client.trainerId,
+    clientId: client.id,
+    sessions: offer.sessions,
+    perWeek: offer.perWeek,
+    priceCRC: offer.priceCRC,
+    extraSessions: 0,
+    startDate: today,
+    expiresOn: expiryFor(today, offer.weeks),
+    paymentId: payment.id,
+    state: "pendiente_sinpe",
+  });
+  commit();
+  return { ...payment };
+}
+
 /**
  * Comprar o renovar. method "card": cobro único a la tarjeta guardada (pasarela simulada,
  * webhook firmado): queda pagado al instante. method "sinpe": requiere sinpeReference (6–30
@@ -284,19 +1250,52 @@ export function setClientGoal(accessToken: string, goal: Goal): void { void acce
  * Error si ya hay un pago por confirmar o si no tiene tarjeta guardada.
  * El paquete nuevo empieza hoy; si el actual tiene sesiones sin usar, se suman al nuevo.
  */
-export function buyPackage(
+export async function buyPackage(
   accessToken: string,
   offerId: string,
   method: PaymentMethod,
   sinpeReference?: string,
-): Promise<Payment> { void accessToken; void offerId; void method; void sinpeReference; return pending(); }
+): Promise<Payment> {
+  const client = requireClientByToken(accessToken);
+  const offer = db().offers.find((o) => o.id === offerId && o.trainerId === client.trainerId) ?? fail("El paquete elegido no existe.");
+  if (method === "card") {
+    return chargeCard(client, "paquete", offer.id, offer.priceCRC, `Paquete de ${offer.sessions} sesiones - ${db().trainer.name}`);
+  }
+  if (method === "sinpe") return reportSinpe(client, offer, sinpeReference ?? "");
+  return fail("Método de pago inválido.");
+}
 /** "Sesión extra": suma 1 al paquete actual con cobro aparte a la tarjeta. Error si no hay paquete pagado. */
-export function buyExtraSession(accessToken: string): Promise<Payment> { void accessToken; return pending(); }
+export async function buyExtraSession(accessToken: string): Promise<Payment> {
+  const client = requireClientByToken(accessToken);
+  const pkg = currentPackage(client.id);
+  if (!pkg || pkg.state !== "pagado") fail("Necesitás un paquete pagado para sumar una sesión extra.");
+  return chargeCard(client, "sesion_extra", null, db().extraSessionPriceCRC, `Sesión extra - ${db().trainer.name}`);
+}
 
 /** Rutinas del cliente (con pasos y video resueltos). La "de hoy" primero si hay. */
-export function listMyRoutines(accessToken: string): Routine[] { void accessToken; return pending(); }
+export function listMyRoutines(accessToken: string): Routine[] {
+  const client = requireClientByToken(accessToken);
+  const weekday = weekdayOf(todayCR());
+  const mine = db().routines.filter((r) => r.trainerId === client.trainerId && r.clientId === client.id).map(toRoutine);
+  return [...mine.filter((r) => r.weekdays.includes(weekday)), ...mine.filter((r) => !r.weekdays.includes(weekday))];
+}
 /** Peso, cintura, pecho, brazo y muslo, un punto por mes. */
-export function listMeasureSeries(accessToken: string): MeasureSeries[] { void accessToken; return pending(); }
+export function listMeasureSeries(accessToken: string): MeasureSeries[] {
+  const client = requireClientByToken(accessToken);
+  const rows = db().measurements.filter((m) => m.clientId === client.id).sort((a, b) => a.date.localeCompare(b.date));
+  const defs: { key: MeasureKey; label: string; unit: string }[] = [
+    { key: "peso", label: "Peso", unit: "kg" },
+    { key: "cintura", label: "Cintura", unit: "cm" },
+    { key: "pecho", label: "Pecho", unit: "cm" },
+    { key: "brazo", label: "Brazo", unit: "cm" },
+    { key: "muslo", label: "Muslo", unit: "cm" },
+  ];
+  return defs.map(({ key, label, unit }) => {
+    const byMonth = new Map<string, number>();
+    for (const row of rows) byMonth.set(monthOf(row.date), row.values[key]);
+    return { key, label, unit, points: [...byMonth.entries()].map(([month, value]) => ({ month, value })) };
+  });
+}
 
 export interface ClientSettingsPatch {
   paymentReminders?: boolean;
@@ -305,5 +1304,17 @@ export interface ClientSettingsPatch {
   sinpePhone?: string;
 }
 export function updateClientSettings(accessToken: string, patch: ClientSettingsPatch): Client {
-  void accessToken; void patch; return pending();
+  const client = requireClientByToken(accessToken);
+  if (patch.paymentReminders !== undefined && typeof patch.paymentReminders !== "boolean") fail("Ajuste inválido.");
+  if (patch.preferredMethod !== undefined) {
+    if (patch.preferredMethod !== "card" && patch.preferredMethod !== "sinpe") fail("Método de pago inválido.");
+    if (patch.preferredMethod === "card" && !client.cardLast4) fail("Todavía no tenés una tarjeta guardada.");
+  }
+  let phone: string | undefined;
+  if (patch.sinpePhone !== undefined) phone = normalizeSinpePhone(patch.sinpePhone) ?? fail("El SINPE debe tener 8 dígitos, por ejemplo 8888-0000.");
+  if (patch.paymentReminders !== undefined) client.paymentReminders = patch.paymentReminders;
+  if (patch.preferredMethod !== undefined) client.preferredMethod = patch.preferredMethod;
+  if (phone !== undefined) client.sinpePhone = phone;
+  commit();
+  return { ...client };
 }

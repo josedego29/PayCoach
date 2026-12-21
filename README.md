@@ -64,7 +64,7 @@ Los nombres y teléfonos (8888-xxxx) de los datos de ejemplo son inventados.
 
 ## Datos de ejercicios
 
-104 ejercicios basados en [free-exercise-db](https://github.com/yuhonas/free-exercise-db), cuyos
+107 ejercicios basados en [free-exercise-db](https://github.com/yuhonas/free-exercise-db), cuyos
 datos están en dominio público (Unlicense); traducidos al español en `src/lib/exercises/`. **No se
 usan las imágenes del dataset**: su autor advierte que no son de dominio público. Para fotos o
 videos en el producto real hay que licenciarlos o producirlos.

@@ -24,4 +24,4 @@ OTHER DEALINGS IN THE SOFTWARE.
 For more information, please refer to <https://unlicense.org>
 
 ---
-Origen: https://github.com/yuhonas/free-exercise-db (datos en dominio público, Unlicense). Los datos fueron traducidos al español y reducidos a un subconjunto de 104 ejercicios. NO se incluyen imágenes del dataset porque no son de dominio público.
+Origen: https://github.com/yuhonas/free-exercise-db (datos en dominio público, Unlicense). Los datos fueron traducidos al español y reducidos a un subconjunto de 107 ejercicios (104 en v4 y 3 agregados en v6: press de banca con barra, jalón al pecho y press militar con mancuernas). NO se incluyen imágenes del dataset porque no son de dominio público.

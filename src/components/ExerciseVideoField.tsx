@@ -5,12 +5,12 @@ import { errorMessage } from "@/components/run-action";
 import { showToast } from "@/components/toast";
 import { useDemo } from "@/components/useDemo";
 import { YouTubeEmbed } from "@/components/YouTubeEmbed";
-import { getExerciseVideo, setExerciseVideo } from "@/lib/services";
+import { getLibraryExercise, setExerciseVideo } from "@/lib/services";
 
 const field =
-  "min-h-11 w-full rounded-lg border border-edge bg-surface2 px-3 py-2 text-base text-ink placeholder:text-muted";
+  "min-h-11 w-full rounded-xl border border-line2 bg-surface2 px-3 py-2 text-base text-ink placeholder:text-muted";
 const btn =
-  "inline-flex min-h-11 items-center justify-center rounded-lg border border-edge bg-surface2 px-4 py-2 text-sm font-semibold hover:bg-white/10 disabled:opacity-40";
+  "inline-flex min-h-11 items-center justify-center rounded-xl border border-line2 bg-transparent px-4 py-2 text-sm font-semibold text-ink hover:bg-surface disabled:opacity-40";
 
 /** Campo del coach para pegar/quitar el link de YouTube de un ejercicio (aplica a todas sus rutinas). */
 export function ExerciseVideoField({
@@ -26,7 +26,7 @@ export function ExerciseVideoField({
   const id = useId();
   const [url, setUrl] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const video = getExerciseVideo(trainerId, exerciseId);
+  const video = getLibraryExercise(trainerId, exerciseId)?.video ?? null;
 
   function save() {
     setError(null);
@@ -84,7 +84,7 @@ export function ExerciseVideoField({
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={`${btn} border-accent text-accent`} onClick={save} disabled={!url.trim()}>
+        <button type="button" className={`${btn} !border-accent !bg-accent !text-on-accent`} onClick={save} disabled={!url.trim()}>
           Guardar video
         </button>
         <button type="button" className={btn} onClick={remove} disabled={video?.source !== "coach"}>

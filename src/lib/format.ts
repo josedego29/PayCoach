@@ -1,14 +1,10 @@
 import type { Colones, ISODate } from "@/lib/domain/types";
 
-const crc = new Intl.NumberFormat("es-CR", {
-  style: "currency",
-  currency: "CRC",
-  maximumFractionDigits: 0,
-});
-
-/** ₡35 000 */
+/** ₡35.000 (punto de miles, como el diseño de Flexivo y el uso común en Costa Rica). */
 export function formatCRC(amount: Colones): string {
-  return crc.format(amount);
+  const n = Math.round(amount);
+  const digits = Math.abs(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  return `${n < 0 ? "-" : ""}₡${digits}`;
 }
 
 /** "2026-12-21" → "21/12/2026" */

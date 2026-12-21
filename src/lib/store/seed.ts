@@ -1,0 +1,498 @@
+// Datos de ejemplo de Flexivo (v6), relativos a la fecha del dispositivo al cargar o reiniciar.
+// Los estados de los clientes NO se fijan a mano: salen de las reglas (paquete, vencimiento,
+// sesiones asistidas, SINPE por confirmar). Lo único que se fabrica son los hechos.
+
+import {
+  addDays,
+  addMonths,
+  computeFees,
+  crDate,
+  crInstant,
+  diffDays,
+  expiryFor,
+  weekdayOf,
+  overlaps,
+} from "@/lib/domain/logic";
+import type {
+  Client,
+  ClientPackage,
+  FavoriteRoutine,
+  Goal,
+  ISODate,
+  Measurement,
+  MeasureKey,
+  PackageOffer,
+  Payment,
+  PaymentMethod,
+  RoutineExerciseInput,
+  SentMessage,
+  Session,
+  Trainer,
+  TrainerSettings,
+  HHMM,
+} from "@/lib/domain/types";
+import { EXTRA_SESSION_PRICE_DEFAULT } from "@/lib/domain/types";
+import { newId, type StoreState, type StoredRoutine } from "@/lib/store/state";
+
+export const DEMO_TRAINER_ID = "trainer_andres";
+export const DEMO_CLIENT_KEY = "valeria";
+
+const FREE_SLOT_TIMES: HHMM[] = ["06:00", "07:30", "09:00", "10:30", "16:00", "17:30"];
+
+const ex = (exerciseId: string, sets: number, reps: string, restSec: number | null, note: string | null = null): RoutineExerciseInput => ({
+  exerciseId,
+  sets,
+  reps,
+  restSec,
+  note,
+});
+
+interface ClientSeed {
+  key: string;
+  name: string;
+  goal: Goal;
+  method: PaymentMethod;
+  cardLast4: string | null;
+  sessions: number;
+  perWeek: number | null;
+  weeks: number;
+  priceCRC: number;
+  attended: number;
+  /** Días atrás en que empezó el paquete actual (Valeria sale de sus sesiones). */
+  startAgo: number;
+  /** Último día (días atrás) en que pudo asistir en el pasado. */
+  lastAttendedAgo: number;
+  joinedAgo: number;
+  /** Separación en días entre compras anteriores (de la más reciente hacia atrás). */
+  gaps: number[];
+  baseTime: HHMM;
+  durationMin: number;
+}
+
+const CLIENTS: ClientSeed[] = [
+  { key: "valeria", name: "Valeria Mora", goal: "Bajar grasa", method: "card", cardLast4: "4417", sessions: 8, perWeek: 2, weeks: 4, priceCRC: 45_000, attended: 5, startAgo: 0, lastAttendedAgo: 1, joinedAgo: 150, gaps: [28, 30, 28, 29, 28], baseTime: "06:00", durationMin: 60 },
+  { key: "daniel", name: "Daniel Quesada", goal: "Ganar músculo", method: "card", cardLast4: "1128", sessions: 12, perWeek: 3, weeks: 4, priceCRC: 60_000, attended: 7, startAgo: 17, lastAttendedAgo: 2, joinedAgo: 200, gaps: [28, 28, 31, 28, 30], baseTime: "07:30", durationMin: 60 },
+  { key: "mariana", name: "Mariana Solís", goal: "Tonificar", method: "sinpe", cardLast4: null, sessions: 8, perWeek: 2, weeks: 4, priceCRC: 45_000, attended: 2, startAgo: 9, lastAttendedAgo: 3, joinedAgo: 90, gaps: [35, 28, 30], baseTime: "09:00", durationMin: 45 },
+  { key: "lucia", name: "Lucía Campos", goal: "Tonificar", method: "sinpe", cardLast4: null, sessions: 8, perWeek: 2, weeks: 4, priceCRC: 45_000, attended: 8, startAgo: 19, lastAttendedAgo: 1, joinedAgo: 120, gaps: [35, 31, 28], baseTime: "10:30", durationMin: 60 },
+  { key: "josepablo", name: "José Pablo Vargas", goal: "Ganar músculo", method: "sinpe", cardLast4: null, sessions: 12, perWeek: 3, weeks: 4, priceCRC: 60_000, attended: 12, startAgo: 20, lastAttendedAgo: 1, joinedAgo: 70, gaps: [35, 30], baseTime: "16:00", durationMin: 60 },
+  { key: "esteban", name: "Esteban Rojas", goal: "Ganar músculo", method: "card", cardLast4: "9033", sessions: 8, perWeek: 2, weeks: 4, priceCRC: 60_000, attended: 8, startAgo: 29, lastAttendedAgo: 3, joinedAgo: 160, gaps: [28, 28, 32, 28], baseTime: "17:30", durationMin: 60 },
+  { key: "carolina", name: "Carolina Araya", goal: "Bajar grasa", method: "sinpe", cardLast4: null, sessions: 8, perWeek: 2, weeks: 4, priceCRC: 35_000, attended: 7, startAgo: 26, lastAttendedAgo: 2, joinedAgo: 80, gaps: [28, 33], baseTime: "07:30", durationMin: 60 },
+  { key: "andrea", name: "Andrea Jiménez", goal: "Bajar grasa", method: "sinpe", cardLast4: null, sessions: 10, perWeek: null, weeks: 8, priceCRC: 55_000, attended: 4, startAgo: 6, lastAttendedAgo: 2, joinedAgo: 6, gaps: [], baseTime: "10:30", durationMin: 60 },
+];
+
+/** Horas de respaldo para el historial si los seis espacios de un día ya están ocupados. */
+const EXTRA_TIMES: HHMM[] = ["12:00", "18:30", "14:00", "19:30"];
+
+const FOCUS_ROTATION = ["Pecho y espalda", "Piernas y glúteos", "Hombros y brazos", "Cuerpo completo", "Espalda y bíceps", "Pecho y tríceps"];
+
+/** Medidas de Valeria jul→dic: peso, cintura, pecho, brazo, muslo (6 meses que terminan en el actual). */
+const VALERIA_MEASURES: Record<MeasureKey, number[]> = {
+  peso: [78.9, 77.8, 76.2, 75.1, 73.6, 72.4],
+  cintura: [88, 86.5, 85, 83.5, 82, 81],
+  pecho: [96, 96.4, 97, 97.4, 97.8, 98],
+  brazo: [32.5, 32.9, 33.4, 33.8, 34.2, 34.5],
+  muslo: [56, 56.2, 56.5, 56.7, 56.9, 57],
+};
+
+export function buildSeed(now: Date): StoreState {
+  const today = crDate(now);
+  const iso = (date: ISODate, time: HHMM): string => crInstant(date, time).toISOString();
+
+  const trainer: Trainer = {
+    id: DEMO_TRAINER_ID,
+    name: "Andrés Mora",
+    title: "Entrenador personal",
+    sinpePhone: "8888-0000",
+    merchantAccountId: "acct_mock_andres",
+  };
+  const settings: TrainerSettings = {
+    trainerId: trainer.id,
+    askAttendanceAfterMin: 10,
+    deductOnNoShow: true,
+    whatsappOnOverdue: true,
+    proTrial: false,
+    freeSlotTimes: [...FREE_SLOT_TIMES],
+    workDays: [1, 2, 3, 4, 5, 6],
+    sessionMinutes: 60,
+  };
+  const offers: PackageOffer[] = [
+    { id: "offer_8", trainerId: trainer.id, sessions: 8, perWeek: 2, weeks: 4, priceCRC: 45_000 },
+    { id: "offer_12", trainerId: trainer.id, sessions: 12, perWeek: 3, weeks: 4, priceCRC: 60_000 },
+    { id: "offer_10", trainerId: trainer.id, sessions: 10, perWeek: null, weeks: 8, priceCRC: 55_000 },
+  ];
+
+  // ---------- Favoritas y rutinas ----------
+  const favorites: FavoriteRoutine[] = [
+    {
+      id: "fav_superior_a",
+      trainerId: trainer.id,
+      name: "Tren superior A",
+      weekdays: [1],
+      durationMin: 45,
+      exercises: [
+        ex("Barbell_Bench_Press_-_Medium_Grip", 4, "8", 90, "Bajá la barra controlado, sin rebotar."),
+        ex("Wide-Grip_Lat_Pulldown", 3, "10", 75, "Apretá los omóplatos al final."),
+        ex("Dumbbell_Shoulder_Press", 3, "12", 60, "Sin impulso con las piernas."),
+      ],
+    },
+    {
+      id: "fav_inferior",
+      trainerId: trainer.id,
+      name: "Tren inferior",
+      weekdays: [4],
+      durationMin: 50,
+      exercises: [
+        ex("Barbell_Squat", 4, "10", 90, "Bajá controlado, espalda recta."),
+        ex("Dumbbell_Lunges", 3, "12", 60),
+        ex("Butt_Lift_Bridge", 3, "15", 45, "Pausa de 1 s arriba."),
+        ex("Hip_Extension_with_Bands", 3, "15", 45),
+        ex("Calf_Press", 3, "15", 45),
+      ],
+    },
+    {
+      id: "fav_cuerpo",
+      trainerId: trainer.id,
+      name: "Cuerpo completo",
+      weekdays: [],
+      durationMin: 45,
+      exercises: [
+        ex("Goblet_Squat", 3, "12", 60),
+        ex("Pushups", 3, "10", 60),
+        ex("One-Arm_Dumbbell_Row", 3, "10", 60),
+        ex("Dumbbell_Lunges", 2, "10", 45),
+        ex("Dead_Bug", 3, "12", 30),
+        ex("Plank", 3, "40 s", 30),
+      ],
+    },
+    {
+      id: "fav_gluteos",
+      trainerId: trainer.id,
+      name: "Glúteos y core",
+      weekdays: [],
+      durationMin: 40,
+      exercises: [
+        ex("Glute_Kickback", 3, "15", 45),
+        ex("Butt_Lift_Bridge", 4, "15", 45),
+        ex("Monster_Walk", 3, "12", 45),
+        ex("Dead_Bug", 3, "12", 30),
+        ex("Plank", 3, "45 s", 30),
+      ],
+    },
+  ];
+  const favoriteByName = (name: string) => favorites.find((f) => f.name === name)!;
+  const routines: StoredRoutine[] = [];
+  const routineIdByClientDay = new Map<string, string>();
+  const addRoutine = (clientId: string, fav: FavoriteRoutine): StoredRoutine => {
+    const r: StoredRoutine = {
+      id: newId("rut"),
+      trainerId: trainer.id,
+      clientId,
+      name: fav.name,
+      weekdays: [...fav.weekdays],
+      exercises: fav.exercises.map((e) => ({ ...e })),
+      fromFavoriteId: fav.id,
+    };
+    routines.push(r);
+    for (const d of r.weekdays) routineIdByClientDay.set(`${clientId}:${d}`, r.id);
+    return r;
+  };
+
+  // ---------- Clientes ----------
+  const clients: Client[] = CLIENTS.map((c, i) => ({
+    id: `client_${c.key}`,
+    trainerId: trainer.id,
+    name: c.name,
+    whatsapp: `+5068888${String(1001 + i)}`,
+    accessToken: globalThis.crypto.randomUUID(),
+    goal: c.goal,
+    preferredMethod: c.method,
+    cardLast4: c.cardLast4,
+    sinpePhone: `8888-${String(1001 + i)}`,
+    paymentReminders: true,
+    deductOnNoShow: c.key === "mariana" ? false : null,
+    createdAt: iso(addDays(today, -c.joinedAgo), "09:00"),
+  }));
+  const clientOfKey = (key: string) => clients.find((c) => c.id === `client_${key}`)!;
+
+  // ---------- Sesiones (con control de espacios ocupados) ----------
+  const sessions: Session[] = [];
+  const mark = (date: ISODate, start: HHMM, durationMin: number) => sessions.some((s) => s.date === date && overlaps(s, { start, durationMin }));
+  const pickTime = (date: ISODate, preferred: HHMM, durationMin: number): HHMM => {
+    for (const t of [preferred, ...FREE_SLOT_TIMES, ...EXTRA_TIMES]) if (!mark(date, t, durationMin)) return t;
+    return preferred;
+  };
+  const addSession = (
+    clientKey: string,
+    packageId: string,
+    date: ISODate,
+    preferred: HHMM,
+    durationMin: number,
+    attendance: Session["attendance"],
+    focus: string,
+    routineId: string | null,
+    exactTime = false,
+  ) => {
+    const client = clientOfKey(clientKey);
+    sessions.push({
+      id: newId("ses"),
+      trainerId: trainer.id,
+      clientId: client.id,
+      packageId,
+      date,
+      start: exactTime ? preferred : pickTime(date, preferred, durationMin),
+      durationMin,
+      routineId,
+      focus,
+      attendance,
+      deducted: false,
+    });
+  };
+
+  /** `count` fechas repartidas entre from y to (inclusive), sin domingos ni repetidas. */
+  const spread = (count: number, from: ISODate, to: ISODate): ISODate[] => {
+    const span = diffDays(to, from);
+    const used = new Set<ISODate>();
+    const out: ISODate[] = [];
+    for (let i = 0; i < count; i++) {
+      const target = addDays(from, count === 1 ? span : Math.round((i * span) / (count - 1)));
+      let chosen: ISODate | null = null;
+      for (let delta = 0; delta <= span + 1 && !chosen; delta++) {
+        for (const sign of delta === 0 ? [1] : [1, -1]) {
+          const d = addDays(target, delta * sign);
+          if (d < from || d > to || used.has(d) || weekdayOf(d) === 0) continue;
+          chosen = d;
+          break;
+        }
+      }
+      const d = chosen ?? target;
+      used.add(d);
+      out.push(d);
+    }
+    return out.sort();
+  };
+  const nextWorkday = (date: ISODate): ISODate => (weekdayOf(date) === 0 ? addDays(date, 1) : date);
+
+  const packages: ClientPackage[] = [];
+  const payments: Payment[] = [];
+  let ref = 0;
+  const addPayment = (clientKey: string, date: ISODate, amount: number, status: Payment["status"], createdAt?: string): Payment => {
+    const client = clientOfKey(clientKey);
+    ref++;
+    const confirmed = status === "paid";
+    const at = createdAt ?? iso(date, "12:00");
+    const payment: Payment = {
+      id: newId("pay"),
+      trainerId: trainer.id,
+      clientId: client.id,
+      kind: "paquete",
+      amountCRC: amount,
+      method: client.preferredMethod,
+      status,
+      reference: client.preferredMethod === "card" ? `ch_mock_seed_${ref}` : `SINPE${60_000_000 + ref * 137}`,
+      fees: client.preferredMethod === "card" && confirmed ? computeFees(amount) : null,
+      createdAt: at,
+      confirmedAt: confirmed ? at : null,
+    };
+    payments.push(payment);
+    return payment;
+  };
+
+  const FOCUS = (i: number) => FOCUS_ROTATION[i % FOCUS_ROTATION.length];
+
+  // Rutinas (antes de las sesiones de hoy para poder enlazarlas): Valeria primero.
+  const valeria = clientOfKey("valeria");
+  addRoutine(valeria.id, favoriteByName("Tren inferior"));
+  addRoutine(valeria.id, favoriteByName("Tren superior A"));
+  routines.reverse(); // las asignadas más nuevas primero: Tren superior A, luego Tren inferior
+  const others: [string, string][] = [
+    ["daniel", "Tren superior A"],
+    ["mariana", "Cuerpo completo"],
+    ["lucia", "Glúteos y core"],
+    ["josepablo", "Tren superior A"],
+    ["esteban", "Tren inferior"],
+    ["carolina", "Glúteos y core"],
+    ["andrea", "Cuerpo completo"],
+  ];
+  for (const [key, fav] of others) addRoutine(clientOfKey(key).id, favoriteByName(fav));
+
+  // Agenda de hoy (sin marcar): 6:00, 7:30, 9:00 y 17:30.
+  const todayWd = weekdayOf(today);
+  addSession("valeria", "pkg_valeria", today, "06:00", 60, "sin_marcar", "Pecho y espalda", routineIdByClientDay.get(`${valeria.id}:${todayWd}`) ?? null, true);
+  addSession("daniel", "pkg_daniel", today, "07:30", 60, "sin_marcar", "Pecho y tríceps", null, true);
+  addSession("mariana", "pkg_mariana", today, "09:00", 45, "sin_marcar", "Cuerpo completo", null, true);
+  addSession("esteban", "pkg_esteban", today, "17:30", 60, "sin_marcar", "Espalda y bíceps", null, true);
+
+  // Mariana faltó ayer (no se descuenta: su ajuste propio lo desactiva).
+  addSession("mariana", "pkg_mariana", addDays(today, -1), "09:00", 45, "no_asistio", "Cuerpo completo", null, true);
+
+  // Próximas sesiones agendadas.
+  let nextValeria = addDays(today, 1);
+  while (weekdayOf(nextValeria) !== 1 && weekdayOf(nextValeria) !== 4) nextValeria = addDays(nextValeria, 1);
+  addSession("valeria", "pkg_valeria", nextValeria, "06:00", 60, "sin_marcar", weekdayOf(nextValeria) === 1 ? "Pecho y espalda" : "Piernas y glúteos", routineIdByClientDay.get(`${valeria.id}:${weekdayOf(nextValeria)}`) ?? null, true);
+
+  for (const c of CLIENTS) {
+    const isValeria = c.key === "valeria";
+    const pkgId = `pkg_${c.key}`;
+
+    // Fechas de sesiones asistidas (pasadas)
+    let attendedDates: ISODate[];
+    if (isValeria) {
+      attendedDates = [];
+      for (let back = 1; attendedDates.length < c.attended; back++) {
+        const d = addDays(today, -back);
+        if (weekdayOf(d) === 1 || weekdayOf(d) === 4) attendedDates.unshift(d);
+      }
+    } else {
+      const to = addDays(today, -c.lastAttendedAgo);
+      const from = addDays(today, -c.startAgo);
+      attendedDates = spread(c.attended, from, to);
+    }
+    const startDate = isValeria ? attendedDates[0] : addDays(today, -c.startAgo);
+
+    const payment = addPayment(c.key, startDate, c.priceCRC, "paid");
+    packages.push({
+      id: pkgId,
+      trainerId: trainer.id,
+      clientId: `client_${c.key}`,
+      sessions: c.sessions,
+      perWeek: c.perWeek,
+      priceCRC: c.priceCRC,
+      extraSessions: 0,
+      startDate,
+      expiresOn: expiryFor(startDate, c.weeks),
+      paymentId: payment.id,
+      state: "pagado",
+    });
+
+    // Compras anteriores (historial de pagos de meses anteriores)
+    let date = startDate;
+    const joined = crDate(clients.find((cl) => cl.id === `client_${c.key}`)!.createdAt);
+    c.gaps.forEach((gap, i) => {
+      date = addDays(date, -gap);
+      if (date < joined) return;
+      addPayment(c.key, date, Math.max(20_000, c.priceCRC - 2_500 * (i + 1)), "paid");
+    });
+
+    // Sesiones asistidas
+    attendedDates.forEach((d, i) => {
+      const wd = weekdayOf(d);
+      const routineId = routineIdByClientDay.get(`client_${c.key}:${wd}`) ?? null;
+      const focus = isValeria ? (wd === 1 ? "Pecho y espalda" : "Piernas y glúteos") : FOCUS(i + c.key.length);
+      addSession(c.key, pkgId, d, c.baseTime, c.durationMin, "asistio", focus, routineId, isValeria);
+    });
+  }
+
+  const upcoming: [string, number[], number][] = [
+    ["daniel", [2, 4], 60],
+    ["mariana", [3, 5], 45],
+    ["andrea", [1, 3, 5], 60],
+  ];
+  for (const [key, offsets, dur] of upcoming) {
+    const base = CLIENTS.find((c) => c.key === key)!.baseTime;
+    offsets.forEach((o, i) => addSession(key, `pkg_${key}`, nextWorkday(addDays(today, o)), base, dur, "sin_marcar", FOCUS(i + 2), null));
+  }
+
+
+  // SINPE por confirmar: Lucía y José Pablo renovaron (paquete nuevo en pendiente_sinpe).
+  const pendingSinpe: [string, string, number, number][] = [
+    ["lucia", "SINPE48213977", 45_000, 2],
+    ["josepablo", "SINPE48214410", 60_000, 5],
+  ];
+  for (const [key, reference, amount, hoursAgo] of pendingSinpe) {
+    const c = CLIENTS.find((x) => x.key === key)!;
+    const client = clientOfKey(key);
+    const at = new Date(now.getTime() - hoursAgo * 3_600_000).toISOString();
+    const payment = addPayment(key, today, amount, "pending_confirmation", at);
+    payment.reference = reference;
+    const offer = offers.find((o) => o.sessions === c.sessions)!;
+    packages.push({
+      id: `pkg_${key}_nuevo`,
+      trainerId: trainer.id,
+      clientId: client.id,
+      sessions: offer.sessions,
+      perWeek: offer.perWeek,
+      priceCRC: offer.priceCRC,
+      extraSessions: 0,
+      startDate: today,
+      expiresOn: expiryFor(today, offer.weeks),
+      paymentId: payment.id,
+      state: "pendiente_sinpe",
+    });
+  }
+
+  // ---------- Mensajes enviados ----------
+  const sentMessages: SentMessage[] = [
+    {
+      id: newId("msg"),
+      trainerId: trainer.id,
+      clientId: valeria.id,
+      kind: "felicitacion",
+      text: "¡5 seguidas, Valeria! Así se hace.",
+      suggestionId: null,
+      sentAt: iso(addDays(today, -1), "18:00"),
+      liked: false,
+    },
+    {
+      id: newId("msg"),
+      trainerId: trainer.id,
+      clientId: clientOfKey("daniel").id,
+      kind: "felicitacion",
+      text: "¡Ya pasaste la mitad del paquete, Daniel! Seguí así, vas muy bien.",
+      suggestionId: null,
+      sentAt: iso(addDays(today, -6), "10:00"),
+      liked: true,
+    },
+  ];
+
+  // ---------- Medidas ----------
+  const measurements: Measurement[] = [];
+  for (let i = 0; i < 6; i++) {
+    const values = {} as Record<MeasureKey, number>;
+    for (const key of Object.keys(VALERIA_MEASURES) as MeasureKey[]) values[key] = VALERIA_MEASURES[key][i];
+    measurements.push({ id: newId("med"), clientId: valeria.id, date: addMonths(today, -(5 - i)), values });
+  }
+  clients.forEach((c, idx) => {
+    if (c.id === valeria.id) return;
+    const w0 = 62 + ((idx * 7) % 24);
+    for (let i = 0; i < 6; i++) {
+      measurements.push({
+        id: newId("med"),
+        clientId: c.id,
+        date: addMonths(today, -(5 - i)),
+        values: {
+          peso: Math.round((w0 - (0.5 + (idx % 3) * 0.3) * i) * 10) / 10,
+          cintura: Math.round((80 + (idx % 5) * 2 - 1.1 * i) * 10) / 10,
+          pecho: Math.round((92 + (idx % 4) * 2 + 0.3 * i) * 10) / 10,
+          brazo: Math.round((30 + (idx % 3) + 0.3 * i) * 10) / 10,
+          muslo: Math.round((54 + (idx % 4) + 0.2 * i) * 10) / 10,
+        },
+      });
+    }
+  });
+
+  sessions.sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
+
+  return {
+    trainer,
+    settings,
+    offers,
+    extraSessionPriceCRC: EXTRA_SESSION_PRICE_DEFAULT,
+    clients,
+    packages,
+    payments,
+    sessions,
+    sentMessages,
+    customTemplates: [],
+    suggestionPicks: {},
+    routines,
+    favorites,
+    customExercises: [],
+    exerciseVideos: {},
+    measurements,
+    clockOffsetDays: 0,
+    frozenTime: null,
+    activeClientId: valeria.id,
+    processedEvents: new Set(),
+    cardIntents: {},
+  };
+}

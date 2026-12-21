@@ -1,100 +1,105 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { ActionForm, SubmitButton } from "@/components/ActionForm";
+import { useState } from "react";
+import { BackHeader } from "@/components/BackHeader";
+import { Button } from "@/components/Button";
+import { Field, inputClass } from "@/components/Field";
+import { FilterChip } from "@/components/FilterChip";
 import { errorMessage } from "@/components/run-action";
 import { showToast } from "@/components/toast";
-import { useRequiredTrainer } from "@/components/useDemo";
-import type { PaymentMethod } from "@/lib/domain/types";
-import { FREE_TIER_CLIENT_LIMIT } from "@/lib/domain/types";
-import { createClient, listClients, listPlans } from "@/lib/services";
+import { Skeleton, useTrainerId } from "@/components/useDemo";
+import { GOALS, type Goal, type PackageOffer, type PaymentMethod } from "@/lib/domain/types";
+import { formatCRC } from "@/lib/format";
+import { createClient, listPackageOffers } from "@/lib/services";
 
-const input = "mt-1 block min-h-11 w-full rounded-lg border border-edge bg-surface2 px-3 py-2";
-const str = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
+export function offerLabel(o: PackageOffer): string {
+  return `${o.sessions} sesiones · ${o.perWeek ? `${o.perWeek} por semana` : "a tu ritmo"} · ${o.weeks} semanas`;
+}
 
-export function NewClient() {
+export function NewClientForm() {
+  const { mounted, trainerId } = useTrainerId();
+  if (!mounted || !trainerId) return <Skeleton />;
+  return <Form trainerId={trainerId} />;
+}
+
+function Form({ trainerId }: { trainerId: string }) {
   const router = useRouter();
-  const { trainer } = useRequiredTrainer();
-  if (!trainer) return null;
-  const plans = listPlans(trainer.id);
-  const count = listClients(trainer.id).length;
-  const free = trainer.tier === "free";
+  const offers = listPackageOffers(trainerId);
+  const [name, setName] = useState("");
+  const [whatsapp, setWhatsapp] = useState("");
+  const [goal, setGoal] = useState<Goal>("Bajar grasa");
+  const [offerId, setOfferId] = useState<string>(offers[0]?.id ?? "");
+  const [method, setMethod] = useState<PaymentMethod>("card");
+  const [error, setError] = useState<string | null>(null);
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      const c = createClient(trainerId, { name, whatsapp, goal, offerId, method });
+      showToast(`${c.name} ya es tu cliente`);
+      router.push(`/t/cliente/?id=${c.id}`);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
 
   return (
-    <div>
-      <h1 className="text-2xl font-bold">Nuevo cliente</h1>
-      {free && (
-        <p className="mt-2 rounded-lg bg-warn/10 px-3 py-2 text-sm text-warn">
-          Plan gratis: tenés {count} de {FREE_TIER_CLIENT_LIMIT} clientes y solo podés cobrar con SINPE manual.
-          {count >= FREE_TIER_CLIENT_LIMIT && " Ya llegaste al límite."}
-        </p>
-      )}
-      {plans.length === 0 ? (
-        <p className="mt-4 text-muted">Primero creá un plan en la sección Planes.</p>
-      ) : (
-        <ActionForm
-          className="mt-4 space-y-4"
-          action={(fd) => {
-            const values = {
-              name: str(fd, "name"),
-              whatsapp: str(fd, "whatsapp"),
-              planId: str(fd, "planId"),
-              preferredMethod: str(fd, "preferredMethod"),
-            };
-            let id: string;
-            try {
-              id = createClient(trainer.id, {
-                ...values,
-                preferredMethod: values.preferredMethod as PaymentMethod,
-              }).id;
-            } catch (e) {
-              return { error: errorMessage(e), values };
-            }
-            showToast("Cliente agregado");
-            router.push(`/t/cliente/?id=${id}`);
-          }}
-        >
-          {(s) => (
-            <>
-              <label className="block text-sm font-medium">
-                Nombre
-                <input name="name" required defaultValue={s.values?.name} className={input} autoComplete="off" />
-              </label>
-              <label className="block text-sm font-medium">
-                WhatsApp
-                <input
-                  name="whatsapp"
-                  required
-                  type="tel"
-                  inputMode="tel"
-                  placeholder="8888-7777"
-                  defaultValue={s.values?.whatsapp}
-                  className={input}
-                />
-              </label>
-              <label className="block text-sm font-medium">
-                Plan
-                <select name="planId" defaultValue={s.values?.planId} className={input}>
-                  {plans.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block text-sm font-medium">
-                Método preferido
-                <select name="preferredMethod" defaultValue={s.values?.preferredMethod ?? "sinpe_manual"} className={input}>
-                  <option value="sinpe_manual">SINPE Móvil manual</option>
-                  {!free && <option value="card">Tarjeta</option>}
-                  {!free && <option value="sinpe_gateway">SINPE Móvil automático</option>}
-                </select>
-              </label>
-              <SubmitButton full>Crear cliente</SubmitButton>
-            </>
-          )}
-        </ActionForm>
-      )}
-    </div>
+    <>
+      <BackHeader href="/t/clientes/" label="Clientes" />
+      <h1 className="mt-1 font-display text-[30px] font-semibold leading-9">Nuevo cliente</h1>
+      <form onSubmit={submit} className="mt-5 flex flex-col gap-4 pb-4">
+        <Field label="Nombre">
+          {(id) => <input id={id} className={inputClass} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" placeholder="Nombre y apellido" />}
+        </Field>
+        <Field label="WhatsApp" hint="Con o sin +506, por ejemplo 8888-7777.">
+          {(id) => <input id={id} className={inputClass} value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} inputMode="tel" placeholder="8888-7777" />}
+        </Field>
+        <div>
+          <p className="mb-1.5 text-[13px] font-semibold text-muted">Meta</p>
+          <div className="flex flex-wrap gap-1.5">
+            {GOALS.map((g) => (
+              <FilterChip key={g} label={g} selected={goal === g} onClick={() => setGoal(g)} />
+            ))}
+          </div>
+        </div>
+        <div>
+          <p className="mb-1.5 text-[13px] font-semibold text-muted">Paquete inicial</p>
+          <div className="flex flex-col gap-2" role="radiogroup" aria-label="Paquete inicial">
+            {offers.map((o) => (
+              <button
+                key={o.id}
+                type="button"
+                role="radio"
+                aria-checked={offerId === o.id}
+                onClick={() => setOfferId(o.id)}
+                className={`flex min-h-14 items-center justify-between gap-3 rounded-2xl border-[1.5px] px-4 py-2 text-left ${
+                  offerId === o.id ? "border-accent bg-accent/15" : "border-line bg-surface"
+                }`}
+              >
+                <span className="text-sm font-semibold">{offerLabel(o)}</span>
+                <span className="font-display text-base font-semibold">{formatCRC(o.priceCRC)}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+        <div>
+          <p className="mb-1.5 text-[13px] font-semibold text-muted">¿Cómo pagó?</p>
+          <div className="flex gap-1.5">
+            <FilterChip label="Tarjeta" selected={method === "card"} onClick={() => setMethod("card")} />
+            <FilterChip label="SINPE Móvil" selected={method === "sinpe"} onClick={() => setMethod("sinpe")} />
+          </div>
+        </div>
+        {error && (
+          <p role="alert" className="rounded-xl bg-neg/10 px-3 py-2 text-sm font-medium text-neg">
+            {error}
+          </p>
+        )}
+        <Button type="submit" full>
+          Crear cliente
+        </Button>
+      </form>
+    </>
   );
 }

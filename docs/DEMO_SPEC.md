@@ -329,7 +329,7 @@ activa una prueba simulada.
 
 ### Qué se conserva del demo anterior (con el estilo nuevo)
 
-Biblioteca de 104 ejercicios (con buscador, filtros por músculo y equipo, íconos propios sin
+Biblioteca de ejercicios (104 + 3 agregados en v6 para las rutinas del diseño: press de banca con barra, jalón al pecho, press militar con mancuernas; sin video precargado) (con buscador, filtros por músculo y equipo, íconos propios sin
 fotos), videos de YouTube (v5, mismas reglas), editor de rutinas, link del cliente, pasarela
 simulada con webhook firmado e idempotencia, SINPE con confirmación del coach (sin doble pago),
 CSV del mes, nuevo cliente, PWA instalable y sin conexión, modo Demo con reinicio.

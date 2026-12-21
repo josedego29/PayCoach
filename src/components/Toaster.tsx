@@ -4,17 +4,17 @@ import { useEffect, useSyncExternalStore } from "react";
 import { dismissToast, getToast, subscribeToast } from "./toast";
 
 const TONES = {
-  success: "bg-pos text-bg",
-  info: "bg-surface2 text-ink ring-1 ring-edge",
+  success: "bg-accent text-on-accent",
+  info: "border border-line2 bg-surface text-ink",
 } as const;
 
-/** Aviso global liviano: se monta una vez en el layout raíz. */
+/** Aviso global liviano: se monta una vez en el layout raíz. Se usa con showToast(texto, tono). */
 export function Toaster() {
   const toast = useSyncExternalStore(subscribeToast, getToast, () => null);
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(dismissToast, 3000);
+    const t = setTimeout(dismissToast, 3200);
     return () => clearTimeout(t);
   }, [toast]);
 
@@ -25,7 +25,10 @@ export function Toaster() {
       className="pointer-events-none fixed inset-x-0 bottom-0 z-50 flex justify-center px-4 pb-[calc(env(safe-area-inset-bottom)+5.5rem)]"
     >
       {toast && (
-        <p key={toast.id} className={`pointer-events-auto max-w-sm rounded-lg px-4 py-3 text-sm font-medium  ${TONES[toast.tone]}`}>
+        <p
+          key={toast.id}
+          className={`anim-fade pointer-events-auto max-w-sm rounded-2xl px-4 py-3 text-sm font-semibold shadow-[0_8px_20px_rgba(0,0,0,0.35)] ${TONES[toast.tone]}`}
+        >
           {toast.text}
         </p>
       )}

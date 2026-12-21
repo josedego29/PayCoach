@@ -1,26 +1,29 @@
-// Lógica de dominio pura: sin store, sin I/O. Todo recibe "hoy" por parámetro.
+// Lógica de dominio pura (v6, Flexivo): sin store, sin I/O. Todo recibe "hoy"/"ahora" por parámetro.
 
 import {
   DUE_SOON_DAYS,
-  type Client,
+  type Attendance,
+  type ClientPackage,
   type ClientStatus,
   type Colones,
+  type HHMM,
   type ISODate,
   type ISODateTime,
+  type MessageKind,
+  type PackageProgress,
   type Payment,
   type PaymentFees,
-  type Plan,
-  type ReminderKind,
-  type ScheduleSlot,
+  type Session,
+  type SessionTiming,
   type Weekday,
 } from "@/lib/domain/types";
 import { MOCK_GATEWAY_FEE_RATE, PLATFORM_FEE_RATE } from "@/lib/payments/types";
 
 export const CR_TIMEZONE = "America/Costa_Rica";
-export const MAX_AUTOMATIC_REMINDERS_PER_PERIOD = 3;
-export const OVERDUE_REMINDER_DAYS = [1, 3, 7] as const;
+/** Costa Rica es UTC−6 todo el año (sin horario de verano). */
+const CR_OFFSET = "-06:00";
 
-// ---------- Fechas ----------
+// ---------- Fechas y horas ----------
 
 const crDateFormat = new Intl.DateTimeFormat("en-CA", {
   timeZone: CR_TIMEZONE,
@@ -49,7 +52,7 @@ export function addDays(date: ISODate, days: number): ISODate {
   return toISO(Date.UTC(y, m - 1, d + days));
 }
 
-/** Suma un mes respetando fin de mes: 31 ene + 1 mes = 28/29 feb. */
+/** Suma meses respetando fin de mes: 31 ene + 1 mes = 28/29 feb. */
 export function addMonths(date: ISODate, months: number): ISODate {
   const [y, m, d] = parts(date);
   const target = new Date(Date.UTC(y, m - 1 + months, 1));
@@ -57,7 +60,7 @@ export function addMonths(date: ISODate, months: number): ISODate {
   return toISO(Date.UTC(target.getUTCFullYear(), target.getUTCMonth(), Math.min(d, dim)));
 }
 
-/** Días entre a y b (a - b). Positivo si a es posterior a b. */
+/** Días entre a y b (a − b). Positivo si a es posterior a b. */
 export function diffDays(a: ISODate, b: ISODate): number {
   const [ay, am, ad] = parts(a);
   const [by, bm, bd] = parts(b);
@@ -72,121 +75,219 @@ export function isValidMonth(month: string): boolean {
   return /^\d{4}-(0[1-9]|1[0-2])$/.test(month);
 }
 
-// ---------- Estado del cliente ----------
+/** Mes anterior a YYYY-MM. */
+export function previousMonth(month: string): string {
+  return addMonths(`${month}-01`, -1).slice(0, 7);
+}
 
-export function clientStatus(
-  client: Pick<Client, "paidThrough" | "sessionsRemaining">,
-  plan: Pick<Plan, "kind">,
-  today: ISODate,
-): ClientStatus {
-  if (plan.kind === "sessions") {
-    const left = client.sessionsRemaining ?? 0;
-    if (left <= 0) return "vencido";
-    if (left === 1) return "por_vencer";
-    return "al_dia";
-  }
-  if (client.paidThrough === null || client.paidThrough < today) return "vencido";
-  return diffDays(client.paidThrough, today) <= DUE_SOON_DAYS ? "por_vencer" : "al_dia";
+/** Día de la semana (0 = domingo) de una fecha de calendario. */
+export function weekdayOf(date: ISODate): Weekday {
+  const [y, m, d] = parts(date);
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay() as Weekday;
+}
+
+export function isValidTime(time: string): boolean {
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
+}
+
+/** "HH:MM" → minutos desde medianoche. */
+export function timeToMinutes(time: HHMM): number {
+  const [h, m] = time.split(":").map(Number);
+  return h * 60 + m;
+}
+
+export function minutesToTime(total: number): HHMM {
+  const t = ((total % 1440) + 1440) % 1440;
+  return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
+}
+
+/** Hora de fin "HH:MM" de una sesión que empieza en `start` y dura `durationMin`. */
+export function sessionEnd(start: HHMM, durationMin: number): HHMM {
+  return minutesToTime(timeToMinutes(start) + durationMin);
+}
+
+/** Instante de una fecha y hora de Costa Rica. */
+export function crInstant(date: ISODate, time: HHMM): Date {
+  return new Date(`${date}T${time}:00${CR_OFFSET}`);
+}
+
+const crTimeFormat = new Intl.DateTimeFormat("en-GB", {
+  timeZone: CR_TIMEZONE,
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+/** Minutos desde medianoche (hora de Costa Rica) de un instante. */
+export function crMinutes(instant: Date): number {
+  const p = crTimeFormat.formatToParts(instant);
+  const h = Number(p.find((x) => x.type === "hour")?.value ?? 0);
+  const m = Number(p.find((x) => x.type === "minute")?.value ?? 0);
+  return h * 60 + m;
+}
+
+/** "17:30" → "5:30 p. m." */
+export function formatTime12(time: HHMM): string {
+  const [h, m] = time.split(":").map(Number);
+  const suffix = h >= 12 ? "p. m." : "a. m.";
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${String(m).padStart(2, "0")} ${suffix}`;
+}
+
+const WEEKDAY_SHORT = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"] as const;
+const WEEKDAY_LONG = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"] as const;
+export const weekdayShort = (w: Weekday): string => WEEKDAY_SHORT[w];
+export const weekdayLong = (w: Weekday): string => WEEKDAY_LONG[w];
+
+/** ["Lun", "Jue"] → "Lun y Jue"; 3 → "Lun, Mar y Jue". */
+export function joinList(items: string[]): string {
+  if (items.length <= 1) return items.join("");
+  return `${items.slice(0, -1).join(", ")} y ${items[items.length - 1]}`;
+}
+
+/** Primer nombre de un nombre completo. */
+export function firstName(full: string): string {
+  return full.trim().split(/\s+/)[0] ?? full;
+}
+
+// ---------- Sesiones: horarios y estados ----------
+
+/** Instante de inicio y de fin de una sesión. */
+export function sessionWindow(s: Pick<Session, "date" | "start" | "durationMin">): { start: Date; end: Date } {
+  const start = crInstant(s.date, s.start);
+  return { start, end: new Date(start.getTime() + s.durationMin * 60_000) };
+}
+
+/** true si la sesión ya empezó a `now`. */
+export function hasStarted(s: Pick<Session, "date" | "start" | "durationMin">, now: Date): boolean {
+  return sessionWindow(s).start.getTime() <= now.getTime();
+}
+
+/** true si dos sesiones el mismo día se pisan en el tiempo. */
+export function overlaps(a: { start: HHMM; durationMin: number }, b: { start: HHMM; durationMin: number }): boolean {
+  const as = timeToMinutes(a.start);
+  const bs = timeToMinutes(b.start);
+  return as < bs + b.durationMin && bs < as + a.durationMin;
 }
 
 /**
- * Días de atraso (>0) o días que faltan (<=0). null en planes de sesiones.
- * Si nunca pagó se cuenta desde el día de alta (mínimo 1).
+ * Momento de cada sesión respecto a `now`: past = ya terminó; now = en curso;
+ * next = la primera por empezar; later = el resto. Devuelve un mapa id → timing.
  */
-export function daysOverdue(
-  client: Pick<Client, "paidThrough" | "createdAt">,
-  plan: Pick<Plan, "kind">,
-  today: ISODate,
-): number | null {
-  if (plan.kind === "sessions") return null;
-  if (client.paidThrough === null) return Math.max(1, diffDays(today, crDate(client.createdAt)));
-  return diffDays(today, client.paidThrough);
-}
-
-// ---------- Cobertura al confirmar un pago ----------
-
-/** Devuelve los campos de cobertura actualizados tras confirmar un pago. */
-export function extendCoverage(
-  client: Pick<Client, "paidThrough" | "sessionsRemaining">,
-  plan: Pick<Plan, "kind" | "sessionCount">,
-  today: ISODate,
-): { paidThrough: ISODate | null; sessionsRemaining: number | null } {
-  if (plan.kind === "sessions") {
-    return {
-      paidThrough: client.paidThrough,
-      sessionsRemaining: (client.sessionsRemaining ?? 0) + (plan.sessionCount ?? 0),
-    };
+export function timingsFor(
+  sessions: Pick<Session, "id" | "date" | "start" | "durationMin">[],
+  now: Date,
+): Map<string, SessionTiming> {
+  const out = new Map<string, SessionTiming>();
+  const upcoming: { id: string; startMs: number }[] = [];
+  for (const s of sessions) {
+    const w = sessionWindow(s);
+    if (w.end.getTime() <= now.getTime()) out.set(s.id, "past");
+    else if (w.start.getTime() <= now.getTime()) out.set(s.id, "now");
+    else upcoming.push({ id: s.id, startMs: w.start.getTime() });
   }
-  const yesterday = addDays(today, -1);
-  const base = client.paidThrough && client.paidThrough > yesterday ? client.paidThrough : yesterday;
-  return { paidThrough: addMonths(base, 1), sessionsRemaining: client.sessionsRemaining };
+  upcoming.sort((a, b) => a.startMs - b.startMs);
+  upcoming.forEach((u, i) => out.set(u.id, i === 0 ? "next" : "later"));
+  return out;
 }
 
-// ---------- Recordatorios ----------
+// ---------- Paquetes: progreso, estado y cobertura ----------
 
-export interface ReminderHistoryItem {
-  kind: ReminderKind;
-  sentOn: ISODate;
-  automatic: boolean;
+/** Total de sesiones del paquete (con extras). */
+export const packageTotal = (pkg: Pick<ClientPackage, "sessions" | "extraSessions">): number => pkg.sessions + pkg.extraSessions;
+
+/** Progreso del paquete a partir de sus sesiones. */
+export function computeProgress(
+  pkg: Pick<ClientPackage, "sessions" | "extraSessions">,
+  sessions: Pick<Session, "attendance" | "deducted">[],
+): PackageProgress {
+  const total = packageTotal(pkg);
+  const attended = sessions.filter((s) => s.attendance === "asistio").length;
+  const missedDeducted = sessions.filter((s) => s.attendance === "no_asistio" && s.deducted).length;
+  const used = attended + missedDeducted;
+  const remaining = Math.max(0, total - used);
+  const booked = sessions.filter((s) => s.attendance === "sin_marcar").length;
+  return { total, attended, used, remaining, booked, toBook: Math.max(0, remaining - booked), streak: attended };
 }
 
-export interface ReminderContext {
+/** Vigencia de un paquete: último día válido = inicio + semanas × 7 − 1. */
+export function expiryFor(startDate: ISODate, weeks: number): ISODate {
+  return addDays(startDate, weeks * 7 - 1);
+}
+
+export interface StatusInput {
+  pkg: Pick<ClientPackage, "expiresOn"> | null;
+  progress: Pick<PackageProgress, "remaining"> | null;
+  /** Hay un SINPE reportado y sin confirmar. */
+  awaitingSinpe: boolean;
   today: ISODate;
-  plan: Pick<Plan, "kind">;
-  client: Pick<Client, "paidThrough" | "sessionsRemaining" | "createdAt">;
-  /** Recordatorios del periodo de cobro vigente (desde el último pago confirmado). */
-  periodReminders: ReminderHistoryItem[];
-  /** Recordatorios enviados HOY (de cualquier periodo, manuales o automáticos). */
-  sentToday: boolean;
 }
 
-/** Qué recordatorio toca hoy según el calendario, sin considerar topes. */
-export function scheduledReminderKind(
-  ctx: Pick<ReminderContext, "today" | "plan" | "client">,
-): ReminderKind | null {
-  const { today, plan, client } = ctx;
-  if (plan.kind === "sessions") {
-    const left = client.sessionsRemaining ?? 0;
-    if (left === 1) return "upcoming";
-    if (left <= 0) return "overdue";
-    return null;
+/** Estado del cliente y el texto corto de la fila. */
+export function evaluateStatus(input: StatusInput): { status: ClientStatus; detail: string } {
+  const { pkg, progress, awaitingSinpe, today } = input;
+  if (awaitingSinpe) return { status: "pendiente", detail: "SINPE por confirmar" };
+  if (!pkg || !progress) return { status: "vencido", detail: "Sin paquete" };
+  if (pkg.expiresOn < today) {
+    const days = diffDays(today, pkg.expiresOn);
+    return { status: "vencido", detail: `Vencido hace ${days} ${days === 1 ? "día" : "días"}` };
   }
-  if (client.paidThrough === null) {
-    const since = diffDays(today, crDate(client.createdAt));
-    return (OVERDUE_REMINDER_DAYS as readonly number[]).includes(since) ? "overdue" : null;
+  if (progress.remaining <= 0) return { status: "vencido", detail: "Terminó su paquete" };
+  const daysLeft = diffDays(pkg.expiresOn, today);
+  if (daysLeft <= DUE_SOON_DAYS) {
+    const detail = daysLeft === 0 ? "Vence hoy" : daysLeft === 1 ? "Vence mañana" : `Vence en ${daysLeft} días`;
+    return { status: "pendiente", detail };
   }
-  const delta = diffDays(client.paidThrough, today);
-  if (delta === DUE_SOON_DAYS) return "upcoming";
-  if (delta === 0) return "due_today";
-  if ((OVERDUE_REMINDER_DAYS as readonly number[]).includes(-delta)) return "overdue";
+  if (progress.remaining <= 1) return { status: "pendiente", detail: "Le queda 1 sesión" };
+  return { status: "al_dia", detail: "Al día" };
+}
+
+/** Orden del listado de clientes: al día, pendientes, vencidos. */
+export const STATUS_ORDER: Record<ClientStatus, number> = { al_dia: 0, pendiente: 1, vencido: 2 };
+
+/** Si una falta descuenta sesión, según el ajuste del cliente o, si no tiene, el del coach. */
+export function deductsOnNoShow(clientSetting: boolean | null, coachDefault: boolean): boolean {
+  return clientSetting ?? coachDefault;
+}
+
+/** Valor de `deducted` para una marca de asistencia. */
+export function deductedFor(attendance: Attendance, deducts: boolean): boolean {
+  return attendance === "no_asistio" && deducts;
+}
+
+// ---------- Mensajes: hitos y razones ----------
+
+export type SuggestionContext = "half" | "complete" | "multiple" | "ayer" | "otro";
+
+export interface MilestoneInfo {
+  kind: MessageKind;
+  reason: string;
+  context: SuggestionContext;
+}
+
+/**
+ * Hito de felicitación para `attended` de `total` sesiones, o null.
+ * Completar > mitad > múltiplo de 3.
+ */
+export function milestoneFor(attended: number, total: number): MilestoneInfo | null {
+  if (attended <= 0 || total <= 0) return null;
+  const reason = `Completó ${attended} de ${total} sesiones`;
+  if (attended >= total) return { kind: "felicitacion", reason, context: "complete" };
+  if (attended === Math.ceil(total / 2)) return { kind: "felicitacion", reason, context: "half" };
+  if (attended % 3 === 0) return { kind: "felicitacion", reason, context: "multiple" };
   return null;
 }
 
-/** Recordatorio que el cron debe mandar hoy a este cliente, o null. */
-export function automaticReminderFor(ctx: ReminderContext): ReminderKind | null {
-  if (ctx.sentToday) return null;
-  const automaticCount = ctx.periodReminders.filter((r) => r.automatic).length;
-  if (automaticCount >= MAX_AUTOMATIC_REMINDERS_PER_PERIOD) return null;
-  const kind = scheduledReminderKind(ctx);
-  if (!kind) return null;
-  // Planes de sesiones no tienen fecha: un solo aviso de cada tipo por periodo.
-  if (ctx.plan.kind === "sessions" && ctx.periodReminders.some((r) => r.kind === kind)) return null;
-  return kind;
+/** Razón del recordatorio por falta: "Faltó a su sesión de ayer" / "Faltó el sábado". null si fue hace más de 2 días. */
+export function missedReason(sessionDate: ISODate, today: ISODate): { reason: string; context: SuggestionContext } | null {
+  const ago = diffDays(today, sessionDate);
+  if (ago < 0 || ago > 2) return null;
+  if (ago === 0) return { reason: "Faltó a su sesión de hoy", context: "otro" };
+  if (ago === 1) return { reason: "Faltó a su sesión de ayer", context: "ayer" };
+  return { reason: `Faltó el ${weekdayLong(weekdayOf(sessionDate))}`, context: "otro" };
 }
 
-/** Tipo de recordatorio para un envío manual; null si el cliente está al día. */
-export function manualReminderKind(
-  ctx: Pick<ReminderContext, "today" | "plan" | "client">,
-): ReminderKind | null {
-  const status = clientStatus(ctx.client, ctx.plan, ctx.today);
-  if (status === "al_dia") return null;
-  if (ctx.plan.kind === "sessions") return (ctx.client.sessionsRemaining ?? 0) <= 0 ? "overdue" : "upcoming";
-  const days = daysOverdue(ctx.client, ctx.plan, ctx.today) ?? 0;
-  if (days > 0) return "overdue";
-  return days === 0 ? "due_today" : "upcoming";
-}
-
-// ---------- WhatsApp y SINPE ----------
+// ---------- WhatsApp, SINPE y teléfonos ----------
 
 /** Normaliza un WhatsApp de Costa Rica a E.164 (+506XXXXXXXX). null si es inválido. */
 export function normalizeWhatsapp(input: string): string | null {
@@ -197,6 +298,19 @@ export function normalizeWhatsapp(input: string): string | null {
   if (digits.length === 11 && digits.startsWith("506")) digits = digits.slice(3);
   if (digits.length !== 8 || /^[01]/.test(digits)) return null;
   return `+506${digits}`;
+}
+
+/** "88887777" o "8888-7777" → "8888-7777". null si no son 8 dígitos. */
+export function normalizeSinpePhone(input: string): string | null {
+  const digits = input.replace(/[\s\-().]/g, "");
+  if (!/^\d{8}$/.test(digits)) return null;
+  return `${digits.slice(0, 4)}-${digits.slice(4)}`;
+}
+
+/** "+50688887777" → "8888-7777". */
+export function sinpePhoneFromWhatsapp(whatsapp: string): string {
+  const digits = whatsapp.replace(/\D/g, "").slice(-8);
+  return `${digits.slice(0, 4)}-${digits.slice(4)}`;
 }
 
 /** Referencia SINPE: 6 a 30 caracteres alfanuméricos. Devuelve la referencia limpia o null. */
@@ -217,11 +331,18 @@ export function computeFees(amountCRC: Colones): PaymentFees {
   };
 }
 
+/** % contra el mes anterior, redondeado a entero. null si el anterior fue 0. */
+export function changePct(current: Colones, previous: Colones): number | null {
+  if (previous <= 0) return null;
+  return Math.round(((current - previous) / previous) * 100);
+}
+
 // ---------- CSV ----------
 
 export const CSV_HEADER = [
   "Fecha",
   "Cliente",
+  "Tipo",
   "Monto (CRC)",
   "Método",
   "Referencia",
@@ -230,11 +351,8 @@ export const CSV_HEADER = [
   "Neto (CRC)",
 ];
 
-const CSV_METHOD_LABEL = {
-  card: "Tarjeta",
-  sinpe_gateway: "SINPE (automático)",
-  sinpe_manual: "SINPE (manual)",
-} as const;
+const CSV_METHOD_LABEL = { card: "Tarjeta", sinpe: "SINPE Móvil" } as const;
+const CSV_KIND_LABEL = { paquete: "Paquete", sesion_extra: "Sesión extra" } as const;
 
 /** Escapa un campo CSV (comas, comillas, saltos de línea) y neutraliza fórmulas de Excel. */
 export function csvField(value: string | number): string {
@@ -251,6 +369,7 @@ export function buildCsv(rows: { payment: Payment; clientName: string }[]): stri
       [
         crDate(payment.confirmedAt ?? payment.createdAt),
         clientName,
+        CSV_KIND_LABEL[payment.kind],
         payment.amountCRC,
         CSV_METHOD_LABEL[payment.method],
         payment.reference,
@@ -263,83 +382,4 @@ export function buildCsv(rows: { payment: Payment; clientName: string }[]): stri
     );
   }
   return lines.join("\r\n") + "\r\n";
-}
-
-// ---------- v3: agenda, horas y tendencia ----------
-
-/** Día de la semana (0 = domingo) de una fecha de calendario. */
-export function weekdayOf(date: ISODate): Weekday {
-  const [y, m, d] = parts(date);
-  return new Date(Date.UTC(y, m - 1, d)).getUTCDay() as Weekday;
-}
-
-const crTimeFormat = new Intl.DateTimeFormat("en-GB", {
-  timeZone: CR_TIMEZONE,
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-});
-
-/** Minutos desde medianoche (hora de Costa Rica) de un instante. */
-export function crMinutes(instant: Date): number {
-  const p = crTimeFormat.formatToParts(instant);
-  const h = Number(p.find((x) => x.type === "hour")?.value ?? 0);
-  const m = Number(p.find((x) => x.type === "minute")?.value ?? 0);
-  return h * 60 + m;
-}
-
-/** "HH:MM" → minutos desde medianoche. */
-export function timeToMinutes(time: string): number {
-  const [h, m] = time.split(":").map(Number);
-  return h * 60 + m;
-}
-
-/** Hora de fin "HH:MM" de una sesión que empieza en `start` y dura `durationMin`. */
-export function sessionEnd(start: string, durationMin: number): string {
-  const total = (timeToMinutes(start) + durationMin) % 1440;
-  const h = Math.floor(total / 60);
-  const m = total % 60;
-  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
-}
-
-/** past: ya terminó; now: en curso (inicio inclusive, fin exclusive); upcoming: aún no empieza. */
-export function slotTiming(start: string, durationMin: number, nowMinutes: number): "past" | "now" | "upcoming" {
-  const s = timeToMinutes(start);
-  if (nowMinutes < s) return "upcoming";
-  return nowMinutes < s + durationMin ? "now" : "past";
-}
-
-/** Cambio porcentual con 1 decimal. null si el valor previo es 0 (o negativo). */
-export function changePct(current: Colones, previous: Colones): number | null {
-  if (previous <= 0) return null;
-  return Math.round(((current - previous) / previous) * 1000) / 10;
-}
-
-/**
- * Rango "día 1 hasta el mismo día" del mes anterior a `today`. Si el mes anterior tiene menos
- * días, el final se acota a su último día.
- */
-export function previousMonthRange(today: ISODate): { from: ISODate; to: ISODate } {
-  const [y, m, d] = parts(today);
-  const prev = new Date(Date.UTC(y, m - 2, 1));
-  const dim = new Date(Date.UTC(prev.getUTCFullYear(), prev.getUTCMonth() + 1, 0)).getUTCDate();
-  const from = toISO(prev.getTime());
-  return { from, to: addDays(from, Math.min(d, dim) - 1) };
-}
-
-/** Próxima ocurrencia de un horario semanal, desde hoy a `nowMinutes` (solo sesiones que aún no empiezan). */
-export function nextSlotOccurrence(
-  slots: Pick<ScheduleSlot, "weekday" | "start" | "location">[],
-  today: ISODate,
-  nowMinutes: number,
-): { date: ISODate; start: string; location: string } | null {
-  for (let i = 0; i <= 7; i++) {
-    const date = addDays(today, i);
-    const wd = weekdayOf(date);
-    const candidates = slots
-      .filter((s) => s.weekday === wd && (i > 0 || timeToMinutes(s.start) > nowMinutes))
-      .sort((a, b) => a.start.localeCompare(b.start));
-    if (candidates.length) return { date, start: candidates[0].start, location: candidates[0].location };
-  }
-  return null;
 }

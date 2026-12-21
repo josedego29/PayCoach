@@ -1,75 +1,36 @@
-// Repositorio en memoria con respaldo en localStorage. Toda lectura de datos de un
-// entrenador filtra por trainerId (simula RLS de Supabase).
+// Repositorio en memoria con respaldo en localStorage (clave flexivo-demo-v6).
+// Toda lectura de datos de un entrenador filtra por trainerId (simula RLS de Supabase).
 
-import { addDays, addMonths, crDate, extendCoverage, computeFees } from "@/lib/domain/logic";
-import { findExercise } from "@/lib/exercises/library";
+import {
+  addDays,
+  computeProgress,
+  crDate,
+  crInstant,
+  deductsOnNoShow,
+  diffDays,
+  evaluateStatus,
+  hasStarted,
+} from "@/lib/domain/logic";
 import type {
   Client,
-  ClientSettings,
+  ClientPackage,
+  ClientSummary,
+  ExerciseVideo,
   ISODate,
   ISODateTime,
-  Measurement,
+  LibraryExercise,
+  PackageProgress,
   Payment,
-  Plan,
-  Reminder,
+  PaymentFees,
   Routine,
-  RoutineExerciseInput,
-  ScheduleSlot,
-  Trainer,
-  Weekday,
-  ExerciseVideo,
+  Session,
 } from "@/lib/domain/types";
+import { MUSCLE_GROUPS } from "@/lib/domain/types";
+import { equipmentOptions as baseEquipment, findExercise, searchLibrary } from "@/lib/exercises/library";
+import { buildSeed } from "@/lib/store/seed";
+import { STORAGE_KEY, STORAGE_VERSION, newId, type StoreState, type StoredRoutine } from "@/lib/store/state";
 
-/** "3 × 10" (+ " · 60 s descanso" si hay restSec). */
-export function buildPrescription(e: Pick<RoutineExerciseInput, "sets" | "reps" | "restSec">): string {
-  return `${e.sets} × ${e.reps}${e.restSec ? ` · ${e.restSec} s descanso` : ""}`;
-}
-
-export interface StoredReminder extends Reminder {
-  /** Periodo de cobro del cliente al enviarse; se incrementa al confirmar un pago. */
-  period: number;
-}
-
-export interface CheckoutSessionRecord {
-  sessionId: string;
-  trainerId: string;
-  clientId: string;
-  merchantAccountId: string;
-  amountCRC: number;
-  method: "card" | "sinpe";
-  description: string;
-  returnUrl: string;
-  status: "open" | "completed" | "failed";
-}
-
-export interface StoreState {
-  trainers: Trainer[];
-  plans: Plan[];
-  clients: Client[];
-  payments: Payment[];
-  reminders: StoredReminder[];
-  periods: Record<string, number>;
-  processedEvents: Set<string>;
-  checkoutSessions: Map<string, CheckoutSessionRecord>;
-  clockOffsetDays: number;
-  scheduleSlots: ScheduleSlot[];
-  routines: Routine[];
-  /** Ejercicios de cada rutina con sets/reps/descanso separados (id de rutina → lista), para editar. */
-  routineInputs: Record<string, RoutineExerciseInput[]>;
-  measurements: Measurement[];
-  clientSettings: ClientSettings[];
-  /** Videos que pegó cada coach (trainerId → exerciseId → video). */
-  exerciseVideos: Record<string, Record<string, ExerciseVideo>>;
-}
-
-export const STORAGE_KEY = "paycoach-demo-v4";
-export const TRAINER_KEY = "paycoach-demo-trainer";
-export const CLIENT_KEY = "paycoach-demo-client";
-const STORAGE_VERSION = 4;
-
-export function newId(prefix: string): string {
-  return `${prefix}_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
-}
+export { newId, STORAGE_KEY };
 
 /** localStorage del navegador, o null (prerender / servidor / pruebas sin él). */
 export function getStorage(): Storage | null {
@@ -85,49 +46,33 @@ let state: StoreState | null = null;
 let version = 0;
 const listeners = new Set<() => void>();
 
-interface PersistedState extends Omit<StoreState, "processedEvents" | "checkoutSessions"> {
+interface PersistedState extends Omit<StoreState, "processedEvents"> {
   processedEvents: string[];
-  checkoutSessions: [string, CheckoutSessionRecord][];
 }
 
 function serialize(s: StoreState): string {
-  const persisted: PersistedState = {
-    ...s,
-    processedEvents: [...s.processedEvents],
-    checkoutSessions: [...s.checkoutSessions.entries()],
-  };
+  const persisted: PersistedState = { ...s, processedEvents: [...s.processedEvents] };
   return JSON.stringify({ v: STORAGE_VERSION, state: persisted });
 }
+
+const isObject = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 
 function deserialize(raw: string): StoreState | null {
   try {
     const parsed = JSON.parse(raw) as { v?: unknown; state?: Partial<PersistedState> };
     const p = parsed?.state;
     if (parsed?.v !== STORAGE_VERSION || !p || typeof p !== "object") return null;
-    const arrays = [p.trainers, p.plans, p.clients, p.payments, p.reminders, p.processedEvents, p.checkoutSessions, p.scheduleSlots, p.routines, p.measurements, p.clientSettings];
+    const arrays = [
+      p.offers, p.clients, p.packages, p.payments, p.sessions, p.sentMessages, p.customTemplates,
+      p.routines, p.favorites, p.customExercises, p.measurements, p.processedEvents,
+    ];
     if (!arrays.every(Array.isArray)) return null;
-    if (typeof p.periods !== "object" || p.periods === null || Array.isArray(p.periods)) return null;
-    if (!Number.isInteger(p.clockOffsetDays)) return null;
-    if (typeof p.routineInputs !== "object" || p.routineInputs === null || Array.isArray(p.routineInputs)) return null;
-    const ev = p.exerciseVideos;
-    if (typeof ev !== "object" || ev === null || Array.isArray(ev)) return null;
-    return {
-      exerciseVideos: ev,
-      trainers: p.trainers!,
-      plans: p.plans!,
-      clients: p.clients!,
-      payments: p.payments!,
-      reminders: p.reminders!,
-      periods: p.periods,
-      processedEvents: new Set(p.processedEvents),
-      checkoutSessions: new Map(p.checkoutSessions),
-      clockOffsetDays: p.clockOffsetDays as number,
-      scheduleSlots: p.scheduleSlots!,
-      routines: p.routines!,
-      routineInputs: p.routineInputs,
-      measurements: p.measurements!,
-      clientSettings: p.clientSettings!,
-    };
+    if (!isObject(p.trainer) || !isObject(p.settings)) return null;
+    if (!isObject(p.suggestionPicks) || !isObject(p.exerciseVideos) || !isObject(p.cardIntents)) return null;
+    if (!Number.isInteger(p.clockOffsetDays) || typeof p.activeClientId !== "string") return null;
+    if (p.frozenTime !== null && typeof p.frozenTime !== "string") return null;
+    if (typeof p.extraSessionPriceCRC !== "number") return null;
+    return { ...(p as unknown as StoreState), processedEvents: new Set(p.processedEvents) };
   } catch {
     return null;
   }
@@ -171,14 +116,11 @@ export function storeVersion(): number {
   return version;
 }
 
-/** Recarga la semilla y el reloj real; borra el guardado y el entrenador activo. */
+/** Recarga la semilla (relativa a hoy), el reloj real y la hora real. */
 export function resetStore(): void {
   state = buildSeed(new Date());
   try {
-    const storage = getStorage();
-    storage?.removeItem(STORAGE_KEY);
-    storage?.removeItem(TRAINER_KEY);
-    storage?.removeItem(CLIENT_KEY);
+    getStorage()?.removeItem(STORAGE_KEY);
   } catch {
     // ignorar
   }
@@ -187,8 +129,11 @@ export function resetStore(): void {
 
 // ---------- Reloj ----------
 
+/** Reloj del dispositivo + desfase de días; con hora congelada, la hora del día de Costa Rica es esa. */
 export function nowDate(): Date {
-  return new Date(Date.now() + db().clockOffsetDays * 86_400_000);
+  const s = db();
+  const base = new Date(Date.now() + s.clockOffsetDays * 86_400_000);
+  return s.frozenTime ? crInstant(crDate(base), s.frozenTime) : base;
 }
 export function nowISO(): ISODateTime {
   return nowDate().toISOString();
@@ -199,332 +144,173 @@ export function todayCR(): ISODate {
 
 // ---------- Lecturas filtradas por entrenador ----------
 
-export const plansOf = (trainerId: string) => db().plans.filter((p) => p.trainerId === trainerId);
-export const clientsOf = (trainerId: string) => db().clients.filter((c) => c.trainerId === trainerId);
-export const paymentsOf = (trainerId: string) => db().payments.filter((p) => p.trainerId === trainerId);
+export const owns = (trainerId: string): boolean => db().trainer.id === trainerId;
 
-export function planOf(trainerId: string, planId: string): Plan | undefined {
-  return db().plans.find((p) => p.trainerId === trainerId && p.id === planId);
-}
+export const clientsOf = (trainerId: string): Client[] => (owns(trainerId) ? db().clients.filter((c) => c.trainerId === trainerId) : []);
+export const paymentsOf = (trainerId: string): Payment[] => (owns(trainerId) ? db().payments.filter((p) => p.trainerId === trainerId) : []);
+export const sessionsOf = (trainerId: string): Session[] => (owns(trainerId) ? db().sessions.filter((s) => s.trainerId === trainerId) : []);
+
 export function clientOf(trainerId: string, clientId: string): Client | undefined {
-  return db().clients.find((c) => c.trainerId === trainerId && c.id === clientId);
+  return clientsOf(trainerId).find((c) => c.id === clientId);
 }
 export function paymentOf(trainerId: string, paymentId: string): Payment | undefined {
-  return db().payments.find((p) => p.trainerId === trainerId && p.id === paymentId);
+  return paymentsOf(trainerId).find((p) => p.id === paymentId);
 }
-export function remindersOf(trainerId: string, clientId: string): StoredReminder[] {
-  return db().reminders.filter((r) => r.trainerId === trainerId && r.clientId === clientId);
+export function sessionOf(trainerId: string, sessionId: string): Session | undefined {
+  return sessionsOf(trainerId).find((s) => s.id === sessionId);
 }
-export function periodRemindersOf(trainerId: string, clientId: string): StoredReminder[] {
-  const period = db().periods[clientId] ?? 0;
-  return remindersOf(trainerId, clientId).filter((r) => r.period === period);
-}
-
-export const slotsOf = (trainerId: string) => db().scheduleSlots.filter((x) => x.trainerId === trainerId);
-
-export function defaultSettingsFor(client: Pick<Client, "id" | "preferredMethod">): ClientSettings {
-  return { clientId: client.id, paymentReminders: true, sessionReminders: true, preferredMethod: client.preferredMethod };
-}
-
 /** Lookup por token del enlace del cliente (única entrada sin trainerId). */
 export function clientByToken(token: string): Client | undefined {
-  return db().clients.find((c) => c.accessToken === token);
+  return token ? db().clients.find((c) => c.accessToken === token) : undefined;
 }
 
-/** Aplica un pago confirmado al cliente: extiende cobertura y abre un nuevo periodo de cobro. */
-export function applyPaidCoverage(trainerId: string, clientId: string): Client {
-  const client = clientOf(trainerId, clientId);
-  const plan = client && planOf(trainerId, client.planId);
-  if (!client || !plan) throw new Error("Cliente no encontrado.");
-  Object.assign(client, extendCoverage(client, plan, todayCR()));
-  db().periods[clientId] = (db().periods[clientId] ?? 0) + 1;
-  return client;
+// ---------- Paquetes, progreso y estado ----------
+
+/** Paquete actual: el último pagado; si no hay, el último con SINPE pendiente; si no, null. */
+export function currentPackage(clientId: string): ClientPackage | null {
+  const mine = db().packages.filter((p) => p.clientId === clientId);
+  for (let i = mine.length - 1; i >= 0; i--) if (mine[i].state === "pagado") return mine[i];
+  for (let i = mine.length - 1; i >= 0; i--) if (mine[i].state === "pendiente_sinpe") return mine[i];
+  return null;
 }
 
-// ---------- Semilla ----------
+export function progressOf(pkg: ClientPackage): PackageProgress {
+  return computeProgress(pkg, db().sessions.filter((s) => s.packageId === pkg.id));
+}
 
-function buildSeed(now: Date): StoreState {
-  const today = crDate(now);
-  const monthStart = `${today.slice(0, 7)}-01`;
-  const createdAt = (daysAgo: number): ISODateTime => new Date(now.getTime() - daysAgo * 86_400_000).toISOString();
+/** SINPE reportado y sin confirmar, o null. */
+export function pendingSinpeOf(clientId: string): Payment | null {
+  return db().payments.find((p) => p.clientId === clientId && p.method === "sinpe" && p.status === "pending_confirmation") ?? null;
+}
 
-  /** Instante a las 12:00 CR de hoy-N, acotado al mes en curso y a "ahora". */
-  const paidAt = (daysAgo: number): ISODateTime => {
-    let date = addDays(today, -daysAgo);
-    if (date < monthStart) date = monthStart;
-    const at = new Date(`${date}T12:00:00-06:00`);
-    return (at > now ? now : at).toISOString();
-  };
+export function deductsFor(client: Client): boolean {
+  return deductsOnNoShow(client.deductOnNoShow, db().settings.deductOnNoShow);
+}
 
-  const trainers: Trainer[] = [
-    { id: "trainer_andres", name: "Andrés Mora", sinpePhone: "8888-1111", tier: "paid", merchantAccountId: "acct_mock_andres" },
-    { id: "trainer_sofia", name: "Sofía Jiménez", sinpePhone: "8888-2222", tier: "free", merchantAccountId: null },
-  ];
+export function summaryOf(client: Client): ClientSummary {
+  const pkg = currentPackage(client.id);
+  const progress = pkg ? progressOf(pkg) : null;
+  const awaiting = pendingSinpeOf(client.id);
+  const { status, detail } = evaluateStatus({ pkg, progress, awaitingSinpe: awaiting !== null, today: todayCR() });
+  // Lo que cuesta renovar HOY el mismo paquete (precio vigente de la oferta con esas sesiones),
+  // para que el monto que ve el coach coincida con lo que se cobra al renovar.
+  const sameOffer = pkg ? db().offers.find((o) => o.trainerId === client.trainerId && o.sessions === pkg.sessions) : undefined;
+  const due = status === "al_dia" || awaiting ? 0 : (sameOffer?.priceCRC ?? pkg?.priceCRC ?? db().offers[0]?.priceCRC ?? 0);
+  return { client, pkg, progress, status, statusDetail: detail, amountDueCRC: due };
+}
 
-  const plans: Plan[] = [
-    { id: "plan_andres_mensual", trainerId: "trainer_andres", name: "Mensualidad 3x semana", kind: "monthly", priceCRC: 35000, sessionCount: null },
-    { id: "plan_andres_paquete", trainerId: "trainer_andres", name: "Paquete 10 sesiones", kind: "sessions", priceCRC: 60000, sessionCount: 10 },
-    { id: "plan_sofia_mensual", trainerId: "trainer_sofia", name: "Mensualidad", kind: "monthly", priceCRC: 25000, sessionCount: null },
-  ];
-
-  const clients: Client[] = [];
-  const payments: Payment[] = [];
-
-  const addClient = (
-    key: string,
-    trainerId: string,
-    name: string,
-    whatsapp: string,
-    planId: string,
-    preferredMethod: Client["preferredMethod"],
-    coverage: { paidThrough?: ISODate | null; sessionsRemaining?: number | null },
-    daysAgoCreated = 60,
-  ): Client => {
-    const gateway = preferredMethod !== "sinpe_manual";
-    const client: Client = {
-      id: `client_${key}`,
-      trainerId,
-      name,
-      whatsapp,
-      planId,
-      accessToken: globalThis.crypto.randomUUID(),
-      preferredMethod,
-      paidThrough: coverage.paidThrough ?? null,
-      sessionsRemaining: coverage.sessionsRemaining ?? null,
-      gatewayCustomerId: gateway ? `cus_mock_${key}` : null,
-      gatewaySubscriptionId: null,
-      createdAt: createdAt(daysAgoCreated),
-    };
-    clients.push(client);
-    return client;
-  };
-
-  const addPaid = (client: Client, plan: Plan, daysAgo: number, method: Payment["method"], reference: string) => {
-    const at = paidAt(daysAgo);
-    payments.push({
-      id: newId("pay"),
-      trainerId: client.trainerId,
-      clientId: client.id,
-      amountCRC: plan.priceCRC,
-      method,
-      status: "paid",
-      reference,
-      fees: method === "sinpe_manual" ? null : computeFees(plan.priceCRC),
-      createdAt: at,
-      confirmedAt: at,
-    });
-  };
-
-  const [mensual, paquete, sofiaPlan] = plans;
-
-  // Andrés Mora
-  const ana = addClient("ana", "trainer_andres", "Ana Rojas", "+50688881001", mensual.id, "card", { paidThrough: addDays(today, 18) });
-  const carlos = addClient("carlos", "trainer_andres", "Carlos Vargas", "+50688881002", mensual.id, "sinpe_gateway", { paidThrough: addDays(today, 9) });
-  const daniela = addClient("daniela", "trainer_andres", "Daniela Solís", "+50688881003", mensual.id, "card", { paidThrough: addDays(today, 2) });
-  const esteban = addClient("esteban", "trainer_andres", "Esteban Quirós", "+50688881004", mensual.id, "sinpe_manual", { paidThrough: addDays(today, 3) });
-  const fernanda = addClient("fernanda", "trainer_andres", "Fernanda Castro", "+50688881005", mensual.id, "card", { paidThrough: addDays(today, -4) });
-  const gabriel = addClient("gabriel", "trainer_andres", "Gabriel Chaves", "+50688881006", mensual.id, "sinpe_manual", { paidThrough: addDays(today, -9) });
-  const hugo = addClient("hugo", "trainer_andres", "Hugo Jiménez", "+50688881007", paquete.id, "sinpe_gateway", { sessionsRemaining: 1 });
-
-  addPaid(ana, mensual, 12, "card", "ch_mock_seed_ana");
-  addPaid(carlos, mensual, 8, "sinpe_gateway", "SINPE90210001");
-  addPaid(daniela, mensual, 5, "card", "ch_mock_seed_daniela");
-  addPaid(esteban, mensual, 3, "sinpe_manual", "SINPE55120044");
-  addPaid(hugo, paquete, 6, "card", "ch_mock_seed_hugo");
-  void fernanda;
-
-  // SINPE manual esperando confirmación (Gabriel)
-  payments.push({
-    id: newId("pay"),
-    trainerId: "trainer_andres",
-    clientId: gabriel.id,
-    amountCRC: mensual.priceCRC,
-    method: "sinpe_manual",
-    status: "pending_confirmation",
-    reference: "SINPE48213977",
-    fees: null,
-    createdAt: new Date(now.getTime() - 3_600_000).toISOString(),
-    confirmedAt: null,
-  });
-
-  // Sofía Jiménez (plan gratis, 3 clientes = límite)
-  const marta = addClient("marta", "trainer_sofia", "Marta Fallas", "+50688882001", sofiaPlan.id, "sinpe_manual", { paidThrough: addDays(today, 12) });
-  addClient("pablo", "trainer_sofia", "Pablo Araya", "+50688882002", sofiaPlan.id, "sinpe_manual", { paidThrough: addDays(today, 1) });
-  addClient("rosa", "trainer_sofia", "Rosa Villalobos", "+50688882003", sofiaPlan.id, "sinpe_manual", { paidThrough: addDays(today, -3) });
-  addPaid(marta, sofiaPlan, 7, "sinpe_manual", "SINPE77100231");
-
-  // ---------- v3: historia de pagos, horarios, rutinas, medidas y ajustes ----------
-
-  const monthStartOf = (k: number) => addMonths(monthStart, -k);
-  const addHistory = (client: Client, plan: Plan, k: number, day: number, amount: number) => {
-    const first = monthStartOf(k);
-    const dim = Number(addDays(addMonths(first, 1), -1).slice(8));
-    const date = addDays(first, Math.min(day, dim) - 1);
-    const at = new Date(`${date}T12:00:00-06:00`).toISOString();
-    const method = client.preferredMethod;
-    payments.push({
-      id: newId("pay"),
-      trainerId: client.trainerId,
-      clientId: client.id,
-      amountCRC: amount,
-      method,
-      status: "paid",
-      reference: method === "card" ? `ch_mock_hist_${client.id.slice(7)}_${k}` : `SINPE${6000000 + k * 1000 + clients.indexOf(client)}`,
-      fees: method === "sinpe_manual" ? null : computeFees(amount),
-      createdAt: at,
-      confirmedAt: at,
-    });
-    void plan;
-  };
-
-  // Andrés: del más viejo (k = 5) al más reciente (k = 1). Totales ≈ 180k, 200k, 210k, 240k, 260k.
-  const andresClients = [ana, carlos, daniela, esteban, fernanda, gabriel, hugo];
-  const andresMonths: { k: number; amounts: number[] }[] = [
-    { k: 5, amounts: [30000, 30000, 30000, 30000, 30000, 30000] },
-    { k: 4, amounts: [35000, 35000, 35000, 35000, 30000, 30000] },
-    { k: 3, amounts: [35000, 35000, 35000, 35000, 35000, 35000] },
-    { k: 2, amounts: [35000, 35000, 35000, 35000, 35000, 35000, 30000] },
-    { k: 1, amounts: [35000, 35000, 35000, 35000, 35000, 35000, 50000] },
-  ];
-  for (const { k, amounts } of andresMonths) {
-    amounts.forEach((amount, i) => addHistory(andresClients[i], i === 6 ? paquete : mensual, k, i === 0 ? 1 : 2 + i * 4, amount));
-  }
-  const sofiaClients = clients.filter((c) => c.trainerId === "trainer_sofia");
-  const sofiaMonths: { k: number; payers: number }[] = [
-    { k: 5, payers: 1 },
-    { k: 4, payers: 2 },
-    { k: 3, payers: 2 },
-    { k: 2, payers: 3 },
-    { k: 1, payers: 3 },
-  ];
-  for (const { k, payers } of sofiaMonths) {
-    for (let i = 0; i < payers; i++) addHistory(sofiaClients[i], sofiaPlan, k, i === 0 ? 1 : 3 + i * 5, sofiaPlan.priceCRC);
-  }
-
-  // Horarios: Andrés tiene 3 sesiones cada día de la semana (0 = domingo).
-  const scheduleSlots: ScheduleSlot[] = [];
-  const addSlots = (client: Client, entries: [Weekday, string, number, string][]) => {
-    for (const [weekday, start, durationMin, location] of entries) {
-      scheduleSlots.push({ id: newId("slot"), trainerId: client.trainerId, clientId: client.id, weekday, start, durationMin, location });
-    }
-  };
-  const GYM = "Gimnasio Sabana";
-  const PARK = "Parque La Paz";
-  const VIRTUAL = "Virtual";
-  addSlots(ana, [[1, "06:00", 60, GYM], [3, "07:30", 60, GYM], [5, "17:30", 60, PARK]]);
-  addSlots(carlos, [[1, "07:30", 60, GYM], [3, "17:30", 60, GYM], [6, "07:00", 60, PARK]]);
-  addSlots(daniela, [[1, "17:30", 60, GYM], [4, "06:30", 60, GYM], [6, "08:30", 60, PARK]]);
-  addSlots(esteban, [[2, "06:30", 60, GYM], [4, "18:00", 60, GYM], [6, "10:00", 60, PARK]]);
-  addSlots(fernanda, [[2, "18:00", 60, GYM], [4, "19:00", 45, VIRTUAL], [0, "08:00", 60, PARK]]);
-  addSlots(gabriel, [[2, "19:00", 60, GYM], [5, "06:00", 60, GYM], [0, "09:30", 60, PARK]]);
-  addSlots(hugo, [[3, "06:00", 45, GYM], [5, "07:30", 45, GYM], [0, "11:00", 60, PARK]]);
-  const pablo = clients.find((c) => c.id === "client_pablo")!;
-  const rosa = clients.find((c) => c.id === "client_rosa")!;
-  addSlots(marta, [[1, "06:30", 60, "Gimnasio Escazú"], [3, "06:30", 60, "Gimnasio Escazú"]]);
-  addSlots(pablo, [[2, "18:00", 60, "Parque del Este"], [4, "18:00", 60, "Parque del Este"], [6, "08:00", 60, "Parque del Este"]]);
-  addSlots(rosa, [[1, "17:00", 45, VIRTUAL], [5, "17:00", 45, VIRTUAL]]);
-
-  // Rutinas: 2–3 por cliente; los días sugeridos salen de sus horarios.
-  const ex = (exerciseId: string, sets: number, reps: string, restSec: number | null, note: string | null): RoutineExerciseInput => ({ exerciseId, sets, reps, restSec, note });
-  const templates: { name: string; exercises: RoutineExerciseInput[] }[] = [
-    {
-      name: "Tren inferior",
-      exercises: [
-        ex("Barbell_Squat", 4, "10", 90, "Baja controlado, espalda recta"),
-        ex("Cable_Deadlifts", 3, "12", 60, null),
-        ex("Dumbbell_Lunges", 3, "12", 60, null),
-        ex("Butt_Lift_Bridge", 3, "15", 45, "Pausa de 1 s arriba"),
-        ex("Plank", 3, "45 s", 30, null),
-      ],
-    },
-    {
-      name: "Tren superior",
-      exercises: [
-        ex("Pushups", 4, "10", 60, null),
-        ex("One-Arm_Dumbbell_Row", 4, "10", 60, "Codo pegado al cuerpo"),
-        ex("Dumbbell_Raise", 3, "12", 45, null),
-        ex("Dumbbell_Bicep_Curl", 3, "12", 45, null),
-        ex("Bench_Dips", 3, "10", 60, "Si molesta el hombro, flexioná menos"),
-      ],
-    },
-    {
-      name: "Cardio y core",
-      exercises: [
-        ex("Jogging_Treadmill", 1, "20 min", null, "Ritmo en que podás conversar"),
-        ex("Fan_Bike", 8, "30 s", 60, "Descanso de 60 s entre series"),
-        ex("Air_Bike", 3, "20", 30, null),
-        ex("Dead_Bug", 3, "12", 30, null),
-        ex("Cat_Stretch", 1, "30 s", null, null),
-      ],
-    },
-  ];
-  const routines: Routine[] = [];
-  const routineInputs: Record<string, RoutineExerciseInput[]> = {};
-  clients.forEach((client, idx) => {
-    const days = scheduleSlots.filter((x) => x.clientId === client.id).map((x) => x.weekday);
-    const count = idx % 2 === 0 ? 3 : 2;
-    for (let i = 0; i < count; i++) {
-      const t = templates[(i + idx) % templates.length];
-      const id = newId("rut");
-      routines.push({
-        id,
-        trainerId: client.trainerId,
-        clientId: client.id,
-        name: `Día ${"ABC"[i]} — ${t.name}`,
-        weekdays: days[i] === undefined ? [] : [days[i]],
-        exercises: t.exercises.map((e) => ({
-          exerciseId: e.exerciseId,
-          name: findExercise(e.exerciseId)?.nameEs ?? e.exerciseId,
-          prescription: buildPrescription(e),
-          note: e.note,
-        })),
-      });
-      routineInputs[id] = t.exercises.map((e) => ({ ...e }));
-    }
-  });
-
-  // Medidas: 6 mensuales (la última es hoy) con baja de peso creíble.
-  const measurements: Measurement[] = [];
-  const start: Record<string, { kg: number; fat: number | null; waist: number | null; kgPerMonth: number }> = {};
-  clients.forEach((c, idx) => {
-    start[c.id] = {
-      kg: 62 + ((idx * 7) % 24) + (idx % 3) * 0.4,
-      fat: idx % 4 === 3 ? null : 24 + (idx % 5) * 1.3,
-      waist: idx % 5 === 4 ? null : 78 + (idx % 6) * 2.5,
-      kgPerMonth: 0.5 + ((idx * 3) % 5) * 0.25,
-    };
-  });
-  for (const c of clients) {
-    const b = start[c.id];
-    for (let i = 0; i < 6; i++) {
-      measurements.push({
-        id: newId("med"),
-        clientId: c.id,
-        date: addMonths(today, -(5 - i)),
-        weightKg: Math.round((b.kg - b.kgPerMonth * i) * 10) / 10,
-        bodyFatPct: b.fat === null ? null : Math.round((b.fat - 0.5 * i) * 10) / 10,
-        waistCm: b.waist === null ? null : Math.round((b.waist - 1.2 * i) * 10) / 10,
-      });
+/**
+ * Activa un paquete pagado: empieza hoy; si el paquete anterior seguía vigente, sus sesiones sin
+ * usar se suman como extraSessions y sus sesiones agendadas pasan al nuevo.
+ */
+export function activatePackage(pkg: ClientPackage): void {
+  const s = db();
+  const today = todayCR();
+  const previous = [...s.packages].reverse().find((p) => p.clientId === pkg.clientId && p.state === "pagado" && p.id !== pkg.id);
+  const span = Math.max(1, diffDays(pkg.expiresOn, pkg.startDate) + 1);
+  let carry = 0;
+  if (previous && previous.expiresOn >= today) {
+    carry = progressOf(previous).remaining;
+    if (carry > 0) {
+      const now = nowDate();
+      for (const session of s.sessions) {
+        if (session.packageId === previous.id && session.attendance === "sin_marcar" && !hasStarted(session, now)) {
+          session.packageId = pkg.id;
+        }
+      }
     }
   }
+  pkg.startDate = today;
+  pkg.expiresOn = addDays(today, span - 1);
+  pkg.extraSessions += carry;
+  pkg.state = "pagado";
+}
 
-  const clientSettings: ClientSettings[] = clients.map(defaultSettingsFor);
+/** Marca un pago como cobrado y aplica su efecto (paquete nuevo o sesión extra). */
+export function settlePaid(payment: Payment, fees: PaymentFees | null, reference?: string): void {
+  const s = db();
+  payment.status = "paid";
+  payment.confirmedAt = nowISO();
+  if (fees) payment.fees = fees;
+  if (reference) payment.reference = reference;
+  const intent = s.cardIntents[payment.id];
+  if (payment.kind === "sesion_extra") {
+    const pkg = currentPackage(payment.clientId);
+    if (pkg) pkg.extraSessions += 1;
+  } else {
+    let pkg = s.packages.find((p) => p.paymentId === payment.id);
+    if (!pkg) {
+      const offer = s.offers.find((o) => o.id === intent?.offerId);
+      if (!offer) throw new Error("No encontramos el paquete de este pago.");
+      const today = todayCR();
+      pkg = {
+        id: newId("pkg"),
+        trainerId: payment.trainerId,
+        clientId: payment.clientId,
+        sessions: offer.sessions,
+        perWeek: offer.perWeek,
+        priceCRC: offer.priceCRC,
+        extraSessions: 0,
+        startDate: today,
+        expiresOn: addDays(today, offer.weeks * 7 - 1),
+        paymentId: payment.id,
+        state: "pendiente_sinpe",
+      };
+      s.packages.push(pkg);
+    }
+    activatePackage(pkg);
+  }
+  delete s.cardIntents[payment.id];
+}
 
+// ---------- Ejercicios y rutinas ----------
+
+/** Ejercicio de la biblioteca o propio del coach, con el video que ve este coach. */
+export function resolveExercise(trainerId: string, exerciseId: string): LibraryExercise | null {
+  if (!owns(trainerId)) return null;
+  const s = db();
+  const base = findExercise(exerciseId);
+  const found: LibraryExercise | undefined = base ? { ...base, source: "biblioteca" } : s.customExercises.find((e) => e.id === exerciseId);
+  if (!found) return null;
+  const video: ExerciseVideo | null = s.exerciseVideos[exerciseId] ?? found.video ?? null;
+  return { ...found, video };
+}
+
+export function allExercises(trainerId: string): LibraryExercise[] {
+  if (!owns(trainerId)) return [];
+  const s = db();
+  const base = searchLibrary({}).map((e) => resolveExercise(trainerId, e.id)!);
+  const custom = s.customExercises.map((e) => resolveExercise(trainerId, e.id)!);
+  return [...base, ...custom].sort((a, b) => a.nameEs.localeCompare(b.nameEs, "es"));
+}
+
+export function equipmentOptionsOf(trainerId: string): string[] {
+  if (!owns(trainerId)) return [];
+  const set = new Set(baseEquipment());
+  for (const e of db().customExercises) set.add(e.equipment);
+  return [...set].sort((a, b) => a.localeCompare(b, "es"));
+}
+
+export function toRoutine(r: StoredRoutine): Routine {
   return {
-    trainers,
-    plans,
-    clients,
-    payments,
-    reminders: [],
-    periods: {},
-    processedEvents: new Set(),
-    checkoutSessions: new Map(),
-    clockOffsetDays: 0,
-    scheduleSlots,
-    routines,
-    routineInputs,
-    measurements,
-    clientSettings,
-    exerciseVideos: {},
+    id: r.id,
+    trainerId: r.trainerId,
+    clientId: r.clientId,
+    name: r.name,
+    weekdays: [...r.weekdays],
+    fromFavoriteId: r.fromFavoriteId,
+    exercises: r.exercises.map((e) => {
+      const lib = resolveExercise(r.trainerId, e.exerciseId);
+      return {
+        ...e,
+        name: lib?.nameEs ?? e.exerciseId,
+        muscle: lib?.muscle ?? null,
+        equipment: lib?.equipment ?? null,
+        instructions: lib ? [...lib.instructions] : [],
+        video: lib?.video ?? null,
+      };
+    }),
   };
 }
+
+export const isMuscle = (m: unknown): boolean => (MUSCLE_GROUPS as readonly unknown[]).includes(m);

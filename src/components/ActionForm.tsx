@@ -32,7 +32,7 @@ export function ActionForm({
     <form action={formAction} className={className}>
       {typeof children === "function" ? children(state) : children}
       {state.error && (
-        <p role="alert" className="mt-2 rounded-lg bg-neg/10 px-3 py-2 text-sm font-medium text-neg">
+        <p role="alert" className="mt-2 rounded-xl bg-neg/10 px-3 py-2 text-sm font-medium text-neg">
           {state.error}
         </p>
       )}
@@ -41,8 +41,8 @@ export function ActionForm({
 }
 
 const VARIANTS = {
-  primary: "bg-accent text-bg hover:bg-accent/90",
-  secondary: "border border-edge bg-surface2 text-ink hover:bg-white/10",
+  primary: "bg-accent text-on-accent hover:brightness-105",
+  secondary: "border-[1.5px] border-line2 bg-transparent text-ink hover:bg-surface",
   danger: "border border-neg/50 bg-transparent text-neg hover:bg-neg/10",
 } as const;
 
@@ -62,7 +62,7 @@ export function SubmitButton({
     <button
       type="submit"
       disabled={pending}
-      className={`min-h-11 rounded-lg px-4 py-2 text-sm font-semibold transition disabled:opacity-60 ${VARIANTS[variant]} ${full ? "w-full" : ""} ${className}`}
+      className={`min-h-11 rounded-xl px-4 py-2 text-sm font-semibold transition disabled:opacity-60 ${VARIANTS[variant]} ${full ? "w-full" : ""} ${className}`}
     >
       {pending ? "Un momento…" : children}
     </button>

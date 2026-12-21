@@ -1,13 +1,17 @@
+// Pasarela simulada (modelo marketplace estilo ONVO). Cobra a la tarjeta guardada del cliente
+// en nombre de la cuenta conectada del coach; la confirmación llega por webhook firmado.
+// Nunca se guardan datos de tarjeta: solo IDs de la pasarela.
+
+import { computeFees } from "@/lib/domain/logic";
 import {
   InvalidSignatureError,
   MOCK_SIGNATURE_HEADER,
-  type CheckoutInput,
-  type CheckoutSession,
+  type ChargeInput,
+  type ChargeResult,
   type PaymentProvider,
-  type SubscriptionInput,
   type WebhookEvent,
+  type WebhookEventType,
 } from "@/lib/payments/types";
-import { commit, db, newId } from "@/lib/store/store";
 
 export class WebhookPayloadError extends Error {
   constructor(message = "Payload de webhook inválido") {
@@ -16,6 +20,7 @@ export class WebhookPayloadError extends Error {
   }
 }
 
+/** Secreto demo del webhook. */
 export function webhookSecret(): string {
   return "demo-secret";
 }
@@ -53,13 +58,13 @@ function isEvent(value: unknown): value is WebhookEvent {
     e.id.length > 0 &&
     (e.type === "payment.succeeded" || e.type === "payment.failed") &&
     !!d &&
-    typeof d.sessionId === "string" &&
+    typeof d.chargeId === "string" &&
+    typeof d.paymentId === "string" &&
     typeof d.merchantAccountId === "string" &&
     typeof d.clientId === "string" &&
     Number.isInteger(d.amountCRC) &&
     (d.amountCRC as number) > 0 &&
-    (d.method === "card" || d.method === "sinpe") &&
-    typeof d.reference === "string" &&
+    d.method === "card" &&
     Number.isInteger(d.gatewayFeeCRC) &&
     Number.isInteger(d.platformFeeCRC)
   );
@@ -68,30 +73,11 @@ function isEvent(value: unknown): value is WebhookEvent {
 export class MockGatewayProvider implements PaymentProvider {
   readonly name = "mock-gateway";
 
-  async createCheckout(input: CheckoutInput): Promise<CheckoutSession> {
-    const merchantAccountId = input.trainer.merchantAccountId;
-    if (!merchantAccountId) throw new Error("Este entrenador no tiene cuenta de pasarela conectada.");
-    const sessionId = newId("cs");
-    db().checkoutSessions.set(sessionId, {
-      sessionId,
-      trainerId: input.trainer.id,
-      clientId: input.client.id,
-      merchantAccountId,
-      amountCRC: input.amountCRC,
-      method: input.method,
-      description: input.description,
-      returnUrl: input.returnUrl,
-      status: "open",
-    });
-    commit();
-    return { sessionId, checkoutUrl: `/pasarela/?session=${sessionId}` };
-  }
-
-  async createSubscription(input: SubscriptionInput): Promise<{ subscriptionId: string; customerId: string }> {
-    return {
-      subscriptionId: `sub_mock_${input.client.id}`,
-      customerId: input.client.gatewayCustomerId ?? `cus_mock_${input.client.id}`,
-    };
+  async createCharge(input: ChargeInput): Promise<ChargeResult> {
+    if (!input.trainer.merchantAccountId) throw new Error("Este entrenador no tiene cuenta de pasarela conectada.");
+    if (!input.client.cardLast4) throw new Error("El cliente no tiene una tarjeta guardada.");
+    if (!Number.isInteger(input.amountCRC) || input.amountCRC <= 0) throw new Error("El monto del cobro no es válido.");
+    return { chargeId: `ch_mock_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 14)}` };
   }
 
   async verifyWebhook(rawBody: string, headers: Headers): Promise<WebhookEvent> {
@@ -105,6 +91,39 @@ export class MockGatewayProvider implements PaymentProvider {
     if (!isEvent(parsed)) throw new WebhookPayloadError();
     return parsed;
   }
+}
+
+/**
+ * Evento que la pasarela simulada "envía" cuando liquida un cargo. En la versión estática no hay
+ * servidor: el evento se firma y se pasa por verifyWebhook + processWebhookEvent en el navegador.
+ */
+export function buildChargeEvent(
+  input: ChargeInput,
+  charge: ChargeResult,
+  type: WebhookEventType = "payment.succeeded",
+  eventId = `evt_${globalThis.crypto.randomUUID()}`,
+): WebhookEvent {
+  const fees = computeFees(input.amountCRC);
+  return {
+    id: eventId,
+    type,
+    data: {
+      chargeId: charge.chargeId,
+      paymentId: input.paymentId,
+      merchantAccountId: input.trainer.merchantAccountId,
+      clientId: input.client.id,
+      amountCRC: input.amountCRC,
+      method: "card",
+      gatewayFeeCRC: fees.gatewayFeeCRC,
+      platformFeeCRC: fees.platformFeeCRC,
+    },
+  };
+}
+
+/** Firma el evento (HMAC-SHA256 sobre el cuerpo crudo) y devuelve cuerpo y headers como una entrega real. */
+export async function signEvent(event: WebhookEvent): Promise<{ rawBody: string; headers: Headers }> {
+  const rawBody = JSON.stringify(event);
+  return { rawBody, headers: new Headers({ [MOCK_SIGNATURE_HEADER]: await signPayload(rawBody) }) };
 }
 
 /** Para cambiar de pasarela se cambia el adaptador que devuelve esta función. */

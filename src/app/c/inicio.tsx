@@ -1,0 +1,246 @@
+"use client";
+
+import { useEffect } from "react";
+import { useSearchParams } from "next/navigation";
+import type { AgendaEntry } from "@/lib/domain/types";
+import { formatCRC } from "@/lib/format";
+import {
+  getActiveClientToken,
+  getClientHome,
+  setActiveClientToken,
+  toggleMessageLike,
+  today as serviceToday,
+  type ClientHome,
+} from "@/lib/services";
+import { Avatar } from "@/components/Avatar";
+import { Button } from "@/components/Button";
+import { Card } from "@/components/Card";
+import { IconCalendar, IconCard, IconCheck, IconChevron, IconHeart, IconStar } from "@/components/icons";
+import { Mascot } from "@/components/Mascot";
+import { Segments } from "@/components/Segments";
+import { ScreenTitle } from "@/components/ScreenTitle";
+import { StatusPill, pillKindFor } from "@/components/StatusPill";
+import { Skeleton, useNow, useStore } from "@/components/useDemo";
+import { ExampleNote, InvalidLink } from "./_components/gate";
+import {
+  crDateOf,
+  diffDays,
+  firstName,
+  fmtTime,
+  longDate,
+  perWeekLabel,
+  plural,
+  relDayLabel,
+  startMs,
+} from "./dates";
+
+export function Inicio() {
+  const { mounted } = useStore();
+  const now = useNow();
+  const tokenParam = useSearchParams().get("token");
+
+  useEffect(() => {
+    if (!tokenParam) return;
+    try {
+      setActiveClientToken(tokenParam);
+    } catch {
+      /* token inválido: se muestra el estado de enlace no válido */
+    }
+  }, [tokenParam]);
+
+  if (!mounted || !now) return <Skeleton />;
+  const home = getClientHome(tokenParam ?? getActiveClientToken());
+  if (!home) return <InvalidLink />;
+  return <InicioBody home={home} now={now} />;
+}
+
+function InicioBody({ home, now }: { home: ClientHome; now: Date }) {
+  const { client, coachName, summary, latestMessage, sessions, scheduleLabel } = home;
+  const { pkg, progress, status } = summary;
+  const coachFirst = firstName(coachName);
+  const today = serviceToday();
+  const sinpePending = pkg?.state === "pendiente_sinpe";
+  const expired = status === "vencido" || !pkg || !progress;
+  const next = sessions.find((e) => e.timing === "now" || e.timing === "next");
+
+  return (
+    <div className="space-y-3 pb-2">
+      <ScreenTitle eyebrow={`Tu coach: ${coachFirst}`} title={`Hola, ${firstName(client.name)}`} />
+
+      <Card href="/c/paquete/" className="flex items-center gap-2.5 p-3.5">
+        <IconCard className="h-6 w-6 shrink-0 text-accent-ink" />
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px] font-semibold leading-5">
+            {sinpePending ? "SINPE por confirmar" : status === "al_dia" ? "Paquete pagado" : status === "vencido" ? "Paquete vencido" : summary.statusDetail}
+          </span>
+          <span className="block truncate whitespace-nowrap text-[13px] leading-[18px] text-muted">
+            {pkg ? `${formatCRC(pkg.priceCRC)} · ${!sinpePending && client.preferredMethod === "card" && client.cardLast4 ? `Tarjeta •• ${client.cardLast4}` : "SINPE"}` : "Sin paquete"}
+          </span>
+        </span>
+        <StatusPill kind={status === "al_dia" && !sinpePending ? "pagado" : pillKindFor(status, sinpePending)} />
+        <IconChevron className="h-5 w-5 shrink-0 text-muted" />
+      </Card>
+
+      <Card className="space-y-3 p-[18px]">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm text-muted">Tu meta</p>
+            <p className="font-display text-[28px] font-semibold leading-8">{client.goal}</p>
+            <p className="mt-1 text-[13px] text-muted">
+              {pkg ? `Paquete de ${plural(pkg.sessions + pkg.extraSessions, "sesión", "sesiones")} · ${perWeekLabel(pkg.perWeek, true)}` : "Todavía no tenés un paquete"}
+            </p>
+          </div>
+          <Mascot size={64} />
+        </div>
+        {progress && (
+          <>
+            <Segments total={progress.total} filled={progress.attended} />
+            <div className="flex items-center justify-between text-sm">
+              <span className="font-display text-base font-semibold">
+                {progress.attended} de {plural(progress.total, "sesión", "sesiones")}
+              </span>
+              <span className="inline-flex items-center gap-1 font-semibold text-warn">
+                <IconStar className="h-4 w-4 fill-current" />
+                Racha de {progress.streak}
+              </span>
+            </div>
+          </>
+        )}
+      </Card>
+
+      {latestMessage && (
+        <Card tone="surface2" className="flex items-center gap-3 p-3.5">
+          <Avatar name={coachFirst} size={44} />
+          <div className="min-w-0 flex-1">
+            <p className="text-[13px] leading-[18px] text-muted">
+              {coachFirst} · {messageDay(crDateOf(latestMessage.sentAt), today)}
+            </p>
+            <p className="text-[15px] font-bold leading-5">{latestMessage.text}</p>
+          </div>
+          <button
+            type="button"
+            aria-pressed={latestMessage.liked}
+            aria-label={latestMessage.liked ? "Quitar corazón" : "Dar corazón"}
+            onClick={() => toggleMessageLike(client.accessToken, latestMessage.id)}
+            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-line2 ${
+              latestMessage.liked ? "bg-accent/15 text-accent-ink" : "text-accent-ink"
+            }`}
+          >
+            <IconHeart className={`h-5 w-5 ${latestMessage.liked ? "fill-current" : ""}`} />
+          </button>
+        </Card>
+      )}
+
+      <section className="pt-5">
+        <div className="mb-3 flex items-baseline justify-between gap-3">
+          <h2 className="font-display text-[22px] font-semibold">Tus sesiones</h2>
+          {scheduleLabel && <span className="text-[13px] text-muted">{scheduleLabel}</span>}
+        </div>
+        {sessions.length > 0 ? (
+          <ol className="relative">
+            <span aria-hidden="true" className="absolute bottom-6 left-[71px] top-6 w-0.5 bg-line2" />
+            {sessions.map((e) => (
+              <SessionRow key={e.session.id} entry={e} today={today} now={now} highlighted={e === next} />
+            ))}
+          </ol>
+        ) : (
+          <p className="text-sm text-muted">Todavía no tenés sesiones agendadas.</p>
+        )}
+      </section>
+
+      {expired ? (
+        <Card href="/c/paquete/" tone="dashed" className="flex items-center gap-3 p-3.5">
+          <IconCalendar className="h-6 w-6 shrink-0 text-accent-ink" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-[15px] font-semibold leading-5">Renová tu paquete para agendar</span>
+            <span className="block text-[13px] leading-[18px] text-muted">Así volvés a elegir tus espacios.</span>
+          </span>
+          <IconChevron className="h-5 w-5 shrink-0 text-muted" />
+        </Card>
+      ) : (
+        progress.toBook > 0 && (
+          <Card tone="dashed" className="flex items-center gap-3 p-3.5">
+            <IconCalendar className="h-6 w-6 shrink-0 text-accent-ink" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-[15px] font-semibold leading-5">Te falta agendar {plural(progress.toBook, "sesión", "sesiones")}</span>
+              <span className="block text-[13px] leading-[18px] text-muted">Elegí un espacio libre de {coachFirst}</span>
+            </span>
+            <Button href="/c/agendar/" size="sm">
+              Agendar
+            </Button>
+          </Card>
+        )
+      )}
+      <ExampleNote />
+    </div>
+  );
+}
+
+function messageDay(date: string, today: string): string {
+  const d = diffDays(today, date);
+  if (d === 0) return "hoy";
+  if (d === -1) return "ayer";
+  return longDate(date);
+}
+
+function countdown(entry: AgendaEntry, today: string, now: Date): string {
+  const { date, start } = entry.session;
+  const days = diffDays(today, date);
+  if (days >= 1) return days === 1 ? "empieza mañana" : `empieza en ${days} días`;
+  const mins = Math.max(1, Math.round((startMs(date, start) - now.getTime()) / 60_000));
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  const text = h === 0 ? `${m} min` : m === 0 ? `${h} h` : `${h} h ${m} min`;
+  return `empieza en ${text}`;
+}
+
+function SessionRow({ entry, today, now, highlighted }: { entry: AgendaEntry; today: string; now: Date; highlighted: boolean }) {
+  const { session } = entry;
+  let state: React.ReactNode = null;
+  if (entry.timing === "now") {
+    state = <span className="font-semibold text-accent-ink">Ahora · termina {fmtTime(entry.end)}</span>;
+  } else if (entry.timing === "next") {
+    state = <span className="font-semibold text-accent-ink">Siguiente · {countdown(entry, today, now)}</span>;
+  } else if (entry.timing === "past") {
+    if (session.attendance === "asistio") {
+      state = (
+        <span className="inline-flex items-center gap-1.5 font-medium text-muted">
+          <IconCheck className="h-4 w-4" />
+          Asististe
+        </span>
+      );
+    } else if (session.attendance === "no_asistio") {
+      state = <span className="font-medium text-muted">No asististe</span>;
+    }
+  }
+  const past = entry.timing === "past";
+  return (
+    <li className="relative flex gap-0 py-1.5">
+      <div className="w-16 shrink-0 whitespace-nowrap pt-3.5 text-right">
+        <p className="font-display text-[15px] font-semibold leading-5">{relDayLabel(session.date, today)}</p>
+        <p className="text-[13px] leading-[18px] text-muted">{fmtTime(session.start)}</p>
+      </div>
+      <div className="relative z-10 flex w-4 shrink-0 justify-center pt-[19px]" style={{ marginLeft: 0 }}>
+        <span
+          aria-hidden="true"
+          className={`block h-4 w-4 rounded-full border-2 ${
+            highlighted ? "border-accent bg-accent" : past ? "border-line2 bg-line2" : "border-line2 bg-bg"
+          }`}
+        />
+      </div>
+      <div
+        className={`ml-2.5 min-w-0 flex-1 rounded-2xl border p-3.5 ${
+          highlighted ? "border-[1.5px] border-accent bg-surface2" : "border-line bg-surface"
+        } ${past ? "opacity-85" : ""}`}
+      >
+        <p className={`font-display text-[17px] font-semibold leading-6 ${past ? "text-muted" : "text-ink"}`}>
+          {entry.routineName ?? "Sesión"}
+        </p>
+        <p className="text-sm leading-5 text-muted">
+          {session.focus} · {session.durationMin} min
+        </p>
+        {state && <p className="mt-2 text-[13px] leading-[18px]">{state}</p>}
+      </div>
+    </li>
+  );
+}

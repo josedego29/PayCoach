@@ -2370,5 +2370,69 @@
    "channel": "The Ready State",
    "source": "precargado"
   }
+ },
+ {
+  "id": "Barbell_Bench_Press_-_Medium_Grip",
+  "nameEs": "Press de banca con barra",
+  "nameEn": "Barbell Bench Press - Medium Grip",
+  "category": "fuerza",
+  "equipment": "Barra",
+  "level": "principiante",
+  "muscle": "Pecho",
+  "secondaryMuscles": [
+   "Hombros",
+   "Tríceps"
+  ],
+  "instructions": [
+   "Acostate en un banco plano con los pies firmes en el piso. Tomá la barra con un agarre medio (que en la mitad del movimiento antebrazo y brazo formen 90 grados), sacala del soporte y sostenela con los brazos estirados sobre el pecho. Esa es la posición inicial.",
+   "Inhalá y bajá la barra despacio hasta que toque la mitad del pecho.",
+   "Tras una pausa breve, empujá la barra de vuelta a la posición inicial mientras exhalás, usando el pecho. Arriba, estirá los brazos y apretá el pecho un segundo. Bajar debería tomar más o menos el doble que subir.",
+   "Repetí las veces indicadas.",
+   "Al terminar, devolvé la barra al soporte."
+  ],
+  "video": null
+ },
+ {
+  "id": "Wide-Grip_Lat_Pulldown",
+  "nameEs": "Jalón al pecho",
+  "nameEn": "Wide-Grip Lat Pulldown",
+  "category": "fuerza",
+  "equipment": "Polea",
+  "level": "principiante",
+  "muscle": "Espalda",
+  "secondaryMuscles": [
+   "Bíceps",
+   "Hombros"
+  ],
+  "instructions": [
+   "Sentate en la máquina de jalón con la barra ancha en la polea alta y ajustá el soporte de las rodillas a tu altura para que no te levante el peso.",
+   "Tomá la barra con las palmas hacia adelante y las manos más abiertas que el ancho de los hombros.",
+   "Con los brazos estirados, inclinate hacia atrás unos 30 grados, sacando el pecho y con la espalda baja levemente arqueada. Esa es la posición inicial.",
+   "Exhalá y bajá la barra hasta tocar la parte alta del pecho, llevando hombros y brazos hacia abajo y atrás. Apretá la espalda al final; el torso no se mueve y los antebrazos solo sostienen la barra.",
+   "Tras un segundo apretando los omóplatos, subí la barra despacio hasta estirar los brazos mientras inhalás.",
+   "Repetí las veces indicadas."
+  ],
+  "video": null
+ },
+ {
+  "id": "Dumbbell_Shoulder_Press",
+  "nameEs": "Press militar con mancuernas",
+  "nameEn": "Dumbbell Shoulder Press",
+  "category": "fuerza",
+  "equipment": "Mancuernas",
+  "level": "intermedio",
+  "muscle": "Hombros",
+  "secondaryMuscles": [
+   "Tríceps"
+  ],
+  "instructions": [
+   "Sentate en un banco con respaldo, con una mancuerna en cada mano apoyada de pie sobre los muslos.",
+   "Subí las mancuernas a la altura de los hombros, una a la vez, ayudándote con los muslos.",
+   "Girá las muñecas para que las palmas miren hacia adelante. Esa es la posición inicial.",
+   "Exhalá y empujá las mancuernas hacia arriba hasta que se toquen.",
+   "Tras una pausa breve arriba, bajalas despacio a la posición inicial mientras inhalás.",
+   "Repetí las veces indicadas."
+  ],
+  "video": null
  }
 ]

@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Skeleton } from "@/components/useDemo";
-import { ClientPortal } from "./portal";
+import { Inicio } from "./inicio";
 
-export const metadata: Metadata = { title: "Tu plan" };
+export const metadata: Metadata = { title: "Inicio" };
 
 export default function Page() {
   return (
     <Suspense fallback={<Skeleton />}>
-      <ClientPortal />
+      <Inicio />
     </Suspense>
   );
 }

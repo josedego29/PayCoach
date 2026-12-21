@@ -1,349 +1,288 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
+import { Button } from "@/components/Button";
+import { Card } from "@/components/Card";
+import { ExerciseLibrary } from "@/components/ExerciseLibrary";
 import { ExerciseVideoField } from "@/components/ExerciseVideoField";
-import { MuscleIcon } from "@/components/MuscleIcon";
+import { Field, inputClass } from "@/components/Field";
+import { IconArrowLeft, IconCheck, IconPlus, IconStar, IconTrash } from "@/components/icons";
 import { errorMessage } from "@/components/run-action";
+import { FixedBar, MissingState } from "@/components/Section";
 import { showToast } from "@/components/toast";
-import { useRequiredTrainer } from "@/components/useDemo";
-import type { LibraryExercise, Weekday } from "@/lib/domain/types";
+import { Skeleton, useTrainerId } from "@/components/useDemo";
+import { WEEK_ORDER, WEEKDAY_SHORT } from "@/components/dates";
+import type { RoutineInput, Weekday } from "@/lib/domain/types";
 import {
   assignRoutine,
-  getClient,
+  createFavorite,
+  getFavorite,
   getLibraryExercise,
   getRoutineInput,
+  isRoutineFavorite,
+  updateFavorite,
   updateRoutine,
 } from "@/lib/services";
-import { LibrarySheet } from "./library-sheet";
+import Link from "next/link";
 
-const DAYS: { value: Weekday; letter: string; label: string }[] = [
-  { value: 1, letter: "L", label: "Lunes" },
-  { value: 2, letter: "M", label: "Martes" },
-  { value: 3, letter: "K", label: "Miércoles" },
-  { value: 4, letter: "J", label: "Jueves" },
-  { value: 5, letter: "V", label: "Viernes" },
-  { value: 6, letter: "S", label: "Sábado" },
-  { value: 0, letter: "D", label: "Domingo" },
-];
+type Row = { exerciseId: string; sets: string; reps: string; rest: string; note: string };
+type Draft = { name: string; weekdays: Weekday[]; rows: Row[] };
 
-const REST_OPTIONS: { value: string; label: string }[] = [
-  { value: "", label: "Sin descanso" },
-  { value: "30", label: "30 s" },
-  { value: "45", label: "45 s" },
-  { value: "60", label: "60 s" },
-  { value: "90", label: "90 s" },
-  { value: "120", label: "120 s" },
-];
+function toDraft(input: RoutineInput): Draft {
+  return {
+    name: input.name,
+    weekdays: input.weekdays,
+    rows: input.exercises.map((e) => ({
+      exerciseId: e.exerciseId,
+      sets: String(e.sets),
+      reps: e.reps,
+      rest: e.restSec === null ? "" : String(e.restSec),
+      note: e.note ?? "",
+    })),
+  };
+}
 
-type Item = { key: number; exerciseId: string; sets: number; reps: string; restSec: number | null; note: string };
+function toInput(d: Draft): RoutineInput {
+  return {
+    name: d.name.trim(),
+    weekdays: d.weekdays,
+    exercises: d.rows.map((r) => ({
+      exerciseId: r.exerciseId,
+      sets: Number(r.sets),
+      reps: r.reps.trim(),
+      restSec: r.rest.trim() === "" ? null : Number(r.rest),
+      note: r.note.trim() || null,
+    })),
+  };
+}
 
-const field = "min-h-11 w-full rounded-lg border border-edge bg-surface2 px-3 py-2 text-base text-ink placeholder:text-muted";
-const smallBtn =
-  "inline-flex h-11 min-w-11 items-center justify-center rounded-lg border border-edge bg-surface2 px-3 text-sm font-semibold hover:bg-white/10 disabled:opacity-40";
-
-let keySeq = 1;
+const newRow = (exerciseId: string): Row => ({ exerciseId, sets: "3", reps: "10", rest: "60", note: "" });
 
 export function RoutineEditorPage() {
-  const params = useSearchParams();
-  const clientId = params.get("cliente") ?? "";
-  const routineId = params.get("id");
-  const { trainer } = useRequiredTrainer();
-  if (!trainer) return null;
-  const data = getClient(trainer.id, clientId);
-  if (!data) {
-    return (
-      <div className="space-y-3">
-        <h1 className="text-2xl font-bold">Cliente no encontrado</h1>
-        <Link prefetch={false} href="/t/clientes/" className="inline-flex min-h-11 items-center font-semibold text-accent underline">
-          Volver a clientes
-        </Link>
-      </div>
-    );
+  const sp = useSearchParams();
+  const clienteId = sp.get("cliente");
+  const routineId = sp.get("id");
+  const favId = sp.get("favorita");
+  const { mounted, trainerId } = useTrainerId();
+  if (!mounted || !trainerId) return <Skeleton />;
+
+  let initial: Draft = { name: "", weekdays: [], rows: [] };
+  let starred = false;
+  let missing = false;
+  if (favId) {
+    const f = getFavorite(trainerId, favId);
+    if (f) {
+      initial = toDraft(f);
+      starred = true;
+    } else missing = true;
+  } else if (routineId) {
+    const r = getRoutineInput(trainerId, routineId);
+    if (r) {
+      initial = toDraft(r);
+      starred = isRoutineFavorite(trainerId, routineId);
+    } else missing = true;
+  }
+  const back = clienteId ? `/t/cliente/?id=${clienteId}` : "/t/favoritas/";
+  if (missing) {
+    return <MissingState title="No encontramos esa rutina" text="Puede que se haya eliminado." href={back} label="Volver" />;
   }
   return (
-    <RoutineEditor
-      key={`${clientId}-${routineId ?? "nueva"}`}
-      trainerId={trainer.id}
-      clientId={clientId}
-      clientName={data.client.name}
+    <EditorForm
+      key={`${favId}-${routineId}-${clienteId}`}
+      trainerId={trainerId}
+      initial={initial}
+      initialStar={starred}
+      clienteId={clienteId}
       routineId={routineId}
+      favId={favId}
+      back={back}
     />
   );
 }
 
-function RoutineEditor({
+function EditorForm({
   trainerId,
-  clientId,
-  clientName,
+  initial,
+  initialStar,
+  clienteId,
   routineId,
+  favId,
+  back,
 }: {
   trainerId: string;
-  clientId: string;
-  clientName: string;
+  initial: Draft;
+  initialStar: boolean;
+  clienteId: string | null;
   routineId: string | null;
+  favId: string | null;
+  back: string;
 }) {
   const router = useRouter();
-  const [initial] = useState(() => (routineId ? getRoutineInput(trainerId, routineId) : null));
-  const [name, setName] = useState(initial?.name ?? "");
-  const [days, setDays] = useState<Weekday[]>(initial?.weekdays ?? []);
-  const [items, setItems] = useState<Item[]>(() =>
-    (initial?.exercises ?? []).map((e) => ({
-      key: keySeq++,
-      exerciseId: e.exerciseId,
-      sets: e.sets,
-      reps: e.reps,
-      restSec: e.restSec,
-      note: e.note ?? "",
-    })),
-  );
-  const [sheet, setSheet] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [draft, setDraft] = useState<Draft>(initial);
+  const [star, setStar] = useState(initialStar);
+  const [picking, setPicking] = useState(false);
+  const isNew = !routineId && !favId;
+  const favoriteMode = Boolean(favId) || (!clienteId && !routineId);
 
-  const backHref = `/t/cliente/?id=${encodeURIComponent(clientId)}`;
-
-  if (routineId && !initial) {
-    return (
-      <div className="space-y-3">
-        <h1 className="text-2xl font-bold">Rutina no encontrada</h1>
-        <Link prefetch={false} href={backHref} className="inline-flex min-h-11 items-center font-semibold text-accent underline">
-          Volver al cliente
-        </Link>
-      </div>
-    );
-  }
-
-  const patch = (key: number, p: Partial<Item>) => setItems((l) => l.map((i) => (i.key === key ? { ...i, ...p } : i)));
-  const move = (idx: number, dir: -1 | 1) =>
-    setItems((l) => {
-      const j = idx + dir;
-      if (j < 0 || j >= l.length) return l;
-      const c = [...l];
-      [c[idx], c[j]] = [c[j], c[idx]];
-      return c;
-    });
-  const toggleDay = (d: Weekday) => setDays((l) => (l.includes(d) ? l.filter((x) => x !== d) : [...l, d]));
-  const addExercise = (ex: LibraryExercise) =>
-    setItems((l) => [...l, { key: keySeq++, exerciseId: ex.id, sets: 3, reps: "10", restSec: 60, note: "" }]);
+  const patchRow = (i: number, p: Partial<Row>) => setDraft((d) => ({ ...d, rows: d.rows.map((r, j) => (j === i ? { ...r, ...p } : r)) }));
+  const toggleDay = (day: Weekday) =>
+    setDraft((d) => ({ ...d, weekdays: d.weekdays.includes(day) ? d.weekdays.filter((x) => x !== day) : [...d.weekdays, day] }));
 
   function save() {
-    setError(null);
-    setSaving(true);
     try {
-      const input = {
-        name: name.trim(),
-        weekdays: days,
-        exercises: items.map((i) => ({
-          exerciseId: i.exerciseId,
-          sets: i.sets,
-          reps: i.reps.trim(),
-          restSec: i.restSec,
-          note: i.note.trim() || null,
-        })),
-      };
-      if (routineId) updateRoutine(trainerId, routineId, input);
-      else assignRoutine(trainerId, clientId, input);
-      showToast(routineId ? "Rutina actualizada" : `Rutina asignada a ${clientName}`);
-      router.push(backHref);
+      const input = toInput(draft);
+      if (favId) updateFavorite(trainerId, favId, input);
+      else if (!clienteId) createFavorite(trainerId, input);
+      else if (routineId) updateRoutine(trainerId, routineId, input, { favorite: star });
+      else assignRoutine(trainerId, clienteId, input, { favorite: star });
+      showToast("Rutina guardada");
+      router.push(back);
     } catch (e) {
-      setError(errorMessage(e));
-      setSaving(false);
+      showToast(errorMessage(e), "info");
     }
   }
 
+  const title = isNew ? (favoriteMode ? "Nueva favorita" : "Nueva rutina") : "Editar rutina";
+
   return (
-    <div className="space-y-6 pb-32">
-      <header>
-        <Link prefetch={false} href={backHref} className="inline-flex min-h-11 items-center text-sm font-semibold text-accent underline">
-          ← {clientName}
+    <>
+      <div className="flex h-14 items-center gap-2">
+        <Link prefetch={false} href={back} aria-label="Volver sin guardar" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-line bg-surface">
+          <IconArrowLeft className="h-[22px] w-[22px]" />
         </Link>
-        <h1 className="text-2xl font-bold">{routineId ? "Editar rutina" : "Asignar rutina"}</h1>
-        <p className="text-sm text-muted">Para {clientName}</p>
-      </header>
-
-      <label className="block">
-        <span className="mb-1 block text-sm font-semibold">Nombre de la rutina</span>
-        <input
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          maxLength={60}
-          placeholder="Ej.: Día A — Tren inferior"
-          className={field}
-        />
-      </label>
-
-      <fieldset>
-        <legend className="mb-1 text-sm font-semibold">Días</legend>
-        <div className="flex flex-wrap gap-2">
-          {DAYS.map((d) => (
-            <button
-              key={d.value}
-              type="button"
-              aria-pressed={days.includes(d.value)}
-              aria-label={d.label}
-              onClick={() => toggleDay(d.value)}
-              className={`h-11 w-11 rounded-full border text-sm font-bold ${
-                days.includes(d.value) ? "border-accent bg-accent text-bg" : "border-edge bg-surface2 text-ink"
-              }`}
-            >
-              {d.letter}
-            </button>
-          ))}
-        </div>
-      </fieldset>
-
-      <section aria-labelledby="sec-ejercicios" className="space-y-3">
-        <h2 id="sec-ejercicios" className="text-lg font-semibold">
-          Ejercicios
-        </h2>
-        {items.length === 0 && <p className="text-sm text-muted">Todavía no agregaste ejercicios.</p>}
-        <ul className="space-y-3">
-          {items.map((it, idx) => {
-            const lib = getLibraryExercise(it.exerciseId);
-            const title = lib?.nameEs ?? "Ejercicio";
-            return (
-              <li key={it.key} className="space-y-3 rounded-2xl border border-line bg-surface p-4">
-                <div className="flex items-center gap-3">
-                  {lib && (
-                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
-                      <MuscleIcon muscle={lib.muscle} category={lib.category} />
-                    </span>
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <p className="font-semibold">{title}</p>
-                    {lib && <p className="text-sm text-muted">{lib.muscle} · {lib.equipment}</p>}
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <span id={`sets-${it.key}`} className="mb-1 block text-sm text-muted">
-                      Series
-                    </span>
-                    <div className="flex items-center gap-2" role="group" aria-labelledby={`sets-${it.key}`}>
-                      <button
-                        type="button"
-                        className={smallBtn}
-                        aria-label={`Menos series de ${title}`}
-                        disabled={it.sets <= 1}
-                        onClick={() => patch(it.key, { sets: it.sets - 1 })}
-                      >
-                        −
-                      </button>
-                      <output aria-live="polite" className="w-6 text-center text-lg font-bold tabular-nums">
-                        {it.sets}
-                      </output>
-                      <button
-                        type="button"
-                        className={smallBtn}
-                        aria-label={`Más series de ${title}`}
-                        disabled={it.sets >= 10}
-                        onClick={() => patch(it.key, { sets: it.sets + 1 })}
-                      >
-                        +
-                      </button>
-                    </div>
-                  </div>
-                  <label className="block">
-                    <span className="mb-1 block text-sm text-muted">Repeticiones</span>
-                    <input
-                      value={it.reps}
-                      maxLength={12}
-                      onChange={(e) => patch(it.key, { reps: e.target.value })}
-                      placeholder="10 o 8-12"
-                      aria-label={`Repeticiones de ${title}`}
-                      className={field}
-                    />
-                  </label>
-                </div>
-                <label className="block">
-                  <span className="mb-1 block text-sm text-muted">Descanso</span>
-                  <select
-                    value={it.restSec === null ? "" : String(it.restSec)}
-                    onChange={(e) => patch(it.key, { restSec: e.target.value === "" ? null : Number(e.target.value) })}
-                    aria-label={`Descanso de ${title}`}
-                    className={field}
-                  >
-                    {REST_OPTIONS.map((o) => (
-                      <option key={o.value} value={o.value}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="block">
-                  <span className="mb-1 block text-sm text-muted">Nota (opcional)</span>
-                  <input
-                    value={it.note}
-                    maxLength={120}
-                    onChange={(e) => patch(it.key, { note: e.target.value })}
-                    aria-label={`Nota para ${title}`}
-                    className={field}
-                  />
-                </label>
-                <details>
-                  <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold text-accent">
-                    Video de {title}
-                  </summary>
-                  <div className="pt-2">
-                    <ExerciseVideoField trainerId={trainerId} exerciseId={it.exerciseId} exerciseName={title} />
-                  </div>
-                </details>
-                <div className="flex flex-wrap gap-2">
-                  <button type="button" className={smallBtn} disabled={idx === 0} aria-label={`Subir ${title}`} onClick={() => move(idx, -1)}>
-                    Subir
-                  </button>
-                  <button
-                    type="button"
-                    className={smallBtn}
-                    disabled={idx === items.length - 1}
-                    aria-label={`Bajar ${title}`}
-                    onClick={() => move(idx, 1)}
-                  >
-                    Bajar
-                  </button>
-                  <button
-                    type="button"
-                    className={`${smallBtn} border-neg/50 text-neg`}
-                    aria-label={`Quitar ${title}`}
-                    onClick={() => setItems((l) => l.filter((x) => x.key !== it.key))}
-                  >
-                    Quitar
-                  </button>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+        <h1 className="min-w-0 flex-1 truncate font-display text-xl font-semibold">{title}</h1>
         <button
           type="button"
-          onClick={() => setSheet(true)}
-          className="min-h-11 w-full rounded-lg border border-accent px-4 py-2 text-sm font-semibold text-accent hover:bg-accent/10"
+          disabled={favoriteMode}
+          onClick={() => setStar((s) => !s)}
+          aria-pressed={star}
+          aria-label={star ? "Es favorita" : "Marcar como favorita"}
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-line bg-surface"
         >
-          Agregar ejercicio
+          <IconStar className={`h-5 w-5 ${star || favoriteMode ? "fill-warn text-warn" : "text-muted"}`} />
         </button>
-      </section>
+      </div>
 
-      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur">
-        <div className="mx-auto w-full max-w-3xl space-y-2">
-          {error && (
-            <p role="alert" className="rounded-lg bg-neg/10 px-3 py-2 text-sm font-medium text-neg">
-              {error}
-            </p>
-          )}
-          <button
-            type="button"
-            onClick={save}
-            disabled={saving}
-            className="min-h-11 w-full rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-bg hover:bg-accent/90 disabled:opacity-60"
-          >
-            {saving ? "Un momento…" : routineId ? "Guardar cambios" : "Guardar y asignar"}
-          </button>
+      <div className="mt-2 flex flex-col gap-4">
+        <Field label="Nombre de la rutina">
+          {(id) => <input id={id} className={`${inputClass} font-semibold`} value={draft.name} onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))} placeholder="Tren superior A" />}
+        </Field>
+        <div>
+          <p className="mb-1.5 text-[13px] font-semibold text-muted">Días</p>
+          <div className="grid grid-cols-7 gap-1.5">
+            {WEEK_ORDER.map((d) => {
+              const on = draft.weekdays.includes(d);
+              return (
+                <button
+                  key={d}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => toggleDay(d)}
+                  className={`h-12 rounded-[14px] border-[1.5px] text-[13px] font-bold ${
+                    on ? "border-accent bg-accent text-on-accent" : "border-line2 bg-surface text-ink"
+                  }`}
+                >
+                  {WEEKDAY_SHORT[d]}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
-      {sheet && <LibrarySheet trainerId={trainerId} onAdd={addExercise} onClose={() => setSheet(false)} />}
-    </div>
+      <div className="mt-6 flex min-h-11 items-center justify-between">
+        <h2 className="font-display text-xl font-semibold">Ejercicios</h2>
+        <Button size="sm" onClick={() => setPicking(true)}>
+          <IconPlus className="h-4 w-4" /> Agregar
+        </Button>
+      </div>
+      {draft.rows.length === 0 && (
+        <p className="rounded-2xl border border-dashed border-line2 px-4 py-4 text-sm text-muted">Todavía no hay ejercicios. Tocá Agregar para abrir la biblioteca.</p>
+      )}
+      <div className="mt-2 flex flex-col gap-3">
+        {draft.rows.map((r, i) => {
+          const ex = getLibraryExercise(trainerId, r.exerciseId);
+          return (
+            <Card key={`${r.exerciseId}-${i}`} className="!p-4">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-base font-semibold leading-5">{ex?.nameEs ?? "Ejercicio"}</p>
+                  {ex && (
+                    <p className="text-[13px] text-accent-ink">
+                      {ex.muscle} · {ex.equipment}
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  aria-label={`Quitar ${ex?.nameEs ?? "ejercicio"}`}
+                  onClick={() => setDraft((d) => ({ ...d, rows: d.rows.filter((_, j) => j !== i) }))}
+                  className="-mr-2 -mt-2 flex h-11 w-11 shrink-0 items-center justify-center text-muted"
+                >
+                  <IconTrash className="h-5 w-5" />
+                </button>
+              </div>
+              <div className="mt-1 grid grid-cols-3 gap-2.5">
+                <Num label="Series" value={r.sets} onChange={(v) => patchRow(i, { sets: v })} mode="numeric" />
+                <Num label="Reps" value={r.reps} onChange={(v) => patchRow(i, { reps: v })} mode="text" />
+                <Num label="Descanso (s)" value={r.rest} onChange={(v) => patchRow(i, { rest: v })} mode="numeric" />
+              </div>
+              <div className="mt-2.5">
+                <Field label="Nota">
+                  {(id) => <input id={id} className={`${inputClass} h-12 bg-bg text-[15px]`} value={r.note} onChange={(e) => patchRow(i, { note: e.target.value })} />}
+                </Field>
+              </div>
+              {ex && (
+                <details className="mt-2.5">
+                  <summary className="flex h-11 cursor-pointer items-center text-[13px] font-semibold text-muted">Video del ejercicio</summary>
+                  <div className="pb-1 pt-1">
+                    <ExerciseVideoField trainerId={trainerId} exerciseId={ex.id} exerciseName={ex.nameEs} />
+                  </div>
+                </details>
+              )}
+            </Card>
+          );
+        })}
+      </div>
+      <div className="h-24" />
+      <FixedBar>
+        <Button full onClick={save}>
+          <IconCheck className="h-5 w-5" /> Guardar rutina
+        </Button>
+      </FixedBar>
+
+      {picking && (
+        <div data-theme="coach" className="fixed inset-0 z-40 overflow-y-auto bg-bg text-ink" role="dialog" aria-modal="true" aria-label="Biblioteca de ejercicios">
+          <div className="mx-auto w-full max-w-md px-5 pt-[max(1.25rem,env(safe-area-inset-top))]">
+            <ExerciseLibrary
+              trainerId={trainerId}
+              mode="pick"
+              onClose={() => setPicking(false)}
+              onConfirm={(ids) => {
+                setDraft((d) => ({ ...d, rows: [...d.rows, ...ids.map(newRow)] }));
+                setPicking(false);
+              }}
+            />
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+function Num({ label, value, onChange, mode }: { label: string; value: string; onChange: (v: string) => void; mode: "numeric" | "text" }) {
+  return (
+    <Field label={label}>
+      {(id) => (
+        <input
+          id={id}
+          inputMode={mode}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className={`${inputClass} h-[52px] bg-bg px-2 text-center font-display text-lg font-semibold`}
+        />
+      )}
+    </Field>
   );
 }

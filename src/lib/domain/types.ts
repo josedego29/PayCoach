@@ -380,7 +380,7 @@ export interface LibraryExercise {
   instructions: string[];
   /** Video (precargado o del coach), o null. */
   video: ExerciseVideo | null;
-  /** "biblioteca" = de las 104; "coach" = creado por el coach. */
+  /** "biblioteca" = de la biblioteca base; "coach" = creado por el coach. */
   source?: "biblioteca" | "coach";
 }
 

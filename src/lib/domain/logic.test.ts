@@ -2,220 +2,271 @@ import { describe, expect, it } from "vitest";
 import {
   addDays,
   addMonths,
-  automaticReminderFor,
   buildCsv,
-  clientStatus,
+  changePct,
   computeFees,
+  computeProgress,
   crDate,
+  crInstant,
+  crMinutes,
   csvField,
-  daysOverdue,
-  extendCoverage,
-  manualReminderKind,
+  deductedFor,
+  deductsOnNoShow,
+  diffDays,
+  evaluateStatus,
+  expiryFor,
+  firstName,
+  formatTime12,
+  hasStarted,
+  isValidMonth,
+  isValidTime,
+  joinList,
+  milestoneFor,
+  missedReason,
+  normalizeSinpePhone,
   normalizeSinpeReference,
   normalizeWhatsapp,
-  type ReminderContext,
-  changePct,
-  crMinutes,
-  nextSlotOccurrence,
-  previousMonthRange,
+  overlaps,
+  previousMonth,
   sessionEnd,
-  slotTiming,
+  timingsFor,
   weekdayOf,
 } from "@/lib/domain/logic";
-import type { Payment } from "@/lib/domain/types";
+import type { Payment, Session } from "@/lib/domain/types";
 
-const monthly = { kind: "monthly" as const, sessionCount: null };
-const sessions = { kind: "sessions" as const, sessionCount: 10 };
-const T = "2026-12-18";
+describe("fechas en Costa Rica (UTC−6, sin horario de verano)", () => {
+  it("crDate usa la zona America/Costa_Rica", () => {
+    expect(crDate(new Date("2026-12-21T05:59:00Z"))).toBe("2026-12-20");
+    expect(crDate(new Date("2026-12-21T06:00:00Z"))).toBe("2026-12-21");
+    expect(crDate("2026-07-01T05:00:00Z")).toBe("2026-06-30");
+  });
 
-describe("fechas", () => {
-  it("sumar un mes respeta fin de mes", () => {
+  it("crInstant y crMinutes son inversos", () => {
+    const at = crInstant("2026-12-21", "07:10");
+    expect(at.toISOString()).toBe("2026-12-21T13:10:00.000Z");
+    expect(crMinutes(at)).toBe(7 * 60 + 10);
+    expect(crDate(at)).toBe("2026-12-21");
+  });
+
+  it("addDays, addMonths (fin de mes), diffDays y weekdayOf", () => {
+    expect(addDays("2026-12-31", 1)).toBe("2027-01-01");
+    expect(addDays("2026-03-01", -1)).toBe("2026-02-28");
     expect(addMonths("2026-01-31", 1)).toBe("2026-02-28");
     expect(addMonths("2028-01-31", 1)).toBe("2028-02-29");
-    expect(addMonths("2026-12-15", 1)).toBe("2027-01-15");
-    expect(addMonths("2026-03-31", 1)).toBe("2026-04-30");
+    expect(addMonths("2026-12-21", -5)).toBe("2026-07-21");
+    expect(diffDays("2026-12-21", "2026-12-19")).toBe(2);
+    expect(diffDays("2026-12-19", "2026-12-21")).toBe(-2);
+    expect(weekdayOf("2026-12-21")).toBe(1); // lunes
+    expect(weekdayOf("2026-12-20")).toBe(0); // domingo
   });
-  it("addDays cruza meses", () => {
-    expect(addDays("2026-12-30", 3)).toBe("2027-01-02");
-    expect(addDays("2026-03-01", -1)).toBe("2026-02-28");
+
+  it("meses y horas válidos", () => {
+    expect(isValidMonth("2026-12")).toBe(true);
+    expect(isValidMonth("2026-13")).toBe(false);
+    expect(isValidMonth("26-12")).toBe(false);
+    expect(previousMonth("2026-01")).toBe("2025-12");
+    expect(isValidTime("07:10")).toBe(true);
+    expect(isValidTime("7:10")).toBe(false);
+    expect(isValidTime("24:00")).toBe(false);
   });
-  it("usa zona de Costa Rica (UTC-6)", () => {
-    expect(crDate(new Date("2026-12-18T03:00:00Z"))).toBe("2026-12-17");
-    expect(crDate("2026-12-18T07:00:00Z")).toBe("2026-12-18");
+
+  it("sessionEnd y formatTime12", () => {
+    expect(sessionEnd("06:00", 60)).toBe("07:00");
+    expect(sessionEnd("09:00", 45)).toBe("09:45");
+    expect(sessionEnd("17:30", 60)).toBe("18:30");
+    expect(formatTime12("06:00")).toBe("6:00 a. m.");
+    expect(formatTime12("17:30")).toBe("5:30 p. m.");
+    expect(formatTime12("12:05")).toBe("12:05 p. m.");
+    expect(formatTime12("00:30")).toBe("12:30 a. m.");
+  });
+
+  it("joinList y firstName", () => {
+    expect(joinList(["Lun"])).toBe("Lun");
+    expect(joinList(["Lun", "Jue"])).toBe("Lun y Jue");
+    expect(joinList(["Lun", "Mar", "Jue"])).toBe("Lun, Mar y Jue");
+    expect(firstName("José Pablo Vargas")).toBe("José");
   });
 });
 
-describe("estado del cliente", () => {
-  const status = (paidThrough: string | null) => clientStatus({ paidThrough, sessionsRemaining: null }, monthly, T);
-  it("mensual en los bordes", () => {
-    expect(status(null)).toBe("vencido");
-    expect(status(addDays(T, -1))).toBe("vencido");
-    expect(status(T)).toBe("por_vencer"); // 0 días
-    expect(status(addDays(T, 3))).toBe("por_vencer"); // 3 días
-    expect(status(addDays(T, 4))).toBe("al_dia"); // 4 días
+describe("paquetes: progreso, vigencia y estado", () => {
+  const ses = (attendance: Session["attendance"], deducted = false) => ({ attendance, deducted });
+
+  it("computeProgress: usadas = asistidas + faltas que descuentan", () => {
+    const p = computeProgress(
+      { sessions: 8, extraSessions: 0 },
+      [ses("asistio"), ses("asistio"), ses("no_asistio", true), ses("no_asistio", false), ses("sin_marcar"), ses("sin_marcar")],
+    );
+    expect(p).toEqual({ total: 8, attended: 2, used: 3, remaining: 5, booked: 2, toBook: 3, streak: 2 });
   });
-  it("sesiones", () => {
-    const s = (n: number) => clientStatus({ paidThrough: null, sessionsRemaining: n }, sessions, T);
-    expect(s(0)).toBe("vencido");
-    expect(s(1)).toBe("por_vencer");
-    expect(s(2)).toBe("al_dia");
+
+  it("incluye extras y nunca es negativo", () => {
+    const p = computeProgress({ sessions: 2, extraSessions: 1 }, [ses("asistio"), ses("asistio"), ses("asistio"), ses("asistio")]);
+    expect(p.total).toBe(3);
+    expect(p.remaining).toBe(0);
+    expect(p.toBook).toBe(0);
   });
-  it("días de atraso", () => {
-    const c = (paidThrough: string | null) => ({ paidThrough, createdAt: "2026-12-10T12:00:00Z" });
-    expect(daysOverdue(c(addDays(T, -4)), monthly, T)).toBe(4);
-    expect(daysOverdue(c(addDays(T, 2)), monthly, T)).toBe(-2);
-    expect(daysOverdue(c(null), sessions, T)).toBeNull();
+
+  it("expiryFor: inicio + semanas × 7 − 1", () => {
+    expect(expiryFor("2026-12-01", 4)).toBe("2026-12-28");
+    expect(expiryFor("2026-12-21", 8)).toBe("2027-02-14");
+  });
+
+  const today = "2026-12-21";
+  const status = (expiresOn: string | null, remaining: number, awaitingSinpe = false) =>
+    evaluateStatus({
+      pkg: expiresOn ? { expiresOn } : null,
+      progress: expiresOn ? { remaining } : null,
+      awaitingSinpe,
+      today,
+    });
+
+  it("al día", () => {
+    expect(status("2026-12-31", 5)).toEqual({ status: "al_dia", detail: "Al día" });
+    expect(status("2026-12-24", 2)).toEqual({ status: "al_dia", detail: "Al día" }); // vence en 3 > DUE_SOON_DAYS
+  });
+
+  it("pendiente: vence pronto", () => {
+    expect(status("2026-12-22", 5)).toEqual({ status: "pendiente", detail: "Vence mañana" });
+    expect(status("2026-12-23", 5)).toEqual({ status: "pendiente", detail: "Vence en 2 días" });
+    expect(status("2026-12-21", 5)).toEqual({ status: "pendiente", detail: "Vence hoy" });
+  });
+
+  it("pendiente: le queda 1 sesión", () => {
+    expect(status("2026-12-31", 1)).toEqual({ status: "pendiente", detail: "Le queda 1 sesión" });
+  });
+
+  it("la fecha de vencimiento gana sobre 'le queda 1'", () => {
+    expect(status("2026-12-22", 1).detail).toBe("Vence mañana");
+  });
+
+  it("pendiente: SINPE por confirmar gana sobre todo", () => {
+    expect(status("2026-12-10", 0, true)).toEqual({ status: "pendiente", detail: "SINPE por confirmar" });
+    expect(evaluateStatus({ pkg: null, progress: null, awaitingSinpe: true, today }).detail).toBe("SINPE por confirmar");
+  });
+
+  it("vencido: venció, se terminó o no tiene paquete", () => {
+    expect(status("2026-12-19", 3)).toEqual({ status: "vencido", detail: "Vencido hace 2 días" });
+    expect(status("2026-12-20", 3)).toEqual({ status: "vencido", detail: "Vencido hace 1 día" });
+    expect(status("2026-12-31", 0)).toEqual({ status: "vencido", detail: "Terminó su paquete" });
+    expect(status(null, 0)).toEqual({ status: "vencido", detail: "Sin paquete" });
+  });
+
+  it("ajuste de descuento: el del cliente gana; si no tiene, el del coach", () => {
+    expect(deductsOnNoShow(null, true)).toBe(true);
+    expect(deductsOnNoShow(null, false)).toBe(false);
+    expect(deductsOnNoShow(false, true)).toBe(false);
+    expect(deductsOnNoShow(true, false)).toBe(true);
+    expect(deductedFor("no_asistio", true)).toBe(true);
+    expect(deductedFor("asistio", true)).toBe(false);
+    expect(deductedFor("sin_marcar", true)).toBe(false);
   });
 });
 
-describe("extensión de cobertura", () => {
-  it("al día: extiende desde su fecha", () => {
-    const r = extendCoverage({ paidThrough: "2026-12-25", sessionsRemaining: null }, monthly, T);
-    expect(r.paidThrough).toBe("2027-01-25");
+describe("mensajes: hitos y faltas", () => {
+  it("felicitación a la mitad, a múltiplos de 3 y al completar", () => {
+    expect(milestoneFor(4, 8)).toMatchObject({ kind: "felicitacion", context: "half", reason: "Completó 4 de 8 sesiones" });
+    expect(milestoneFor(5, 10)?.context).toBe("half");
+    expect(milestoneFor(6, 12)?.context).toBe("half"); // la mitad gana sobre el múltiplo de 3
+    expect(milestoneFor(3, 8)?.context).toBe("multiple");
+    expect(milestoneFor(9, 12)?.context).toBe("multiple");
+    expect(milestoneFor(8, 8)).toMatchObject({ context: "complete", reason: "Completó 8 de 8 sesiones" });
+    expect(milestoneFor(3, 3)?.context).toBe("complete");
   });
-  it("vencido: cubre desde hoy", () => {
-    const r = extendCoverage({ paidThrough: "2026-12-01", sessionsRemaining: null }, monthly, T);
-    expect(r.paidThrough).toBe("2027-01-17");
-    expect(extendCoverage({ paidThrough: null, sessionsRemaining: null }, monthly, T).paidThrough).toBe("2027-01-17");
+
+  it("sin hito en el resto de los casos", () => {
+    for (const n of [0, 1, 2, 5, 7]) expect(milestoneFor(n, 8)).toBeNull();
+    expect(milestoneFor(0, 0)).toBeNull();
   });
-  it("sesiones suma el paquete", () => {
-    expect(extendCoverage({ paidThrough: null, sessionsRemaining: 1 }, sessions, T).sessionsRemaining).toBe(11);
+
+  it("recordatorio por falta: ayer, antes de ayer o hace más de 2 días", () => {
+    const today = "2026-12-21";
+    expect(missedReason("2026-12-20", today)).toEqual({ reason: "Faltó a su sesión de ayer", context: "ayer" });
+    expect(missedReason("2026-12-19", today)).toEqual({ reason: "Faltó el sábado", context: "otro" });
+    expect(missedReason("2026-12-21", today)?.reason).toBe("Faltó a su sesión de hoy");
+    expect(missedReason("2026-12-18", today)).toBeNull();
+    expect(missedReason("2026-12-22", today)).toBeNull();
   });
 });
 
-describe("recordatorios", () => {
-  const ctx = (paidThrough: string | null, extra: Partial<ReminderContext> = {}): ReminderContext => ({
-    today: T,
-    plan: monthly,
-    client: { paidThrough, sessionsRemaining: null, createdAt: "2026-10-01T12:00:00Z" },
-    periodReminders: [],
-    sentToday: false,
-    ...extra,
+describe("agenda y horarios", () => {
+  const s = (id: string, date: string, start: string, durationMin = 60) => ({ id, date, start, durationMin });
+
+  it("hasStarted usa la hora de Costa Rica", () => {
+    const sess = s("a", "2026-12-21", "07:30");
+    expect(hasStarted(sess, crInstant("2026-12-21", "07:29"))).toBe(false);
+    expect(hasStarted(sess, crInstant("2026-12-21", "07:30"))).toBe(true);
   });
-  it("calendario mensual", () => {
-    expect(automaticReminderFor(ctx(addDays(T, 3)))).toBe("upcoming");
-    expect(automaticReminderFor(ctx(addDays(T, 4)))).toBeNull();
-    expect(automaticReminderFor(ctx(T))).toBe("due_today");
-    expect(automaticReminderFor(ctx(addDays(T, -1)))).toBe("overdue");
-    expect(automaticReminderFor(ctx(addDays(T, -2)))).toBeNull();
-    expect(automaticReminderFor(ctx(addDays(T, -3)))).toBe("overdue");
-    expect(automaticReminderFor(ctx(addDays(T, -7)))).toBe("overdue");
-    expect(automaticReminderFor(ctx(addDays(T, -8)))).toBeNull();
+
+  it("timingsFor: past, now, next y later", () => {
+    const list = [s("1", "2026-12-21", "06:00"), s("2", "2026-12-21", "07:30"), s("3", "2026-12-21", "09:00", 45), s("4", "2026-12-21", "17:30"), s("5", "2026-12-22", "06:00")];
+    const at = (t: string) => Object.fromEntries(timingsFor(list, crInstant("2026-12-21", t)));
+    expect(at("05:00")).toEqual({ 1: "next", 2: "later", 3: "later", 4: "later", 5: "later" });
+    expect(at("06:30")).toEqual({ 1: "now", 2: "next", 3: "later", 4: "later", 5: "later" });
+    expect(at("07:00")).toEqual({ 1: "past", 2: "next", 3: "later", 4: "later", 5: "later" }); // el fin es exclusivo
+    expect(at("10:00")).toEqual({ 1: "past", 2: "past", 3: "past", 4: "next", 5: "later" });
+    expect(at("20:00")).toEqual({ 1: "past", 2: "past", 3: "past", 4: "past", 5: "next" });
   });
-  it("sesiones: aviso con 1 restante", () => {
-    const c = ctx(null, { plan: sessions, client: { paidThrough: null, sessionsRemaining: 1, createdAt: "2026-10-01T00:00:00Z" } });
-    expect(automaticReminderFor(c)).toBe("upcoming");
-    expect(automaticReminderFor({ ...c, periodReminders: [{ kind: "upcoming", sentOn: T, automatic: true }], sentToday: false })).toBeNull();
-  });
-  it("máximo uno por día", () => {
-    expect(automaticReminderFor(ctx(T, { sentToday: true }))).toBeNull();
-  });
-  it("máximo 3 automáticos por periodo (los manuales no cuentan)", () => {
-    const auto = (kind: "upcoming" | "due_today" | "overdue") => ({ kind, sentOn: "2026-12-01", automatic: true });
-    const three = [auto("upcoming"), auto("due_today"), auto("overdue")];
-    expect(automaticReminderFor(ctx(addDays(T, -7), { periodReminders: three }))).toBeNull();
-    expect(automaticReminderFor(ctx(addDays(T, -7), { periodReminders: three.slice(0, 2) }))).toBe("overdue");
-    const manuals = three.map((r) => ({ ...r, automatic: false }));
-    expect(automaticReminderFor(ctx(addDays(T, -7), { periodReminders: manuals }))).toBe("overdue");
-  });
-  it("manual: al día no aplica", () => {
-    const base = { today: T, plan: monthly };
-    const c = (p: string) => ({ paidThrough: p, sessionsRemaining: null, createdAt: "2026-10-01T00:00:00Z" });
-    expect(manualReminderKind({ ...base, client: c(addDays(T, 10)) })).toBeNull();
-    expect(manualReminderKind({ ...base, client: c(T) })).toBe("due_today");
-    expect(manualReminderKind({ ...base, client: c(addDays(T, 2)) })).toBe("upcoming");
-    expect(manualReminderKind({ ...base, client: c(addDays(T, -5)) })).toBe("overdue");
+
+  it("overlaps detecta sesiones que se pisan", () => {
+    expect(overlaps({ start: "09:00", durationMin: 45 }, { start: "09:30", durationMin: 60 })).toBe(true);
+    expect(overlaps({ start: "09:00", durationMin: 60 }, { start: "10:00", durationMin: 60 })).toBe(false);
+    expect(overlaps({ start: "09:00", durationMin: 45 }, { start: "10:30", durationMin: 60 })).toBe(false);
   });
 });
 
-describe("WhatsApp y SINPE", () => {
-  it("normaliza WhatsApp CR", () => {
+describe("teléfonos, SINPE y comisiones", () => {
+  it("normalizeWhatsapp", () => {
     expect(normalizeWhatsapp("8888-7777")).toBe("+50688887777");
-    expect(normalizeWhatsapp("88887777")).toBe("+50688887777");
     expect(normalizeWhatsapp("+506 8888 7777")).toBe("+50688887777");
-    expect(normalizeWhatsapp("506-8888-7777")).toBe("+50688887777");
-    expect(normalizeWhatsapp("1234567")).toBeNull();
-    expect(normalizeWhatsapp("+5218888777777")).toBeNull();
-    expect(normalizeWhatsapp("abcdefgh")).toBeNull();
-    expect(normalizeWhatsapp("")).toBeNull();
+    expect(normalizeWhatsapp("50688887777")).toBe("+50688887777");
+    expect(normalizeWhatsapp("1234")).toBeNull();
+    expect(normalizeWhatsapp("18887777")).toBeNull();
+    expect(normalizeWhatsapp("abc")).toBeNull();
   });
-  it("valida referencia SINPE", () => {
+
+  it("normalizeSinpePhone y normalizeSinpeReference", () => {
+    expect(normalizeSinpePhone("88887777")).toBe("8888-7777");
+    expect(normalizeSinpePhone("8888-7777")).toBe("8888-7777");
+    expect(normalizeSinpePhone("888")).toBeNull();
     expect(normalizeSinpeReference(" ABC123 ")).toBe("ABC123");
     expect(normalizeSinpeReference("12345")).toBeNull();
-    expect(normalizeSinpeReference("a".repeat(31))).toBeNull();
-    expect(normalizeSinpeReference("abc-123")).toBeNull();
+    expect(normalizeSinpeReference("AB 12345")).toBeNull();
+    expect(normalizeSinpeReference("A".repeat(31))).toBeNull();
+    expect(normalizeSinpeReference("A".repeat(30))).not.toBeNull();
   });
-});
 
-describe("comisiones", () => {
-  it("redondea a colones y el neto cuadra", () => {
-    expect(computeFees(35000)).toEqual({ gatewayFeeCRC: 1225, platformFeeCRC: 350, netToTrainerCRC: 33425 });
-    const f = computeFees(12345);
-    expect(f.gatewayFeeCRC).toBe(Math.round(12345 * 0.035));
-    expect(Number.isInteger(f.platformFeeCRC)).toBe(true);
-    expect(f.netToTrainerCRC).toBe(12345 - f.gatewayFeeCRC - f.platformFeeCRC);
+  it("computeFees (3,5% + 1%) y changePct entero", () => {
+    expect(computeFees(45_000)).toEqual({ gatewayFeeCRC: 1575, platformFeeCRC: 450, netToTrainerCRC: 42_975 });
+    expect(changePct(310_000, 237_500)).toBe(31);
+    expect(changePct(100, 200)).toBe(-50);
+    expect(changePct(100, 0)).toBeNull();
   });
 });
 
 describe("CSV", () => {
-  it("escapa comas, comillas y fórmulas", () => {
-    expect(csvField('Pérez, "Juan"')).toBe('"Pérez, ""Juan"""');
-    expect(csvField("=HYPERLINK(1)")).toBe("'=HYPERLINK(1)");
-    expect(csvField(35000)).toBe("35000");
+  it("csvField escapa y neutraliza fórmulas", () => {
+    expect(csvField("hola")).toBe("hola");
+    expect(csvField('a,"b"')).toBe('"a,""b"""');
+    expect(csvField("=SUMA(A1)")).toBe("'=SUMA(A1)");
+    expect(csvField(-5)).toBe("-5");
   });
-  it("arma encabezado y filas", () => {
+
+  it("buildCsv incluye la columna Tipo", () => {
     const payment: Payment = {
-      id: "p1", trainerId: "t", clientId: "c", amountCRC: 35000, method: "card", status: "paid",
-      reference: "ch_1", fees: computeFees(35000), createdAt: "2026-12-10T18:00:00Z", confirmedAt: "2026-12-10T18:00:00Z",
+      id: "p1",
+      trainerId: "t",
+      clientId: "c",
+      kind: "sesion_extra",
+      amountCRC: 12_000,
+      method: "card",
+      status: "paid",
+      reference: "ch_1",
+      fees: computeFees(12_000),
+      createdAt: "2026-12-21T18:00:00.000Z",
+      confirmedAt: "2026-12-21T18:00:00.000Z",
     };
-    const csv = buildCsv([{ payment, clientName: 'Ana, "la" Rojas' }]);
-    const [header, row] = csv.split("\r\n");
-    expect(header).toBe("Fecha,Cliente,Monto (CRC),Método,Referencia,Comisión pasarela (CRC),Comisión plataforma (CRC),Neto (CRC)");
-    expect(row).toBe('2026-12-10,"Ana, ""la"" Rojas",35000,Tarjeta,ch_1,1225,350,33425');
-  });
-});
-
-describe("v3: horas, timing y tendencia", () => {
-  it("weekdayOf y crMinutes usan hora de Costa Rica", () => {
-    expect(weekdayOf("2026-12-19")).toBe(6);
-    expect(weekdayOf("2026-12-20")).toBe(0);
-    expect(crMinutes(new Date("2026-12-19T12:30:00Z"))).toBe(6 * 60 + 30);
-    // 03:00 UTC sigue siendo la noche anterior en CR
-    expect(crMinutes(new Date("2026-12-19T03:00:00Z"))).toBe(21 * 60);
-  });
-
-  it("sessionEnd suma la duración", () => {
-    expect(sessionEnd("05:30", 60)).toBe("06:30");
-    expect(sessionEnd("18:45", 75)).toBe("20:00");
-  });
-
-  it("slotTiming: past / now / upcoming", () => {
-    expect(slotTiming("10:00", 60, 9 * 60 + 59)).toBe("upcoming");
-    expect(slotTiming("10:00", 60, 10 * 60)).toBe("now");
-    expect(slotTiming("10:00", 60, 10 * 60 + 59)).toBe("now");
-    expect(slotTiming("10:00", 60, 11 * 60)).toBe("past");
-  });
-
-  it("changePct: redondea a 1 decimal y null si el anterior es 0", () => {
-    expect(changePct(120, 100)).toBe(20);
-    expect(changePct(80, 100)).toBe(-20);
-    expect(changePct(1, 3)).toBe(-66.7);
-    expect(changePct(100, 0)).toBeNull();
-  });
-
-  it("previousMonthRange acota al último día del mes anterior", () => {
-    expect(previousMonthRange("2026-12-19")).toEqual({ from: "2026-11-01", to: "2026-11-19" });
-    expect(previousMonthRange("2026-03-30")).toEqual({ from: "2026-02-01", to: "2026-02-28" });
-    expect(previousMonthRange("2026-01-05")).toEqual({ from: "2025-12-01", to: "2025-12-05" });
-  });
-
-  it("nextSlotOccurrence: hoy si falta, si no el siguiente", () => {
-    const slots = [
-      { weekday: 6 as const, start: "08:00", location: "A" },
-      { weekday: 1 as const, start: "07:00", location: "B" },
-    ];
-    expect(nextSlotOccurrence(slots, "2026-12-19", 7 * 60)).toEqual({ date: "2026-12-19", start: "08:00", location: "A" });
-    expect(nextSlotOccurrence(slots, "2026-12-19", 8 * 60)).toEqual({ date: "2026-12-21", start: "07:00", location: "B" });
-    expect(nextSlotOccurrence([], "2026-12-19", 0)).toBeNull();
+    const lines = buildCsv([{ payment, clientName: "Valeria Mora" }]).trim().split("\r\n");
+    expect(lines[0]).toBe("Fecha,Cliente,Tipo,Monto (CRC),Método,Referencia,Comisión pasarela (CRC),Comisión plataforma (CRC),Neto (CRC)");
+    expect(lines[1]).toBe("2026-12-21,Valeria Mora,Sesión extra,12000,Tarjeta,ch_1,420,120,11460");
   });
 });

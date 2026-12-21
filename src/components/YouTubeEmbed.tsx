@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { ExerciseVideo } from "@/lib/domain/types";
 import { youTubeEmbedUrl } from "@/lib/format";
+import { IconPlay } from "./icons";
 
 /**
  * Video de YouTube con el reproductor oficial. El iframe se crea solo al tocar "Ver video"
@@ -43,10 +44,10 @@ export function YouTubeEmbed({ video, exerciseName }: { video: ExerciseVideo; ex
         type="button"
         onClick={play}
         aria-label={`Ver video de ${exerciseName}, canal ${video.channel}`}
-        className="flex min-h-11 w-full items-center gap-3 rounded-xl border border-edge bg-surface2 px-4 py-3 text-left hover:bg-white/10"
+        className="flex min-h-11 w-full items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-left hover:bg-surface2"
       >
-        <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-bg">
-          ▶
+        <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent">
+          <IconPlay className="h-4 w-4" />
         </span>
         <span className="min-w-0">
           <span className="block text-sm font-semibold">Ver video</span>
