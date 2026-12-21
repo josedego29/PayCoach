@@ -150,7 +150,7 @@ describe("semilla (relativa a hoy, estados que salen de las reglas)", () => {
   it("Valeria: tarjeta ••4417, mensaje reciente del coach, rutinas y favoritas", () => {
     const home = svc.getClientHome(tokenOf("Valeria"))!;
     expect(home.client).toMatchObject({ goal: "Bajar grasa", cardLast4: "4417" });
-    expect(home.latestMessage).toMatchObject({ kind: "felicitacion", text: "¡5 seguidas, Valeria! Así se hace.", liked: false });
+    expect(home.latestMessage).toMatchObject({ kind: "felicitacion", text: "¡5 seguidas, Valeria! Estoy muy orgulloso de vos, seguí así.", liked: false });
     expect(home.coachName).toBe("Andrés Mora");
 
     const routines = svc.listMyRoutines(tokenOf("Valeria"));
@@ -171,16 +171,18 @@ describe("semilla (relativa a hoy, estados que salen de las reglas)", () => {
     expect(favs[3].exercises).toHaveLength(5);
   });
 
-  it("medidas de Valeria jul→dic con los valores del diseño", () => {
+  it("medidas de Valeria jul→dic: peso, % de grasa y masa muscular", () => {
     const series = svc.listMeasureSeries(tokenOf("Valeria"));
-    expect(series.map((s) => s.key)).toEqual(["peso", "cintura", "pecho", "brazo", "muslo"]);
+    expect(series.map((s) => [s.key, s.label, s.unit])).toEqual([
+      ["peso", "Peso", "kg"],
+      ["grasa", "% de grasa", "%"],
+      ["musculo", "Masa muscular", "kg"],
+    ]);
     const ends = Object.fromEntries(series.map((s) => [s.key, [s.points[0].value, s.points[s.points.length - 1].value]]));
-    expect(ends).toEqual({ peso: [78.9, 72.4], cintura: [88, 81], pecho: [96, 98], brazo: [32.5, 34.5], muslo: [56, 57] });
+    expect(ends).toEqual({ peso: [78.9, 72.4], grasa: [31.5, 27.2], musculo: [28.1, 29.4] });
     for (const s of series) {
       expect(s.points.map((p) => p.month)).toEqual(["2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12"]);
     }
-    expect(series[0]).toMatchObject({ label: "Peso", unit: "kg" });
-    expect(series[1]).toMatchObject({ label: "Cintura", unit: "cm" });
   });
 
   it("paquetes a la venta y precio de sesión extra", () => {
@@ -768,8 +770,8 @@ describe("mensajes del coach", () => {
       expect(t.text).toContain("{nombre}");
       expect(t.trainerId).toBeNull();
     }
-    expect(fel.map((t) => t.text)).toContain("¡Ya pasaste la mitad del paquete, {nombre}! Seguí así, vas muy bien.");
-    expect(rec.map((t) => t.text)).toContain("Te extrañamos ayer, {nombre}. ¿Agendamos otra sesión esta semana?");
+    expect(fel.map((t) => t.text)).toContain("¡Ya pasaste la mitad del paquete, {nombre}! Estoy muy orgulloso de vos, seguí así.");
+    expect(rec.map((t) => t.text)).toContain("Te extrañé ayer, {nombre}. ¿Agendamos otra sesión esta semana?");
     expect(svc.listMessageTemplates(T)).toHaveLength(fel.length + rec.length);
     expect(Object.keys(fel[0]).sort()).toEqual(["id", "kind", "text", "trainerId"]);
   });
@@ -782,7 +784,7 @@ describe("mensajes del coach", () => {
       ["Mariana Solís", "recordatorio", "Faltó a su sesión de ayer"],
     ]);
     const mariana = s[2];
-    expect(mariana.text).toBe("Te extrañamos ayer, Mariana. ¿Agendamos otra sesión esta semana?");
+    expect(mariana.text).toBe("Te extrañé ayer, Mariana. ¿Agendamos otra sesión esta semana?");
     expect(mariana.id).toBe(`${named("Mariana").client.id}:Faltó a su sesión de ayer`);
     expect(s.every((x) => x.sent === null && !x.text.includes("{nombre}"))).toBe(true);
   });
@@ -795,7 +797,7 @@ describe("mensajes del coach", () => {
     svc.markAttendance(T, svc.listTodayAgenda(T)[1].session.id, "asistio");
     const sug = svc.listMessageSuggestions(T).find((x) => x.clientId === daniel.id)!;
     expect(sug.reason).toBe("Completó 6 de 12 sesiones");
-    expect(sug.text).toBe("¡Ya pasaste la mitad del paquete, Daniel! Seguí así, vas muy bien.");
+    expect(sug.text).toBe("¡Ya pasaste la mitad del paquete, Daniel! Estoy muy orgulloso de vos, seguí así.");
   });
 
   it("felicitación cada 3 sesiones y el recordatorio desaparece si ya volvió", () => {
@@ -896,7 +898,7 @@ describe("notificaciones del coach", () => {
       clientName: "Esteban Rojas",
       amountCRC: 45_000,
       detail: "Venció hace 2 días. Ya recibió los avisos de cobro.",
-      whatsappText: "Hola Esteban, tu paquete venció. Podés renovarlo desde la app.",
+      whatsappText: null, // en Free no hay aviso automático por WhatsApp
     });
     const fin = byKind("por_terminar");
     expect(fin).toHaveLength(1);
@@ -1172,6 +1174,7 @@ describe("rutinas, favoritas y biblioteca", () => {
   });
 
   it("crear un ejercicio propio: id custom_, source coach, entra a filtros y a rutinas", () => {
+    svc.setPro(T, true);
     const e = svc.createExercise(T, { nameEs: "  Remo con banda  ", muscle: "Espalda", equipment: "Banda elástica", instructions: ["Agarrá la banda.", "  ", "Jalá hacia el pecho."], youtubeUrl: null });
     expect(e.id).toMatch(/^custom_/);
     expect(e).toMatchObject({ nameEs: "Remo con banda", source: "coach", muscle: "Espalda", equipment: "Banda elástica", video: null });
@@ -1188,6 +1191,7 @@ describe("rutinas, favoritas y biblioteca", () => {
   });
 
   it("crear ejercicio valida y acepta un link de YouTube", () => {
+    svc.setPro(T, true);
     const base = { nameEs: "Prueba", muscle: "Pecho" as const, equipment: "Barra", instructions: ["Paso 1"], youtubeUrl: null };
     expect(() => svc.createExercise(T, { ...base, nameEs: "A" })).toThrow(/nombre/);
     expect(() => svc.createExercise(T, { ...base, nameEs: "x".repeat(61) })).toThrow(/nombre/);
@@ -1281,7 +1285,7 @@ describe("semilla relativa a la fecha del dispositivo", () => {
   });
 });
 
-describe("persistencia en localStorage (flexivo-demo-v6)", () => {
+describe("persistencia en localStorage (flexivo-demo-v7)", () => {
   function fakeStorage(initial: Record<string, string> = {}) {
     const data = new Map(Object.entries(initial));
     return {
@@ -1307,24 +1311,24 @@ describe("persistencia en localStorage (flexivo-demo-v6)", () => {
     first.setDemoTime("07:10");
     const tokenDaniel = first.listClients(first.getDemoTrainerId()).find((c) => c.client.name.startsWith("Daniel"))!.client.accessToken;
     first.setActiveClientToken(tokenDaniel);
-    const saved = JSON.parse(storage.data.get("flexivo-demo-v6")!);
-    expect(saved.v).toBe(6);
+    const saved = JSON.parse(storage.data.get("flexivo-demo-v7")!);
+    expect(saved.v).toBe(7);
     expect(Array.isArray(saved.state.processedEvents)).toBe(true);
-    expect([...storage.data.keys()]).toEqual(["flexivo-demo-v6"]);
+    expect([...storage.data.keys()]).toEqual(["flexivo-demo-v7"]);
 
     const second = await loadFresh(storage);
     expect(second.today()).toBe("2026-12-24");
     expect(second.getDemoTime()).toBe("07:10");
     expect(second.getActiveClientToken()).toBe(tokenDaniel);
     second.resetDemo();
-    expect(JSON.parse(storage.data.get("flexivo-demo-v6")!).state.clockOffsetDays).toBe(0);
+    expect(JSON.parse(storage.data.get("flexivo-demo-v7")!).state.clockOffsetDays).toBe(0);
   });
 
   it("los eventos de webhook ya procesados sobreviven a la recarga (idempotencia)", async () => {
     const storage = fakeStorage();
     const first = await loadFresh(storage);
     await first.buyPackage(first.listDemoClients().find((c) => c.name.startsWith("Esteban"))!.accessToken, "offer_8", "card");
-    const saved = JSON.parse(storage.data.get("flexivo-demo-v6")!);
+    const saved = JSON.parse(storage.data.get("flexivo-demo-v7")!);
     expect(saved.state.processedEvents).toHaveLength(1);
     const second = await loadFresh(storage);
     expect(second.listPayments(second.getDemoTrainerId()).filter((p) => p.status === "paid" && p.method === "card" && p.createdAt >= NOW.toISOString())).toHaveLength(1);
@@ -1334,8 +1338,8 @@ describe("persistencia en localStorage (flexivo-demo-v6)", () => {
     const old = fakeStorage({ "paycoach-demo-v4": JSON.stringify({ v: 4, state: {} }) });
     const a = await loadFresh(old);
     expect(a.listClients(a.getDemoTrainerId())).toHaveLength(8);
-    for (const raw of ["{no es json", JSON.stringify({ v: 5, state: {} }), JSON.stringify({ v: 6, state: { clients: [] } }), "null"]) {
-      const b = await loadFresh(fakeStorage({ "flexivo-demo-v6": raw }));
+    for (const raw of ["{no es json", JSON.stringify({ v: 6, state: {} }), JSON.stringify({ v: 7, state: { clients: [] } }), "null"]) {
+      const b = await loadFresh(fakeStorage({ "flexivo-demo-v7": raw }));
       expect(b.listClients(b.getDemoTrainerId())).toHaveLength(8);
     }
   });

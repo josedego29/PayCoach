@@ -13,14 +13,16 @@ import { FixedBar, MissingState } from "@/components/Section";
 import { showToast } from "@/components/toast";
 import { Skeleton, useTrainerId } from "@/components/useDemo";
 import { WEEK_ORDER, WEEKDAY_SHORT } from "@/components/dates";
-import type { RoutineInput, Weekday } from "@/lib/domain/types";
+import { FREE_FAVORITES_LIMIT, type RoutineInput, type Weekday } from "@/lib/domain/types";
 import {
   assignRoutine,
   createFavorite,
   getFavorite,
   getLibraryExercise,
   getRoutineInput,
+  isPro,
   isRoutineFavorite,
+  listFavorites,
   updateFavorite,
   updateRoutine,
 } from "@/lib/services";
@@ -83,7 +85,7 @@ export function RoutineEditorPage() {
       starred = isRoutineFavorite(trainerId, routineId);
     } else missing = true;
   }
-  const back = clienteId ? `/t/cliente/?id=${clienteId}` : "/t/favoritas/";
+  const back = clienteId ? `/t/cliente/?id=${clienteId}` : "/t/rutinas/";
   if (missing) {
     return <MissingState title="No encontramos esa rutina" text="Puede que se haya eliminado." href={back} label="Volver" />;
   }
@@ -136,14 +138,14 @@ function EditorForm({
       else if (!clienteId) createFavorite(trainerId, input);
       else if (routineId) updateRoutine(trainerId, routineId, input, { favorite: star });
       else assignRoutine(trainerId, clienteId, input, { favorite: star });
-      showToast("Rutina guardada");
+      showToast(favoriteMode ? "Plan guardado" : "Rutina guardada");
       router.push(back);
     } catch (e) {
       showToast(errorMessage(e), "info");
     }
   }
 
-  const title = isNew ? (favoriteMode ? "Nueva favorita" : "Nueva rutina") : "Editar rutina";
+  const title = favoriteMode ? (isNew ? "Nuevo plan" : "Editar plan") : isNew ? "Nueva rutina" : "Editar rutina";
 
   return (
     <>
@@ -155,7 +157,14 @@ function EditorForm({
         <button
           type="button"
           disabled={favoriteMode}
-          onClick={() => setStar((s) => !s)}
+          onClick={() => {
+            // En Free, guardar un plan más allá del límite haría fallar todo el guardado.
+            if (!star && !isPro(trainerId) && listFavorites(trainerId).length >= FREE_FAVORITES_LIMIT) {
+              showToast(`En Free podés tener hasta ${FREE_FAVORITES_LIMIT} planes. Pasate a PRO para tener más.`, "info");
+              return;
+            }
+            setStar((s) => !s);
+          }}
           aria-pressed={star}
           aria-label={star ? "Es favorita" : "Marcar como favorita"}
           className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-line bg-surface"
@@ -165,7 +174,7 @@ function EditorForm({
       </div>
 
       <div className="mt-2 flex flex-col gap-4">
-        <Field label="Nombre de la rutina">
+        <Field label={favoriteMode ? "Nombre del plan" : "Nombre de la rutina"}>
           {(id) => <input id={id} className={`${inputClass} font-semibold`} value={draft.name} onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))} placeholder="Tren superior A" />}
         </Field>
         <div>
@@ -248,7 +257,7 @@ function EditorForm({
       <div className="h-24" />
       <FixedBar>
         <Button full onClick={save}>
-          <IconCheck className="h-5 w-5" /> Guardar rutina
+          <IconCheck className="h-5 w-5" /> {favoriteMode ? "Guardar plan" : "Guardar rutina"}
         </Button>
       </FixedBar>
 

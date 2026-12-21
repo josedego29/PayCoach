@@ -80,3 +80,17 @@ export const perWeekLabel = (perWeek: number | null, lower = false) =>
 
 /** Valor con coma decimal: 78.9 → "78,9". */
 export const decimalEs = (v: number) => String(v).replace(".", ",");
+
+const monthLong = new Intl.DateTimeFormat("es-CR", { month: "long", timeZone: "UTC" });
+
+/** "2026-07" → "julio" */
+export function monthName(month: string): string {
+  const [y, m] = month.split("-").map(Number);
+  return monthLong.format(new Date(Date.UTC(y, m - 1, 1)));
+}
+
+/** "2026-12-17" → "jue 17 dic" */
+export function logDay(iso: ISODate): string {
+  const month = monthLabel(iso.slice(0, 7)).toLowerCase();
+  return `${weekdayAbbrOf(iso).toLowerCase()} ${dayNumber(iso)} ${month}`;
+}

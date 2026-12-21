@@ -96,3 +96,19 @@ export function dayCR(d: Date): ISODate {
 export function firstName(name: string): string {
   return name.trim().split(/\s+/)[0] ?? name;
 }
+
+/** Suma días a una fecha de calendario. */
+export function addDaysISO(date: ISODate, days: number): ISODate {
+  const d = new Date(`${date}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+export function weekdayOfDate(date: ISODate): Weekday {
+  return new Date(`${date}T12:00:00Z`).getUTCDay() as Weekday;
+}
+
+/** Lunes de la semana de esa fecha. */
+export function mondayOf(date: ISODate): ISODate {
+  return addDaysISO(date, -((weekdayOfDate(date) + 6) % 7));
+}

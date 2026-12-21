@@ -6,11 +6,12 @@ import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { inputClass } from "@/components/Field";
 import { FilterChip } from "@/components/FilterChip";
+import { ProLock } from "@/components/Pro";
 import { tryAction } from "@/components/run-action";
 import { EmptyNote } from "@/components/Section";
 import { Skeleton, useTrainerId } from "@/components/useDemo";
 import type { MessageKind } from "@/lib/domain/types";
-import { addMessageTemplate, getTrainerSettings, listMessageTemplates } from "@/lib/services";
+import { addMessageTemplate, isPro, listMessageTemplates } from "@/lib/services";
 
 const KINDS: { kind: MessageKind; label: string }[] = [
   { kind: "felicitacion", label: "Felicitaciones" },
@@ -23,7 +24,7 @@ export function Messages() {
   const [text, setText] = useState("");
   if (!mounted || !trainerId) return <Skeleton />;
   const list = listMessageTemplates(trainerId, kind);
-  const pro = getTrainerSettings(trainerId).proTrial;
+  const pro = isPro(trainerId);
 
   return (
     <>
@@ -44,27 +45,33 @@ export function Messages() {
           </Card>
         ))}
       </div>
-      <Card tone="surface2" className="mt-4">
-        <p className="text-base font-semibold">Agregar un mensaje propio</p>
-        <p className="text-[13px] text-muted">{pro ? "Incluido en tu prueba de Flexivo PRO." : "Es una función de Flexivo PRO. Activá la prueba en Ajustes."}</p>
-        <textarea
-          aria-label="Texto del mensaje"
-          rows={3}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="Escribí tu mensaje (5 a 200 caracteres)"
-          className={`${inputClass} mt-3 h-auto bg-bg py-3 text-[15px]`}
-        />
-        <Button
-          size="sm"
-          className="mt-3"
-          onClick={() => {
-            if (tryAction(() => addMessageTemplate(trainerId, kind, text), "Mensaje agregado")) setText("");
-          }}
-        >
-          Agregar mensaje
-        </Button>
-      </Card>
+      {pro ? (
+        <Card tone="surface2" className="mt-4">
+          <p className="text-base font-semibold">Agregar un mensaje propio</p>
+          <p className="text-[13px] text-muted">Incluido en Flexivo PRO.</p>
+          <textarea
+            aria-label="Texto del mensaje"
+            rows={3}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="Escribí tu mensaje (5 a 200 caracteres)"
+            className={`${inputClass} mt-3 h-auto bg-bg py-3 text-[15px]`}
+          />
+          <Button
+            size="sm"
+            className="mt-3"
+            onClick={() => {
+              if (tryAction(() => addMessageTemplate(trainerId, kind, text), "Mensaje agregado")) setText("");
+            }}
+          >
+            Agregar mensaje
+          </Button>
+        </Card>
+      ) : (
+        <ProLock feature="mensajes_propios" className="mt-4">
+          Con PRO podés agregar tus propios mensajes.
+        </ProLock>
+      )}
     </>
   );
 }

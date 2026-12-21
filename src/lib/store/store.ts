@@ -1,4 +1,4 @@
-// Repositorio en memoria con respaldo en localStorage (clave flexivo-demo-v6).
+// Repositorio en memoria con respaldo en localStorage (clave flexivo-demo-v7).
 // Toda lectura de datos de un entrenador filtra por trainerId (simula RLS de Supabase).
 
 import {
@@ -64,10 +64,10 @@ function deserialize(raw: string): StoreState | null {
     if (parsed?.v !== STORAGE_VERSION || !p || typeof p !== "object") return null;
     const arrays = [
       p.offers, p.clients, p.packages, p.payments, p.sessions, p.sentMessages, p.customTemplates,
-      p.routines, p.favorites, p.customExercises, p.measurements, p.processedEvents,
+      p.routines, p.favorites, p.customExercises, p.measurements, p.weightLogs, p.processedEvents,
     ];
     if (!arrays.every(Array.isArray)) return null;
-    if (!isObject(p.trainer) || !isObject(p.settings)) return null;
+    if (!isObject(p.trainer) || !isObject(p.settings) || !isObject(p.settings.branding)) return null;
     if (!isObject(p.suggestionPicks) || !isObject(p.exerciseVideos) || !isObject(p.cardIntents)) return null;
     if (!Number.isInteger(p.clockOffsetDays) || typeof p.activeClientId !== "string") return null;
     if (p.frozenTime !== null && typeof p.frozenTime !== "string") return null;

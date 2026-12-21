@@ -6,7 +6,7 @@ import { Fab } from "./Fab";
 
 // Pantallas que, en el diseño, no llevan barra inferior (rutas sin basePath, sin "/" final).
 const NO_NAV: Record<"coach" | "cliente", string[]> = {
-  coach: ["/t/notificaciones", "/t/favoritas", "/t/rutina", "/t/biblioteca", "/t/clientes/nuevo", "/t/ajustes/paquetes", "/t/ajustes/mensajes"],
+  coach: ["/t/notificaciones", "/t/favoritas", "/t/rutina", "/t/biblioteca", "/t/clientes/nuevo", "/t/ajustes/paquetes", "/t/ajustes/mensajes", "/t/ajustes/personalizacion", "/t/agenda"],
   cliente: ["/c/agendar", "/c/paquete"],
 };
 

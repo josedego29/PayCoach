@@ -9,6 +9,7 @@ import { IconCalendar, IconCard, IconPlus } from "./icons";
  * Botón flotante "+" del cliente (56 px). Al tocarlo gira 45° y abre dos acciones:
  * "Agendar sesión" (/c/agendar/) y "Pagar o renovar" (/c/paquete/). Se cierra con Escape,
  * al tocar fuera o al navegar. Sin props; la monta AppShell en las pantallas con barra.
+ * Color: variables CSS --fab-bg y --fab-ink (por defecto el acento del tema).
  */
 export function Fab() {
   const pathname = usePathname();
@@ -49,7 +50,7 @@ export function Fab() {
             aria-label="Agendar o pagar"
             aria-expanded={open}
             onClick={() => setOpenAt(open ? null : pathname)}
-            className={`flex h-14 w-14 items-center justify-center rounded-full bg-accent text-on-accent shadow-[0_8px_20px_rgba(0,0,0,0.35)] transition-transform duration-200 ${
+            className={`flex h-14 w-14 items-center justify-center rounded-full [background:var(--fab-bg,var(--accent))] [color:var(--fab-ink,var(--on-accent))] shadow-[0_8px_20px_rgba(0,0,0,0.35)] transition-transform duration-200 ${
               open ? "rotate-45" : ""
             }`}
           >

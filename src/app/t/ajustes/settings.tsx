@@ -1,24 +1,28 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Avatar } from "@/components/Avatar";
 import { FilterChip } from "@/components/FilterChip";
-import { IconBell, IconBook, IconCard, IconCheck, IconClock, IconDoc, IconLogout, IconMessage, IconStar } from "@/components/icons";
+import { IconBell, IconBook, IconCard, IconCheck, IconClock, IconDoc, IconLogout, IconMessage, IconPalette, IconStar } from "@/components/icons";
 import { InstallPrompt } from "@/components/InstallPrompt";
 import { ListRow } from "@/components/ListRow";
+import { ProBadge } from "@/components/Pro";
 import { ScreenTitle } from "@/components/ScreenTitle";
 import { tryAction } from "@/components/run-action";
 import { Toggle } from "@/components/Toggle";
 import { Skeleton, useTrainerId } from "@/components/useDemo";
-import { countClients, getTrainer, getTrainerSettings, listMessageTemplates, updateTrainerSettings } from "@/lib/services";
+import {
+  countClients,
+  getTrainer,
+  getTrainerSettings,
+  isPro,
+  listMessageTemplates,
+  listProFeatures,
+  setPro,
+  updateTrainerSettings,
+} from "@/lib/services";
 
-const PRO_BENEFITS = [
-  "Tu logo y tus colores en la app de tus clientes",
-  "Tus propios mensajes de felicitación y recordatorio",
-  "Aviso de cobro por WhatsApp automático",
-  "Rutinas favoritas sin límite",
-];
 const ASK_OPTIONS = [0, 5, 10, 15, 30];
 
 export function Settings() {
@@ -35,6 +39,12 @@ function Body({ trainerId }: { trainerId: string }) {
   const clients = countClients(trainerId).todos;
   const templates = listMessageTemplates(trainerId).length;
   const name = trainer?.name ?? "Coach";
+  const pro = isPro(trainerId);
+
+  // "Ver Flexivo PRO" llega con #pro; la tarjeta se pinta después de cargar los datos.
+  useEffect(() => {
+    if (window.location.hash === "#pro") document.getElementById("pro")?.scrollIntoView();
+  }, []);
 
   return (
     <>
@@ -49,33 +59,41 @@ function Body({ trainerId }: { trainerId: string }) {
         </div>
       </div>
 
-      <section className="mt-5 rounded-3xl border-[1.5px] border-warn bg-surface2 p-4">
+      <section id="pro" className="mt-5 scroll-mt-4 rounded-3xl border-[1.5px] border-warn bg-surface2 p-4">
         <div className="flex items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 font-display text-xl font-semibold">
             <IconStar className="h-5 w-5 fill-warn text-warn" /> Flexivo PRO
           </h2>
-          <span className="rounded-xl bg-warn/20 px-2.5 py-1 text-xs font-bold text-warn">{s.proTrial ? "Prueba activa" : "Probalo gratis"}</span>
+          <span className="rounded-xl bg-warn/20 px-2.5 py-1 text-xs font-bold text-warn">{pro ? "PRO activo" : "Probalo gratis"}</span>
         </div>
         <ul className="mt-3 flex flex-col gap-2.5">
-          {PRO_BENEFITS.map((b) => (
-            <li key={b} className="flex gap-2.5 text-[15px] leading-[22px]">
+          {listProFeatures().map((f) => (
+            <li key={f.key} className="flex gap-2.5 text-[15px] leading-[22px]">
               <IconCheck className="mt-0.5 h-5 w-5 shrink-0 text-accent-ink" />
-              {b}
+              {f.title}
             </li>
           ))}
         </ul>
-        <button
-          type="button"
-          disabled={s.proTrial}
-          onClick={() => tryAction(() => updateTrainerSettings(trainerId, { proTrial: true }), "Prueba de PRO activada (simulada)")}
-          className="mt-4 h-[52px] w-full rounded-2xl bg-warn text-base font-bold text-on-accent disabled:opacity-80"
-        >
-          {s.proTrial ? "PRO de prueba activo" : "Ver Flexivo PRO"}
-        </button>
+        {!pro && (
+          <button
+            type="button"
+            onClick={() => tryAction(() => setPro(trainerId, true), "PRO activado (simulado)")}
+            className="mt-4 h-[52px] w-full rounded-2xl bg-warn text-base font-bold text-on-accent"
+          >
+            Ver Flexivo PRO
+          </button>
+        )}
       </section>
 
       <div className="mt-3">
         <ListRow first icon={<IconMessage className="h-[22px] w-[22px]" />} title="Mensajes de felicitación" value={<span className="text-sm text-muted">{templates} listos</span>} href="/t/ajustes/mensajes/" />
+        <ListRow
+          icon={<IconPalette className="h-[22px] w-[22px]" />}
+          title="Personalización"
+          subtitle="Nombre, color y bienvenida"
+          badge={pro ? undefined : <ProBadge />}
+          href="/t/ajustes/personalizacion/"
+        />
         <ListRow
           icon={<IconClock className="h-[22px] w-[22px]" />}
           title="Preguntar asistencia"
@@ -107,7 +125,8 @@ function Body({ trainerId }: { trainerId: string }) {
           icon={<IconBell className="h-[22px] w-[22px]" />}
           title="Aviso por WhatsApp si no paga"
           subtitle="Después de los avisos en la app"
-          value={<Toggle label="Aviso por WhatsApp si no paga" checked={s.whatsappOnOverdue} onChange={(v) => tryAction(() => updateTrainerSettings(trainerId, { whatsappOnOverdue: v }))} />}
+          badge={pro ? undefined : <ProBadge />}
+          value={<Toggle label="Aviso por WhatsApp si no paga" checked={pro && s.whatsappOnOverdue} disabled={!pro} onChange={(v) => tryAction(() => updateTrainerSettings(trainerId, { whatsappOnOverdue: v }))} />}
           chevron={false}
         />
         <ListRow icon={<IconCard className="h-[22px] w-[22px]" />} title="Paquetes que vendés" subtitle="Sesiones, frecuencia y precio" href="/t/ajustes/paquetes/" />

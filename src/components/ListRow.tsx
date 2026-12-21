@@ -18,6 +18,7 @@ export function ListRow({
   chevron,
   danger = false,
   first = false,
+  badge,
 }: {
   icon?: ReactNode;
   title: string;
@@ -28,6 +29,8 @@ export function ListRow({
   chevron?: boolean;
   danger?: boolean;
   first?: boolean;
+  /** Etiqueta debajo del texto (p. ej. <ProBadge />). */
+  badge?: ReactNode;
 }) {
   const interactive = Boolean(href || onClick);
   const showChevron = chevron ?? interactive;
@@ -38,6 +41,7 @@ export function ListRow({
       <span className="min-w-0 flex-1 py-2">
         <span className={`block text-base font-semibold ${danger ? "text-neg" : "text-ink"}`}>{title}</span>
         {subtitle && <span className="block text-[13px] leading-[18px] text-muted">{subtitle}</span>}
+        {badge && <span className="mt-1 block">{badge}</span>}
       </span>
       {value !== undefined &&
         (typeof value === "string" || typeof value === "number" ? (

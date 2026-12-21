@@ -1,4 +1,4 @@
-// Datos de ejemplo de Flexivo (v6), relativos a la fecha del dispositivo al cargar o reiniciar.
+// Datos de ejemplo de Flexivo (v7), relativos a la fecha del dispositivo al cargar o reiniciar.
 // Los estados de los clientes NO se fijan a mano: salen de las reglas (paquete, vencimiento,
 // sesiones asistidas, SINPE por confirmar). Lo único que se fabrica son los hechos.
 
@@ -30,6 +30,7 @@ import type {
   Trainer,
   TrainerSettings,
   HHMM,
+  WeightLog,
 } from "@/lib/domain/types";
 import { EXTRA_SESSION_PRICE_DEFAULT } from "@/lib/domain/types";
 import { newId, type StoreState, type StoredRoutine } from "@/lib/store/state";
@@ -85,14 +86,18 @@ const EXTRA_TIMES: HHMM[] = ["12:00", "18:30", "14:00", "19:30"];
 
 const FOCUS_ROTATION = ["Pecho y espalda", "Piernas y glúteos", "Hombros y brazos", "Cuerpo completo", "Espalda y bíceps", "Pecho y tríceps"];
 
-/** Medidas de Valeria jul→dic: peso, cintura, pecho, brazo, muslo (6 meses que terminan en el actual). */
+/** Medidas de Valeria jul→dic: peso (kg), % de grasa y masa muscular (kg); 6 meses que terminan en el actual. */
 const VALERIA_MEASURES: Record<MeasureKey, number[]> = {
   peso: [78.9, 77.8, 76.2, 75.1, 73.6, 72.4],
-  cintura: [88, 86.5, 85, 83.5, 82, 81],
-  pecho: [96, 96.4, 97, 97.4, 97.8, 98],
-  brazo: [32.5, 32.9, 33.4, 33.8, 34.2, 34.5],
-  muslo: [56, 56.2, 56.5, 56.7, 56.9, 57],
+  grasa: [31.5, 30.7, 29.8, 29, 28.1, 27.2],
+  musculo: [28.1, 28.3, 28.6, 28.8, 29.1, 29.4],
 };
+
+/** Registros de peso de Valeria, del más viejo al más nuevo. */
+const VALERIA_WEIGHTS: { exerciseId: string; reps: number; kg: number[] }[] = [
+  { exerciseId: "Barbell_Bench_Press_-_Medium_Grip", reps: 8, kg: [25, 27.5, 27.5] },
+  { exerciseId: "Wide-Grip_Lat_Pulldown", reps: 10, kg: [30, 32.5] },
+];
 
 export function buildSeed(now: Date): StoreState {
   const today = crDate(now);
@@ -111,6 +116,7 @@ export function buildSeed(now: Date): StoreState {
     deductOnNoShow: true,
     whatsappOnOverdue: true,
     proTrial: false,
+    branding: { businessName: null, accent: "turquesa", welcome: null },
     freeSlotTimes: [...FREE_SLOT_TIMES],
     workDays: [1, 2, 3, 4, 5, 6],
     sessionMinutes: 60,
@@ -427,7 +433,7 @@ export function buildSeed(now: Date): StoreState {
       trainerId: trainer.id,
       clientId: valeria.id,
       kind: "felicitacion",
-      text: "¡5 seguidas, Valeria! Así se hace.",
+      text: "¡5 seguidas, Valeria! Estoy muy orgulloso de vos, seguí así.",
       suggestionId: null,
       sentAt: iso(addDays(today, -1), "18:00"),
       liked: false,
@@ -437,7 +443,7 @@ export function buildSeed(now: Date): StoreState {
       trainerId: trainer.id,
       clientId: clientOfKey("daniel").id,
       kind: "felicitacion",
-      text: "¡Ya pasaste la mitad del paquete, Daniel! Seguí así, vas muy bien.",
+      text: "¡Ya pasaste la mitad del paquete, Daniel! Estoy muy orgulloso de vos, seguí así.",
       suggestionId: null,
       sentAt: iso(addDays(today, -6), "10:00"),
       liked: true,
@@ -461,13 +467,23 @@ export function buildSeed(now: Date): StoreState {
         date: addMonths(today, -(5 - i)),
         values: {
           peso: Math.round((w0 - (0.5 + (idx % 3) * 0.3) * i) * 10) / 10,
-          cintura: Math.round((80 + (idx % 5) * 2 - 1.1 * i) * 10) / 10,
-          pecho: Math.round((92 + (idx % 4) * 2 + 0.3 * i) * 10) / 10,
-          brazo: Math.round((30 + (idx % 3) + 0.3 * i) * 10) / 10,
-          muslo: Math.round((54 + (idx % 4) + 0.2 * i) * 10) / 10,
+          grasa: Math.round((28 + (idx % 5) - 0.6 * i) * 10) / 10,
+          musculo: Math.round((27 + (idx % 4) * 1.5 + 0.25 * i) * 10) / 10,
         },
       });
     }
+  });
+
+  // ---------- Pesos registrados (en fechas de sesiones pasadas de Valeria) ----------
+  const valeriaDates = sessions
+    .filter((s) => s.clientId === valeria.id && s.attendance === "asistio")
+    .map((s) => s.date)
+    .sort();
+  const weightLogs: WeightLog[] = VALERIA_WEIGHTS.flatMap(({ exerciseId, reps, kg }) => {
+    // Primero los lunes (día de tren superior); si no alcanzan, otras sesiones pasadas.
+    const byPreference = [...valeriaDates].sort((a, b) => Number(weekdayOf(b) === 1) - Number(weekdayOf(a) === 1) || b.localeCompare(a));
+    const dates = byPreference.slice(0, kg.length).sort();
+    return dates.map((date, i) => ({ id: newId("kg"), clientId: valeria.id, exerciseId, date, kg: kg[i], reps }));
   });
 
   sessions.sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
@@ -489,6 +505,7 @@ export function buildSeed(now: Date): StoreState {
     customExercises: [],
     exerciseVideos: {},
     measurements,
+    weightLogs,
     clockOffsetDays: 0,
     frozenTime: null,
     activeClientId: valeria.id,

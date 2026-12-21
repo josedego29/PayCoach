@@ -1,4 +1,4 @@
-// Fachada de servicios de Flexivo (v6): lo ÚNICO que la UI importa de src/lib (junto con
+// Fachada de servicios de Flexivo (v7): lo ÚNICO que la UI importa de src/lib (junto con
 // domain/types y format). Contrato fijado por el agente de decisiones: el backend implementa
 // los cuerpos, la UI programa contra estas firmas. No cambiar firmas sin acordarlo.
 //
@@ -10,6 +10,8 @@
 // opcionalmente congelada (setDemoTime) para presentar. Hora de Costa Rica.
 
 import {
+  ACCENT_PRESETS,
+  FREE_CLIENT_LIMIT,
   FREE_FAVORITES_LIMIT,
   MUSCLE_GROUPS,
   type AgendaEntry,
@@ -54,6 +56,9 @@ import {
   type WeightLog,
 } from "@/lib/domain/types";
 import {
+  AGENDA_FIRST_START,
+  AGENDA_LAST_START,
+  AGENDA_STEP_MIN,
   STATUS_ORDER,
   addDays,
   buildCsv,
@@ -67,12 +72,15 @@ import {
   firstName,
   formatTime12,
   hasStarted,
+  isValidDate,
   isValidMonth,
   isValidTime,
   joinList,
   milestoneFor,
   missedReason,
   monthOf,
+  moodFor,
+  nextPaymentDateFor,
   normalizeSinpePhone,
   normalizeSinpeReference,
   normalizeWhatsapp,
@@ -81,6 +89,7 @@ import {
   sessionEnd,
   sessionWindow,
   sinpePhoneFromWhatsapp,
+  timeToMinutes,
   timingsFor,
   weekdayOf,
   weekdayShort,
@@ -140,6 +149,28 @@ function requireClient(trainerId: string, clientId: string): Client {
 
 function requireClientByToken(accessToken: string): Client {
   return clientByToken(accessToken) ?? fail("Este enlace no es válido.");
+}
+
+const DEFAULT_BRANDING: Branding = { businessName: null, accent: "turquesa", welcome: null };
+
+/** Valida un cambio de personalización y devuelve la personalización resultante. */
+function mergeBranding(current: Branding, patch: Partial<Branding>): Branding {
+  const next: Branding = { ...current };
+  if (patch.businessName !== undefined) {
+    const value = patch.businessName === null ? "" : typeof patch.businessName === "string" ? patch.businessName.trim() : fail("Ajuste inválido.");
+    if (value !== "" && (value.length < 2 || value.length > 30)) fail("El nombre del negocio debe tener entre 2 y 30 caracteres.");
+    next.businessName = value || null;
+  }
+  if (patch.accent !== undefined) {
+    if (!Object.hasOwn(ACCENT_PRESETS, patch.accent)) fail("Elegí uno de los colores disponibles.");
+    next.accent = patch.accent;
+  }
+  if (patch.welcome !== undefined) {
+    const value = patch.welcome === null ? "" : typeof patch.welcome === "string" ? patch.welcome.trim() : fail("Ajuste inválido.");
+    if (value.length > 80) fail("La frase de bienvenida puede tener hasta 80 caracteres.");
+    next.welcome = value || null;
+  }
+  return next;
 }
 
 // ---------- Estado y reloj (modo Demo) ----------
@@ -255,7 +286,12 @@ export function getTrainerSettings(trainerId: string): TrainerSettings {
   requireTrainer(trainerId);
   return cloneSettings(db().settings);
 }
-const cloneSettings = (s: TrainerSettings): TrainerSettings => ({ ...s, freeSlotTimes: [...s.freeSlotTimes], workDays: [...s.workDays] });
+const cloneSettings = (s: TrainerSettings): TrainerSettings => ({
+  ...s,
+  branding: { ...s.branding },
+  freeSlotTimes: [...s.freeSlotTimes],
+  workDays: [...s.workDays],
+});
 
 /** Actualiza ajustes. askAttendanceAfterMin: 0–120. Devuelve los ajustes nuevos. */
 export function updateTrainerSettings(
@@ -287,6 +323,12 @@ export function updateTrainerSettings(
   for (const key of ["deductOnNoShow", "whatsappOnOverdue", "proTrial"] as const) {
     if (patch[key] !== undefined && typeof patch[key] !== "boolean") fail("Ajuste inválido.");
   }
+  let branding: Branding | undefined;
+  if (patch.branding !== undefined) {
+    if (!(patch.proTrial ?? s.proTrial)) fail("La personalización es de Flexivo PRO.");
+    branding = mergeBranding(s.branding, patch.branding);
+  }
+  if (branding) s.branding = branding;
   if (patch.askAttendanceAfterMin !== undefined) s.askAttendanceAfterMin = patch.askAttendanceAfterMin;
   if (patch.deductOnNoShow !== undefined) s.deductOnNoShow = patch.deductOnNoShow;
   if (patch.whatsappOnOverdue !== undefined) s.whatsappOnOverdue = patch.whatsappOnOverdue;
@@ -399,6 +441,9 @@ export interface CreateClientInput {
 /** Error si nombre vacío, WhatsApp inválido u oferta inexistente. */
 export function createClient(trainerId: string, input: CreateClientInput): Client {
   const trainer = requireTrainer(trainerId);
+  if (!db().settings.proTrial && clientsOf(trainerId).length >= FREE_CLIENT_LIMIT) {
+    fail(`Con Flexivo Free podés tener hasta ${FREE_CLIENT_LIMIT} clientes. Pasate a PRO para tener ilimitados.`);
+  }
   const name = input.name?.trim();
   if (!name) fail("Ponele el nombre al cliente.");
   const whatsapp = normalizeWhatsapp(input.whatsapp ?? "") ?? fail("El WhatsApp no es válido. Usá 8 dígitos, por ejemplo 8888-7777.");
@@ -529,6 +574,14 @@ export function getExtraSessionPrice(trainerId: string): Colones {
   requireTrainer(trainerId);
   return db().extraSessionPriceCRC;
 }
+function validateOfferPatch(patch: Partial<NewPackageOfferInput>): void {
+  const intIn = (v: unknown, min: number, max: number): v is number => Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
+  if (patch.sessions !== undefined && !intIn(patch.sessions, 1, 50)) fail("Las sesiones deben ser de 1 a 50.");
+  if (patch.perWeek !== undefined && patch.perWeek !== null && !intIn(patch.perWeek, 1, 7)) fail("Las sesiones por semana deben ser de 1 a 7.");
+  if (patch.weeks !== undefined && !intIn(patch.weeks, 1, 26)) fail("Las semanas de vigencia deben ser de 1 a 26.");
+  if (patch.priceCRC !== undefined && !intIn(patch.priceCRC, 1_000, 2_000_000)) fail("El precio debe estar entre ₡1.000 y ₡2.000.000.");
+}
+
 /** Edita una oferta. Validaciones: sesiones 1–50, perWeek null o 1–7, semanas 1–26, precio 1.000–2.000.000. */
 export function updatePackageOffer(
   trainerId: string,
@@ -537,11 +590,7 @@ export function updatePackageOffer(
 ): PackageOffer {
   requireTrainer(trainerId);
   const offer = db().offers.find((o) => o.id === offerId && o.trainerId === trainerId) ?? fail("Paquete no encontrado.");
-  const intIn = (v: unknown, min: number, max: number): v is number => Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
-  if (patch.sessions !== undefined && !intIn(patch.sessions, 1, 50)) fail("Las sesiones deben ser de 1 a 50.");
-  if (patch.perWeek !== undefined && patch.perWeek !== null && !intIn(patch.perWeek, 1, 7)) fail("Las sesiones por semana deben ser de 1 a 7.");
-  if (patch.weeks !== undefined && !intIn(patch.weeks, 1, 26)) fail("Las semanas de vigencia deben ser de 1 a 26.");
-  if (patch.priceCRC !== undefined && !intIn(patch.priceCRC, 1_000, 2_000_000)) fail("El precio debe estar entre ₡1.000 y ₡2.000.000.");
+  validateOfferPatch(patch);
   if (patch.sessions !== undefined) offer.sessions = patch.sessions;
   if (patch.perWeek !== undefined) offer.perWeek = patch.perWeek;
   if (patch.weeks !== undefined) offer.weeks = patch.weeks;
@@ -740,7 +789,11 @@ export function listNotifications(trainerId: string): CoachNotification[] {
         clientName: client.name,
         amountCRC: summary.amountDueCRC,
         detail,
-        whatsappText: s.settings.whatsappOnOverdue ? `Hola ${firstName(client.name)}, tu paquete venció. Podés renovarlo desde la app.` : null,
+        // El aviso automático por WhatsApp es PRO.
+        whatsappText:
+          s.settings.proTrial && s.settings.whatsappOnOverdue
+            ? `Hola ${firstName(client.name)}, soy ${firstName(s.trainer.name)}. Tu paquete venció; podés renovarlo desde la app cuando querás.`
+            : null,
       });
     } else if (pkg && progress && pkg.state === "pagado" && !pendingSinpeOf(client.id) && progress.remaining === 1) {
       const last = s.sessions.filter((x) => x.packageId === pkg.id && x.attendance !== "sin_marcar").sort(bySessionTime).pop();
@@ -798,7 +851,7 @@ const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().t
 
 function ensureFavoriteRoom(trainerId: string): void {
   if (!db().settings.proTrial && db().favorites.filter((f) => f.trainerId === trainerId).length >= FREE_FAVORITES_LIMIT) {
-    fail(`Podés guardar hasta ${FREE_FAVORITES_LIMIT} rutinas favoritas. Pasate a Flexivo PRO para guardar más.`);
+    fail(`Con Flexivo Free podés tener hasta ${FREE_FAVORITES_LIMIT} planes. Pasate a PRO para tener ilimitados.`);
   }
 }
 
@@ -970,6 +1023,7 @@ function coachVideo(youtubeId: string): ExerciseVideo {
 /** "Crear ejercicio nuevo". Nombre 2–60, al menos 1 paso, link de YouTube opcional (validado). */
 export function createExercise(trainerId: string, input: NewExerciseInput): LibraryExercise {
   requireTrainer(trainerId);
+  if (!db().settings.proTrial) fail("Crear tus propios ejercicios es de Flexivo PRO.");
   const nameEs = (input.nameEs ?? "").trim();
   if (nameEs.length < 2 || nameEs.length > 60) fail("El nombre del ejercicio debe tener entre 2 y 60 caracteres.");
   if (!(MUSCLE_GROUPS as readonly string[]).includes(input.muscle)) fail("Elegí el músculo principal.");
@@ -1057,13 +1111,19 @@ export function getClientHome(accessToken: string): ClientHome | null {
     scheduleLabel = `${joinList(days.map(weekdayShort))} · ${formatTime12(planned[0].start)}`;
   }
   const latest = s.sentMessages.filter((m) => m.clientId === client.id).sort((a, b) => b.sentAt.localeCompare(a.sentAt))[0];
+  const summary = summaryOf(client);
+  const { pkg, progress } = summary;
   return {
     client: { ...client },
     coachName: s.trainer.name,
-    summary: summaryOf(client),
+    summary,
     latestMessage: latest ? { ...latest } : null,
     sessions: entries,
     scheduleLabel,
+    mood: moodFor(pkg ? mine.filter((x) => x.packageId === pkg.id) : [], progress?.total ?? 0, todayCR()),
+    nextPaymentDate: nextPaymentDateFor(pkg, summary.status, todayCR()),
+    branding: brandingSeenByClients(),
+    pro: s.settings.proTrial,
   };
 }
 /** Corazón en el mensaje del coach (alterna). */
@@ -1100,6 +1160,26 @@ export function listFreeSlots(accessToken: string, from: ISODate, days: number):
   if (!Number.isInteger(days) || days < 1 || days > 90) fail("Los días a mostrar deben ser de 1 a 90.");
   return freeSlotsFor(client.trainerId, from, days);
 }
+/** Crea (sin guardar) la sesión nueva, con la rutina del día si tiene una. */
+function newSession(client: Client, pkg: ClientPackage, date: ISODate, start: HHMM, durationMin: number): Session {
+  const routine = db().routines.find((r) => r.clientId === client.id && r.weekdays.includes(weekdayOf(date))) ?? null;
+  const session: Session = {
+    id: newId("ses"),
+    trainerId: client.trainerId,
+    clientId: client.id,
+    packageId: pkg.id,
+    date,
+    start,
+    durationMin,
+    routineId: routine?.id ?? null,
+    focus: routine?.name ?? "Entrenamiento",
+    attendance: "sin_marcar",
+    deducted: false,
+  };
+  db().sessions.push(session);
+  return session;
+}
+
 /** Agenda una sesión. Error si no le quedan sesiones por agendar, si el espacio no está libre o ya pasó, o si el paquete no está pagado. */
 export function bookSession(accessToken: string, date: ISODate, start: HHMM): AgendaEntry {
   const client = requireClientByToken(accessToken);
@@ -1112,21 +1192,7 @@ export function bookSession(accessToken: string, date: ISODate, start: HHMM): Ag
   if (crInstant(date, start).getTime() <= nowDate().getTime()) fail("Ese horario ya pasó. Elegí otro.");
   const free = freeSlotsFor(client.trainerId, date, 1).find((slot) => slot.start === start);
   if (!free) fail("Ese espacio ya no está disponible. Elegí otro.");
-  const routine = db().routines.find((r) => r.clientId === client.id && r.weekdays.includes(weekdayOf(date))) ?? null;
-  const session: Session = {
-    id: newId("ses"),
-    trainerId: client.trainerId,
-    clientId: client.id,
-    packageId: pkg.id,
-    date,
-    start,
-    durationMin: free.durationMin,
-    routineId: routine?.id ?? null,
-    focus: routine?.name ?? "Entrenamiento",
-    attendance: "sin_marcar",
-    deducted: false,
-  };
-  db().sessions.push(session);
+  const session = newSession(client, pkg, date, start, free.durationMin);
   commit();
   const mine = db().sessions.filter((x) => x.clientId === client.id);
   return agendaEntries([session], mine)[0];
@@ -1299,10 +1365,8 @@ export function listMeasureSeries(accessToken: string): MeasureSeries[] {
   const rows = db().measurements.filter((m) => m.clientId === client.id).sort((a, b) => a.date.localeCompare(b.date));
   const defs: { key: MeasureKey; label: string; unit: string }[] = [
     { key: "peso", label: "Peso", unit: "kg" },
-    { key: "cintura", label: "Cintura", unit: "cm" },
-    { key: "pecho", label: "Pecho", unit: "cm" },
-    { key: "brazo", label: "Brazo", unit: "cm" },
-    { key: "muslo", label: "Muslo", unit: "cm" },
+    { key: "grasa", label: "% de grasa", unit: "%" },
+    { key: "musculo", label: "Masa muscular", unit: "kg" },
   ];
   return defs.map(({ key, label, unit }) => {
     const byMonth = new Map<string, number>();
@@ -1340,54 +1404,197 @@ export function updateClientSettings(accessToken: string, patch: ClientSettingsP
 // ---------- Free / PRO ----------
 
 /** Si el coach tiene PRO (simulado). */
-export function isPro(trainerId: string): boolean { void trainerId; return pending(); }
+export function isPro(trainerId: string): boolean {
+  return owns(trainerId) && db().settings.proTrial;
+}
 /** Free/Pro del modo Demo y de "Ver Flexivo PRO". Pasar a Free NO borra nada: solo vuelve a aplicar los límites al crear cosas nuevas. */
-export function setPro(trainerId: string, pro: boolean): void { void trainerId; void pro; return pending(); }
+export function setPro(trainerId: string, pro: boolean): void {
+  requireTrainer(trainerId);
+  if (typeof pro !== "boolean") fail("Ajuste inválido.");
+  db().settings.proTrial = pro;
+  commit();
+}
 /** Qué es PRO, para la tarjeta de Ajustes (en orden de lo que más vende). */
-export function listProFeatures(): { key: ProFeature; title: string; detail: string }[] { return pending(); }
+export function listProFeatures(): { key: ProFeature; title: string; detail: string }[] {
+  return [
+    { key: "clientes_ilimitados", title: "Clientes ilimitados", detail: `En Free podés tener hasta ${FREE_CLIENT_LIMIT}.` },
+    { key: "personalizacion", title: "La app con tu marca", detail: "Poné tu nombre, tu color y tu bienvenida en la app de tus clientes." },
+    { key: "rutinas_ilimitadas", title: "Rutinas y planes ilimitados", detail: `En Free podés guardar hasta ${FREE_FAVORITES_LIMIT} planes.` },
+    { key: "ejercicios_propios", title: "Tus propios ejercicios", detail: "Creá los ejercicios que no estén en la biblioteca." },
+    { key: "mensajes_propios", title: "Mensajes propios", detail: "Escribí felicitaciones y recordatorios a tu manera." },
+    { key: "whatsapp_automatico", title: "Aviso automático por WhatsApp", detail: "Avisale a quien no ha pagado sin escribirle vos." },
+    { key: "historial_pesos", title: "Historial de pesos", detail: "Tus clientes registran cuánto levantan y ven su avance." },
+  ];
+}
 
 // ---------- Personalización (PRO) ----------
 
-export function getBranding(trainerId: string): Branding { void trainerId; return pending(); }
+export function getBranding(trainerId: string): Branding {
+  requireTrainer(trainerId);
+  return { ...db().settings.branding };
+}
 /** Error "La personalización es de Flexivo PRO." si no tiene PRO. Valida largos (ver Branding). */
-export function updateBranding(trainerId: string, patch: Partial<Branding>): Branding { void trainerId; void patch; return pending(); }
+export function updateBranding(trainerId: string, patch: Partial<Branding>): Branding {
+  requireTrainer(trainerId);
+  const settings = db().settings;
+  if (!settings.proTrial) fail("La personalización es de Flexivo PRO.");
+  settings.branding = mergeBranding(settings.branding, patch);
+  commit();
+  return { ...settings.branding };
+}
+function brandingSeenByClients(): Branding {
+  const settings = db().settings;
+  return { ...(settings.proTrial ? settings.branding : DEFAULT_BRANDING) };
+}
 /** Lo que ve el cliente: la del coach si tiene PRO, si no la de Flexivo (turquesa, sin nombre ni bienvenida). */
-export function getBrandingForClient(accessToken: string): Branding | null { void accessToken; return pending(); }
+export function getBrandingForClient(accessToken: string): Branding | null {
+  return clientByToken(accessToken) ? brandingSeenByClients() : null;
+}
 
 // ---------- Paquetes: crear y borrar ----------
 
+const MAX_PACKAGE_OFFERS = 8;
+
 /** "Agregar paquete". Mismas validaciones que updatePackageOffer. Máximo 8 ofertas. */
-export function createPackageOffer(trainerId: string, input: NewPackageOfferInput): PackageOffer { void trainerId; void input; return pending(); }
+export function createPackageOffer(trainerId: string, input: NewPackageOfferInput): PackageOffer {
+  requireTrainer(trainerId);
+  if (listPackageOffers(trainerId).length >= MAX_PACKAGE_OFFERS) fail(`Podés tener hasta ${MAX_PACKAGE_OFFERS} paquetes. Quitá uno para agregar otro.`);
+  const { sessions, perWeek, weeks, priceCRC } = input;
+  if (sessions === undefined || perWeek === undefined || weeks === undefined || priceCRC === undefined) fail("Completá los datos del paquete.");
+  validateOfferPatch({ sessions, perWeek, weeks, priceCRC });
+  const offer: PackageOffer = { id: newId("offer"), trainerId, sessions, perWeek, weeks, priceCRC };
+  db().offers.push(offer);
+  commit();
+  return { ...offer };
+}
 /** Quita una oferta (no afecta paquetes ya comprados). Error si es la última. */
-export function deletePackageOffer(trainerId: string, offerId: string): void { void trainerId; void offerId; return pending(); }
+export function deletePackageOffer(trainerId: string, offerId: string): void {
+  requireTrainer(trainerId);
+  const s = db();
+  if (!s.offers.some((o) => o.id === offerId && o.trainerId === trainerId)) fail("Paquete no encontrado.");
+  if (listPackageOffers(trainerId).length <= 1) fail("Necesitás al menos un paquete a la venta.");
+  s.offers = s.offers.filter((o) => o.id !== offerId);
+  commit();
+}
 /** Precio de la sesión extra: 1.000–200.000. */
-export function setExtraSessionPrice(trainerId: string, priceCRC: Colones): Colones { void trainerId; void priceCRC; return pending(); }
+export function setExtraSessionPrice(trainerId: string, priceCRC: Colones): Colones {
+  requireTrainer(trainerId);
+  if (!Number.isInteger(priceCRC) || priceCRC < 1_000 || priceCRC > 200_000) fail("La sesión extra debe costar entre ₡1.000 y ₡200.000.");
+  db().extraSessionPriceCRC = priceCRC;
+  commit();
+  return priceCRC;
+}
 
 // ---------- Agenda completa y edición por el coach ----------
 
 /** Agenda del coach de `from` por `days` días (1–31), ordenada por fecha y hora. Incluye marcadas y sin marcar. */
-export function listAgenda(trainerId: string, from: ISODate, days: number): AgendaEntry[] { void trainerId; void from; void days; return pending(); }
+export function listAgenda(trainerId: string, from: ISODate, days: number): AgendaEntry[] {
+  if (!isValidDate(from)) fail("La fecha no es válida.");
+  if (!Number.isInteger(days) || days < 1 || days > 31) fail("Los días a mostrar deben ser de 1 a 31.");
+  const until = addDays(from, days - 1);
+  const all = sessionsOf(trainerId);
+  return agendaEntries(all.filter((s) => s.date >= from && s.date <= until).sort(bySessionTime), all);
+}
+
+/** Reglas de fecha y hora para que el coach ponga una sesión. `ignoreId`: la sesión que se está moviendo. */
+function assertCoachSlot(trainerId: string, date: ISODate, start: HHMM, durationMin: number, ignoreId: string | null): void {
+  if (!isValidDate(date)) fail("La fecha no es válida.");
+  if (!isValidTime(start)) fail("La hora debe tener el formato HH:MM, por ejemplo 07:15.");
+  const minutes = timeToMinutes(start);
+  if (minutes < AGENDA_FIRST_START || minutes > AGENDA_LAST_START) fail("Elegí una hora entre las 5:00 a. m. y las 9:00 p. m.");
+  if (minutes % AGENDA_STEP_MIN !== 0) fail("Elegí una hora en pasos de 15 minutos, por ejemplo 7:00 o 7:15.");
+  if (crInstant(date, start).getTime() <= nowDate().getTime()) fail("Ese horario ya pasó. Elegí otro.");
+  const clash = sessionsOf(trainerId).find((x) => x.id !== ignoreId && x.date === date && overlaps(x, { start, durationMin }));
+  if (clash) {
+    const name = firstName(clientOf(trainerId, clash.clientId)?.name ?? "otro cliente");
+    fail(`Ese horario se cruza con la sesión de ${name} a las ${formatTime12(clash.start)}. Elegí otro.`);
+  }
+}
+
+function unmarkedSession(trainerId: string, sessionId: string): Session {
+  requireTrainer(trainerId);
+  const session = sessionOf(trainerId, sessionId) ?? fail("Sesión no encontrada.");
+  if (session.attendance !== "sin_marcar") fail("Esa sesión ya tiene la asistencia marcada. Quitá la marca para cambiarla.");
+  return session;
+}
+
+const coachEntry = (trainerId: string, session: Session): AgendaEntry => agendaEntries([session], sessionsOf(trainerId))[0];
+
 /**
  * Mover una sesión (solo sin marcar). Hora entre 05:00 y 21:00 en pasos de 15 min, que no se
  * cruce con otra sesión del coach. No puede quedar en el pasado. Error en español si no.
  */
 export function rescheduleSession(trainerId: string, sessionId: string, date: ISODate, start: HHMM): AgendaEntry {
-  void trainerId; void sessionId; void date; void start; return pending();
+  const session = unmarkedSession(trainerId, sessionId);
+  assertCoachSlot(trainerId, date, start, session.durationMin, session.id);
+  const pkg = db().packages.find((p) => p.id === session.packageId);
+  // No se puede correr más allá del vencimiento (una que ya estaba después puede adelantarse).
+  if (pkg && date > pkg.expiresOn && date > session.date) fail("Esa fecha es después del vencimiento de su paquete.");
+  session.date = date;
+  session.start = start;
+  commit();
+  return coachEntry(trainerId, session);
 }
 /** Cancelar una sesión sin marcar (no descuenta: el cliente vuelve a tenerla por agendar). */
-export function cancelSession(trainerId: string, sessionId: string): void { void trainerId; void sessionId; return pending(); }
+export function cancelSession(trainerId: string, sessionId: string): void {
+  const session = unmarkedSession(trainerId, sessionId);
+  const s = db();
+  s.sessions = s.sessions.filter((x) => x.id !== session.id);
+  commit();
+}
 /** El coach agenda una sesión para un cliente (mismas reglas de hora que rescheduleSession; requiere que le queden sesiones por agendar). */
 export function addSessionForClient(trainerId: string, clientId: string, date: ISODate, start: HHMM): AgendaEntry {
-  void trainerId; void clientId; void date; void start; return pending();
+  const client = requireClient(trainerId, clientId);
+  const pkg = currentPackage(client.id);
+  if (!pkg || pkg.state !== "pagado") fail("Este cliente todavía no tiene un paquete pagado.");
+  const progress = progressOf(pkg);
+  if (progress.remaining <= 0) fail("Ya usó todas las sesiones de su paquete. Tiene que renovarlo.");
+  if (progress.toBook <= 0) fail("Ya tiene agendadas todas las sesiones de su paquete.");
+  const { sessionMinutes } = db().settings;
+  assertCoachSlot(trainerId, date, start, sessionMinutes, null);
+  if (date > pkg.expiresOn) fail("Esa fecha es después del vencimiento de su paquete.");
+  const session = newSession(client, pkg, date, start, sessionMinutes);
+  commit();
+  return coachEntry(trainerId, session);
 }
 
 // ---------- Pesos por ejercicio (PRO) y descanso ----------
 
 /** Registrar el peso de hoy en un ejercicio. Error "Registrar pesos es de Flexivo PRO." si el coach no tiene PRO. */
 export function logExerciseWeight(accessToken: string, exerciseId: string, kg: number, reps: number | null): WeightLog {
-  void accessToken; void exerciseId; void kg; void reps; return pending();
+  const client = requireClientByToken(accessToken);
+  const s = db();
+  if (!s.settings.proTrial) fail("Registrar pesos es de Flexivo PRO.");
+  const inRoutine = s.routines.some((r) => r.clientId === client.id && r.exercises.some((e) => e.exerciseId === exerciseId));
+  if (!inRoutine) fail("Ese ejercicio no está en tus rutinas.");
+  if (!Number.isFinite(kg) || kg < 0.5 || kg > 500) fail("El peso debe estar entre 0,5 y 500 kg.");
+  if (reps !== null && (!Number.isInteger(reps) || reps < 1 || reps > 100)) fail("Las repeticiones deben ser de 1 a 100.");
+  const date = todayCR();
+  const rounded = Math.round(kg * 10) / 10;
+  let log = s.weightLogs.find((l) => l.clientId === client.id && l.exerciseId === exerciseId && l.date === date);
+  if (log) {
+    log.kg = rounded;
+    log.reps = reps;
+  } else {
+    log = { id: newId("kg"), clientId: client.id, exerciseId, date, kg: rounded, reps };
+    s.weightLogs.push(log);
+  }
+  commit();
+  return { ...log };
 }
 /** Historial de pesos de un ejercicio, del más nuevo al más viejo (también en Free: lo ya registrado se ve). */
-export function listExerciseWeights(accessToken: string, exerciseId: string): WeightLog[] { void accessToken; void exerciseId; return pending(); }
+export function listExerciseWeights(accessToken: string, exerciseId: string): WeightLog[] {
+  const client = requireClientByToken(accessToken);
+  return db()
+    .weightLogs.filter((l) => l.clientId === client.id && l.exerciseId === exerciseId)
+    .map((l) => ({ ...l }))
+    .sort((a, b) => b.date.localeCompare(a.date));
+}
 /** Borrar un registro propio. */
-export function deleteExerciseWeight(accessToken: string, logId: string): void { void accessToken; void logId; return pending(); }
+export function deleteExerciseWeight(accessToken: string, logId: string): void {
+  const client = requireClientByToken(accessToken);
+  const s = db();
+  if (!s.weightLogs.some((l) => l.id === logId && l.clientId === client.id)) fail("No encontramos ese registro.");
+  s.weightLogs = s.weightLogs.filter((l) => l.id !== logId);
+  commit();
+}

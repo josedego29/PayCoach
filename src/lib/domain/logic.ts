@@ -1,4 +1,4 @@
-// Lógica de dominio pura (v6, Flexivo): sin store, sin I/O. Todo recibe "hoy"/"ahora" por parámetro.
+// Lógica de dominio pura (v7, Flexivo): sin store, sin I/O. Todo recibe "hoy"/"ahora" por parámetro.
 
 import {
   DUE_SOON_DAYS,
@@ -10,6 +10,7 @@ import {
   type ISODate,
   type ISODateTime,
   type MessageKind,
+  type Mood,
   type PackageProgress,
   type Payment,
   type PaymentFees,
@@ -285,6 +286,76 @@ export function missedReason(sessionDate: ISODate, today: ISODate): { reason: st
   if (ago === 0) return { reason: "Faltó a su sesión de hoy", context: "otro" };
   if (ago === 1) return { reason: "Faltó a su sesión de ayer", context: "ayer" };
   return { reason: `Faltó el ${weekdayLong(weekdayOf(sessionDate))}`, context: "otro" };
+}
+
+// ---------- v7: agenda del coach, ánimo de la mascota y próximo pago ----------
+
+/** Horario en que el coach puede poner sesiones (minutos desde medianoche) y paso entre inicios. */
+export const AGENDA_FIRST_START = 5 * 60;
+export const AGENDA_LAST_START = 21 * 60;
+export const AGENDA_STEP_MIN = 15;
+
+/** true si es una fecha de calendario real en formato YYYY-MM-DD. */
+export function isValidDate(date: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) && addDays(date, 0) === date;
+}
+
+/** Días sin sesiones marcadas a partir de los cuales la mascota vuelve a estar tranquila. */
+export const MOOD_STALE_DAYS = 7;
+
+const MOOD_MESSAGES: Record<Mood["kind"], string[]> = {
+  celebrando: [
+    "¡Qué logro! Estoy muy orgulloso de vos.",
+    "¡Lo estás logrando! Celebralo, te lo ganaste.",
+    "¡Meta alcanzada! Vamos por la siguiente.",
+  ],
+  feliz: [
+    "¡Qué buena sesión! Seguí así.",
+    "Cada sesión suma. ¡Me encanta tu constancia!",
+    "¡Muy bien! Nos vemos en la próxima.",
+  ],
+  triste: [
+    "Una falta no borra tu avance. ¡Agendá la próxima y seguimos!",
+    "Te extrañé. ¿Retomamos esta semana?",
+    "No pasa nada. Lo importante es que volvás.",
+  ],
+  tranquilo: [
+    "Cuando querás, agendá tu próxima sesión.",
+    "Tu próximo avance empieza con una sesión. ¡Animate!",
+    "Aquí estoy cuando querás retomar.",
+  ],
+};
+
+/**
+ * Ánimo de la mascota a partir de las sesiones del paquete actual. El mensaje cambia según el
+ * día, pero es el mismo durante todo el día.
+ */
+export function moodFor(
+  sessions: Pick<Session, "date" | "start" | "attendance">[],
+  total: number,
+  today: ISODate,
+): Mood {
+  const marked = sessions
+    .filter((s) => s.attendance !== "sin_marcar")
+    .sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
+  const last = marked[marked.length - 1];
+  let kind: Mood["kind"];
+  if (!last || diffDays(today, last.date) > MOOD_STALE_DAYS) kind = "tranquilo";
+  else if (last.attendance === "no_asistio") kind = "triste";
+  else kind = milestoneFor(marked.filter((s) => s.attendance === "asistio").length, total) ? "celebrando" : "feliz";
+  const options = MOOD_MESSAGES[kind];
+  const day = Math.abs(diffDays(today, "2000-01-01"));
+  return { kind, message: options[day % options.length] };
+}
+
+/** Próxima fecha de pago: vencimiento del paquete; hoy si ya está vencido; null sin paquete. */
+export function nextPaymentDateFor(
+  pkg: Pick<ClientPackage, "expiresOn"> | null,
+  status: ClientStatus,
+  today: ISODate,
+): ISODate | null {
+  if (!pkg) return null;
+  return status === "vencido" || pkg.expiresOn < today ? today : pkg.expiresOn;
 }
 
 // ---------- WhatsApp, SINPE y teléfonos ----------

@@ -12,6 +12,12 @@ const norm = (p: string) => (p.length > 1 ? p.replace(/\/+$/, "") : p);
 const COACH_TABS: Tab[] = [
   { href: "/t/", label: "Panel", Icon: IconPanel, match: (p) => p === "/t" || p.startsWith("/t/notificaciones") },
   { href: "/t/clientes/", label: "Clientes", Icon: IconUsers, match: (p) => p.startsWith("/t/clientes") || p.startsWith("/t/cliente") },
+  {
+    href: "/t/rutinas/",
+    label: "Rutinas",
+    Icon: IconDumbbell,
+    match: (p) => p.startsWith("/t/rutina") || p.startsWith("/t/biblioteca") || p.startsWith("/t/favoritas"),
+  },
   { href: "/t/ajustes/", label: "Ajustes", Icon: IconSliders, match: (p) => p.startsWith("/t/ajustes") || p.startsWith("/t/reporte") },
 ];
 
@@ -23,7 +29,7 @@ const CLIENT_TABS: Tab[] = [
 ];
 
 /**
- * Barra inferior fija. Prop: role = "coach" (Panel / Clientes / Ajustes) o "cliente" (Inicio /
+ * Barra inferior fija. Prop: role = "coach" (Panel / Clientes / Rutinas / Ajustes) o "cliente" (Inicio /
  * Rutinas / Medidas / Ajustes). Marca la pestaña activa según la ruta y respeta el safe-area.
  * Normalmente la monta AppShell; no hace falta usarla a mano.
  */

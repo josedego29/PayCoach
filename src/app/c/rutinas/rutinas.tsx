@@ -2,11 +2,13 @@
 
 import { useState } from "react";
 import type { Routine, RoutineExercise, Weekday } from "@/lib/domain/types";
-import { listMyRoutines } from "@/lib/services";
+import { getClientHome, listExerciseWeights, listMyRoutines } from "@/lib/services";
 import { IconBook, IconPlay } from "@/components/icons";
 import { ScreenTitle } from "@/components/ScreenTitle";
 import { YouTubeEmbed } from "@/components/YouTubeEmbed";
 import { ExampleNote, ClientGate } from "../_components/gate";
+import { RestPanel, useRestTimer, type RestTimer } from "../_components/rest-timer";
+import { WeightForm, WeightHistory } from "../_components/weight-log";
 import { plural } from "../dates";
 
 const DAYS = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
@@ -22,10 +24,15 @@ function repsLabel(reps: string): string {
 }
 
 export function Rutinas() {
-  return <ClientGate>{(token) => <Body routines={listMyRoutines(token)} />}</ClientGate>;
+  return (
+    <ClientGate>
+      {(token) => <Body token={token} pro={getClientHome(token)?.pro ?? false} routines={listMyRoutines(token)} />}
+    </ClientGate>
+  );
 }
 
-function Body({ routines }: { routines: Routine[] }) {
+function Body({ token, pro, routines }: { token: string; pro: boolean; routines: Routine[] }) {
+  const rest = useRestTimer();
   const [open, setOpen] = useState<string | null | undefined>(undefined);
   const openId = open === undefined ? (routines[0]?.id ?? null) : open;
   return (
@@ -69,7 +76,14 @@ function Body({ routines }: { routines: Routine[] }) {
                 {isOpen && (
                   <ul>
                     {r.exercises.map((ex, i) => (
-                      <ExerciseItem key={`${ex.exerciseId}-${i}`} ex={ex} />
+                      <ExerciseItem
+                        key={`${ex.exerciseId}-${i}`}
+                        id={`${r.id}-${i}`}
+                        token={token}
+                        pro={pro}
+                        rest={rest}
+                        ex={ex}
+                      />
                     ))}
                   </ul>
                 )}
@@ -83,9 +97,11 @@ function Body({ routines }: { routines: Routine[] }) {
   );
 }
 
-function ExerciseItem({ ex }: { ex: RoutineExercise }) {
-  const [panel, setPanel] = useState<"pasos" | "video" | null>(null);
-  const toggle = (p: "pasos" | "video") => setPanel((cur) => (cur === p ? null : p));
+function ExerciseItem({ id, token, pro, rest, ex }: { id: string; token: string; pro: boolean; rest: RestTimer; ex: RoutineExercise }) {
+  const [panel, setPanel] = useState<"pasos" | "video" | "peso" | null>(null);
+  const toggle = (p: "pasos" | "video" | "peso") => setPanel((cur) => (cur === p ? null : p));
+  const logs = listExerciseWeights(token, ex.exerciseId);
+  const resting = rest.timer?.id === id;
   const btn =
     "flex h-11 flex-1 items-center justify-center gap-2 rounded-xl border-[1.5px] border-line2 text-sm font-semibold text-ink";
   return (
@@ -108,6 +124,28 @@ function ExerciseItem({ ex }: { ex: RoutineExercise }) {
           </button>
         )}
       </div>
+      <div className="mt-2.5 flex gap-2.5">
+        {ex.restSec ? (
+          <button type="button" aria-expanded={resting} onClick={() => rest.start(id, ex.restSec!)} className={btn}>
+            <IconTimer />
+            Descanso {ex.restSec} s
+          </button>
+        ) : null}
+        {pro ? (
+          <button type="button" aria-expanded={panel === "peso"} onClick={() => toggle("peso")} className={btn}>
+            <IconWeight />
+            Registrar peso
+          </button>
+        ) : (
+          <button type="button" disabled aria-label="Registrar peso: disponible en Pro" className={`${btn} border-dashed text-muted!`}>
+            Disponible en Pro
+          </button>
+        )}
+      </div>
+      {!pro && <p className="mt-1.5 text-[13px] text-muted">Tu coach puede activarlo con Flexivo PRO.</p>}
+      {resting && <RestPanel rest={rest} name={ex.name} />}
+      {pro && panel === "peso" && <WeightForm token={token} exerciseId={ex.exerciseId} last={logs[0]} onDone={() => setPanel(null)} />}
+      <WeightHistory token={token} name={ex.name} logs={logs} />
       {panel === "pasos" && (
         <ol className="mt-3 space-y-3 rounded-2xl bg-surface2 p-4">
           {ex.instructions.length === 0 && <li className="text-sm text-muted">Todavía no hay pasos para este ejercicio.</li>}
@@ -127,5 +165,33 @@ function ExerciseItem({ ex }: { ex: RoutineExercise }) {
         </div>
       )}
     </li>
+  );
+}
+
+const icon = {
+  viewBox: "0 0 24 24",
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: 2,
+  strokeLinecap: "round" as const,
+  strokeLinejoin: "round" as const,
+  "aria-hidden": true,
+  className: "h-[18px] w-[18px] shrink-0 text-accent-ink",
+};
+
+function IconTimer() {
+  return (
+    <svg {...icon}>
+      <circle cx="12" cy="13.5" r="7.5" />
+      <path d="M12 10v3.5l2.5 1.5M9.5 2.5h5" />
+    </svg>
+  );
+}
+
+function IconWeight() {
+  return (
+    <svg {...icon}>
+      <path d="M3 9v6M6.5 6.5v11M17.5 6.5v11M21 9v6M6.5 12h11" />
+    </svg>
   );
 }

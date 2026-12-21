@@ -1,4 +1,4 @@
-// Forma del estado de la demo (v6) que se guarda en localStorage.
+// Forma del estado de la demo (v7) que se guarda en localStorage.
 
 import type {
   Client,
@@ -19,6 +19,7 @@ import type {
   TrainerSettings,
   Weekday,
   Colones,
+  WeightLog,
 } from "@/lib/domain/types";
 
 /** Rutina guardada: solo los RoutineExerciseInput; nombre, pasos y video se resuelven al leer. */
@@ -58,6 +59,7 @@ export interface StoreState {
   /** Videos que pegó el coach: id de ejercicio → video. */
   exerciseVideos: Record<string, ExerciseVideo>;
   measurements: Measurement[];
+  weightLogs: WeightLog[];
   clockOffsetDays: number;
   frozenTime: HHMM | null;
   activeClientId: string;
@@ -65,8 +67,8 @@ export interface StoreState {
   cardIntents: Record<string, CardIntent>;
 }
 
-export const STORAGE_KEY = "flexivo-demo-v6";
-export const STORAGE_VERSION = 6;
+export const STORAGE_KEY = "flexivo-demo-v7";
+export const STORAGE_VERSION = 7;
 
 export function newId(prefix: string): string {
   return `${prefix}_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;

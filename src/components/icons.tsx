@@ -293,3 +293,10 @@ export const IconLogout = (p: IconProps) => (
     <path d="M14 8l4 4-4 4M18 12H9" />
   </Svg>
 );
+
+export const IconPalette = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.2 0 1.8-.9 1.8-1.8 0-1.3-1-1.5-1-2.5 0-.9.7-1.5 1.7-1.5h2.2c2.1 0 3.8-1.6 3.8-3.9 0-4.1-3.8-7.3-8.5-7.3Z" />
+    <path d="M7.5 11.5v.1M10 7.8v.1M14.5 7.8v.1" />
+  </Svg>
+);

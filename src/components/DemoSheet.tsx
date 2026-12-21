@@ -9,11 +9,14 @@ import {
   demoSimulateSinpe,
   getActiveClientToken,
   getDemoTime,
+  getDemoTrainerId,
+  isPro,
   listDemoClients,
   now,
   resetDemo,
   setActiveClientToken,
   setDemoTime,
+  setPro,
   today,
 } from "@/lib/services";
 import { formatCRC } from "@/lib/format";
@@ -76,6 +79,18 @@ export function DemoSheet({ onClose }: { onClose: () => void }) {
   const inCoach = pathname.startsWith("/t");
   const activeToken = getActiveClientToken();
   const clients = listDemoClients();
+  const trainerId = getDemoTrainerId();
+  const pro = isPro(trainerId);
+
+  function plan(next: boolean) {
+    if (next === pro) return;
+    try {
+      setPro(trainerId, next);
+      showToast(next ? "PRO activado (simulado)" : "Ahora estás en Free");
+    } catch (e) {
+      showToast(errText(e), "info");
+    }
+  }
 
   async function card() {
     setBusy(true);
@@ -164,6 +179,19 @@ export function DemoSheet({ onClose }: { onClose: () => void }) {
         <p className="mt-2 text-sm leading-5 text-muted">
           Solo para la demostración. Los datos son de ejemplo y se guardan en este navegador.
         </p>
+
+        <section className="mt-6">
+          <h3 className={label}>Plan del coach</h3>
+          <div className="flex gap-2.5">
+            <button type="button" className={seg(!pro)} aria-pressed={!pro} onClick={() => plan(false)}>
+              Free
+            </button>
+            <button type="button" className={seg(pro)} aria-pressed={pro} onClick={() => plan(true)}>
+              Pro
+            </button>
+          </div>
+          <p className="mt-2 text-sm text-muted">Para mostrar las dos versiones</p>
+        </section>
 
         <section className="mt-6">
           <h3 className={label}>Pagos</h3>

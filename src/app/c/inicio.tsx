@@ -16,12 +16,12 @@ import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { IconCalendar, IconCard, IconCheck, IconChevron, IconHeart, IconStar } from "@/components/icons";
-import { Mascot } from "@/components/Mascot";
 import { Segments } from "@/components/Segments";
 import { ScreenTitle } from "@/components/ScreenTitle";
 import { StatusPill, pillKindFor } from "@/components/StatusPill";
 import { Skeleton, useNow, useStore } from "@/components/useDemo";
 import { ExampleNote, InvalidLink } from "./_components/gate";
+import { MoodMascot } from "./_components/MoodMascot";
 import {
   crDateOf,
   diffDays,
@@ -55,7 +55,7 @@ export function Inicio() {
 }
 
 function InicioBody({ home, now }: { home: ClientHome; now: Date }) {
-  const { client, coachName, summary, latestMessage, sessions, scheduleLabel } = home;
+  const { client, coachName, summary, latestMessage, sessions, scheduleLabel, mood, nextPaymentDate, branding } = home;
   const { pkg, progress, status } = summary;
   const coachFirst = firstName(coachName);
   const today = serviceToday();
@@ -65,19 +65,29 @@ function InicioBody({ home, now }: { home: ClientHome; now: Date }) {
 
   return (
     <div className="space-y-3 pb-2">
-      <ScreenTitle eyebrow={`Tu coach: ${coachFirst}`} title={`Hola, ${firstName(client.name)}`} />
+      <ScreenTitle
+        eyebrow={`Tu coach: ${coachFirst}${branding.businessName ? ` · ${branding.businessName}` : ""}`}
+        title={`Hola, ${firstName(client.name)}`}
+        subtitle={branding.welcome ?? undefined}
+      />
 
       <Card href="/c/paquete/" className="flex items-center gap-2.5 p-3.5">
         <IconCard className="h-6 w-6 shrink-0 text-accent-ink" />
         <span className="min-w-0 flex-1">
           <span className="block text-[15px] font-semibold leading-5">
-            {sinpePending ? "SINPE por confirmar" : status === "al_dia" ? "Paquete pagado" : status === "vencido" ? "Paquete vencido" : summary.statusDetail}
+            {sinpePending
+              ? "SINPE por confirmar"
+              : status === "vencido" || !nextPaymentDate
+                ? "Pagá para seguir"
+                : `Próximo pago: ${longDate(nextPaymentDate)}`}
           </span>
-          <span className="block truncate whitespace-nowrap text-[13px] leading-[18px] text-muted">
-            {pkg ? `${formatCRC(pkg.priceCRC)} · ${!sinpePending && client.preferredMethod === "card" && client.cardLast4 ? `Tarjeta •• ${client.cardLast4}` : "SINPE"}` : "Sin paquete"}
+          <span className="mt-0.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+            <span className="whitespace-nowrap text-[13px] leading-[18px] text-muted">
+              {pkg ? `${formatCRC(pkg.priceCRC)} · ${!sinpePending && client.preferredMethod === "card" && client.cardLast4 ? `Tarjeta •• ${client.cardLast4}` : "SINPE"}` : "Sin paquete"}
+            </span>
+            <StatusPill kind={status === "al_dia" && !sinpePending ? "pagado" : pillKindFor(status, sinpePending)} />
           </span>
         </span>
-        <StatusPill kind={status === "al_dia" && !sinpePending ? "pagado" : pillKindFor(status, sinpePending)} />
         <IconChevron className="h-5 w-5 shrink-0 text-muted" />
       </Card>
 
@@ -90,8 +100,9 @@ function InicioBody({ home, now }: { home: ClientHome; now: Date }) {
               {pkg ? `Paquete de ${plural(pkg.sessions + pkg.extraSessions, "sesión", "sesiones")} · ${perWeekLabel(pkg.perWeek, true)}` : "Todavía no tenés un paquete"}
             </p>
           </div>
-          <Mascot size={64} />
+          <MoodMascot kind={mood.kind} />
         </div>
+        <p className="rounded-2xl rounded-tr-md bg-surface2 px-3.5 py-2.5 text-[15px] font-semibold leading-5">{mood.message}</p>
         {progress && (
           <>
             <Segments total={progress.total} filled={progress.attended} />
