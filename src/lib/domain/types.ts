@@ -229,7 +229,7 @@ export interface Payment {
   reference: string;
   /**
    * v9: comprobante del SINPE que subió el cliente, como data URL (image/png, image/jpeg o
-   * image/webp), reducido en el navegador a ≤ 1280 px de lado y ≤ 400 KB. null si no subió.
+   * image/webp), reducido en el navegador a ≤ 1280 px de lado y ≤ 300 KB. null si no subió.
    * Opcional para datos viejos.
    */
   receiptDataUrl?: string | null;

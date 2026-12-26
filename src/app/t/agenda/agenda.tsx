@@ -1,18 +1,20 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { AgendaRow } from "@/components/AgendaRow";
+import { BlockDaysSheet, blockedLabel } from "@/components/BlockDaysSheet";
 import { Button } from "@/components/Button";
 import { addDaysISO, longDay, mondayOf, time12, WEEKDAY_SHORT, weekdayOfDate } from "@/components/dates";
 import { Field, inputClass } from "@/components/Field";
-import { IconChevron, IconPlus } from "@/components/icons";
+import { IconChevron, IconLock, IconPlus } from "@/components/icons";
 import { tryAction } from "@/components/run-action";
 import { EmptyNote, FixedBar, SectionHeader } from "@/components/Section";
 import { ScreenTitle } from "@/components/ScreenTitle";
 import { Sheet } from "@/components/Sheet";
 import { Skeleton, useNow, useTrainerId } from "@/components/useDemo";
 import type { AgendaEntry, HHMM, ISODate } from "@/lib/domain/types";
-import { addSessionForClient, cancelSession, listAgenda, listClients, rescheduleSession, today } from "@/lib/services";
+import { addSessionForClient, cancelSession, listAgenda, listBlockedDays, listClients, rescheduleSession, today, unblockDay } from "@/lib/services";
 
 /** 05:00 a 21:00 cada 15 minutos. */
 const TIMES: HHMM[] = Array.from({ length: 65 }, (_, i) => {
@@ -20,7 +22,7 @@ const TIMES: HHMM[] = Array.from({ length: 65 }, (_, i) => {
   return `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
 });
 
-type Open = { kind: "move" | "cancel"; entry: AgendaEntry } | { kind: "add" } | null;
+type Open = { kind: "move" | "cancel"; entry: AgendaEntry } | { kind: "add" } | { kind: "block" } | null;
 
 export function Agenda() {
   const { mounted, trainerId } = useTrainerId();
@@ -31,13 +33,16 @@ export function Agenda() {
 
 function Body({ trainerId, nowMs }: { trainerId: string; nowMs: number }) {
   const todayDate = today();
-  const [picked, setPicked] = useState<ISODate | null>(null);
+  const linked = useSearchParams().get("dia");
+  const [picked, setPicked] = useState<ISODate | null>(linked && /^\d{4}-\d{2}-\d{2}$/.test(linked) ? linked : null);
   const [open, setOpen] = useState<Open>(null);
   const selected = picked ?? todayDate;
   const monday = mondayOf(selected);
   const days = Array.from({ length: 7 }, (_, i) => addDaysISO(monday, i));
   const week = listAgenda(trainerId, monday, 7);
   const list = week.filter((e) => e.session.date === selected);
+  const blocked = new Map(listBlockedDays(trainerId, monday).map((b) => [b.date, b]));
+  const selectedBlock = blocked.get(selected);
   const close = () => setOpen(null);
 
   const arrow = "flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-line bg-surface";
@@ -63,30 +68,51 @@ function Body({ trainerId, nowMs }: { trainerId: string; nowMs: number }) {
           const on = d === selected;
           const isToday = d === todayDate;
           const count = week.filter((e) => e.session.date === d).length;
+          const block = blocked.get(d);
           return (
             <button
               key={d}
               type="button"
               onClick={() => setPicked(d)}
               aria-pressed={on}
-              aria-label={`${longDay(d)}${isToday ? ", hoy" : ""}, ${count === 1 ? "1 sesión" : `${count} sesiones`}`}
+              aria-label={`${longDay(d)}${isToday ? ", hoy" : ""}, ${count === 1 ? "1 sesión" : `${count} sesiones`}${block ? `, ${blockedLabel(block.reason, ": ")}` : ""}`}
+              style={block && !on ? { backgroundImage: "repeating-linear-gradient(135deg, var(--line) 0 3px, transparent 3px 8px)" } : undefined}
               className={`flex h-[68px] flex-col items-center justify-center rounded-2xl border-[1.5px] ${
-                on ? "border-accent bg-accent text-on-accent" : isToday ? "border-accent bg-surface text-accent-ink" : "border-line bg-surface text-ink"
+                on ? "border-accent bg-accent text-on-accent" : isToday ? "border-accent bg-surface text-accent-ink" : block ? "border-line2 bg-surface2 text-muted" : "border-line bg-surface text-ink"
               }`}
             >
               <span className="text-xs font-semibold">{WEEKDAY_SHORT[weekdayOfDate(d)]}</span>
               <span className="font-display text-lg font-semibold leading-6">{Number(d.slice(8))}</span>
-              <span className={`h-1.5 w-1.5 rounded-full ${count ? "bg-current" : "bg-transparent"}`} />
+              {block ? (
+                <IconLock className="h-3.5 w-3.5" />
+              ) : (
+                <span className={`h-1.5 w-1.5 rounded-full ${count ? "bg-current" : "bg-transparent"}`} />
+              )}
             </button>
           );
         })}
       </div>
 
+      <div className="mt-2 flex justify-end">
+        <Button variant="outline" size="sm" onClick={() => setOpen({ kind: "block" })}>
+          <IconLock className="h-4 w-4" /> Bloquear días
+        </Button>
+      </div>
+
       <SectionHeader
         title={selected === todayDate ? "Hoy" : longDay(selected)}
-        className="mt-5"
+        className="mt-3"
         right={<span className="shrink-0 text-[13px] text-muted">{list.length === 1 ? "1 sesión" : `${list.length} sesiones`}</span>}
       />
+      {selectedBlock && (
+        <div className="mb-2 flex items-center gap-3 rounded-2xl border border-line2 bg-surface2 py-2 pl-4 pr-2">
+          <IconLock className="h-5 w-5 shrink-0 text-muted" />
+          <p className="min-w-0 flex-1 text-sm font-semibold">{blockedLabel(selectedBlock.reason, " · ")}</p>
+          <Button variant="outline" size="sm" onClick={() => tryAction(() => unblockDay(trainerId, selectedBlock.id), "Día desbloqueado")}>
+            Desbloquear
+          </Button>
+        </div>
+      )}
       {list.length === 0 ? (
         <EmptyNote>No tenés sesiones este día.</EmptyNote>
       ) : (
@@ -112,6 +138,9 @@ function Body({ trainerId, nowMs }: { trainerId: string; nowMs: number }) {
         </Button>
       </FixedBar>
 
+      {open?.kind === "block" && (
+        <BlockDaysSheet trainerId={trainerId} initialDate={selected < todayDate ? todayDate : selected} onClose={close} onGoTo={setPicked} />
+      )}
       {open?.kind === "add" && (
         <AddSheet trainerId={trainerId} initialDate={selected < todayDate ? todayDate : selected} onClose={close} onDone={setPicked} />
       )}

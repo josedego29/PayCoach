@@ -13,6 +13,7 @@ import { IconBell, IconCalendar, IconCheck, IconChevron } from "@/components/ico
 import { tryAction } from "@/components/run-action";
 import { EmptyNote, SampleNote, SectionHeader } from "@/components/Section";
 import { Sheet } from "@/components/Sheet";
+import { SinpePending } from "@/components/SinpeReceipt";
 import { StatusPill } from "@/components/StatusPill";
 import { Skeleton, useNow, useTrainerId } from "@/components/useDemo";
 import { firstName, longDay, monthName, previousMonth } from "@/components/dates";
@@ -20,14 +21,12 @@ import type { MessageSuggestion } from "@/lib/domain/types";
 import { formatCRC } from "@/lib/format";
 import {
   chooseSuggestionTemplate,
-  confirmSinpe,
   getBranding,
   getDashboard,
   getMembership,
   getTrainer,
   listMonthCollections,
   listSuggestionOptions,
-  rejectSinpe,
   sendSuggestion,
   setTemplateHidden,
   today,
@@ -129,27 +128,7 @@ function PanelBody({ trainerId, nowMs }: { trainerId: string; nowMs: number }) {
       ) : (
         <div className="flex flex-col gap-2.5">
           {d.awaitingSinpe.map(({ payment, clientName }) => (
-            <Card key={payment.id} className="!p-3.5">
-              <div className="flex items-center gap-3">
-                <Avatar name={clientName} />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-base font-semibold">{clientName}</p>
-                  <p className="text-[13px] text-muted">{formatCRC(payment.amountCRC)} · SINPE Móvil</p>
-                </div>
-                <Button size="sm" onClick={() => tryAction(() => confirmSinpe(trainerId, payment.id), `SINPE de ${clientName} confirmado`)}>
-                  Confirmar
-                </Button>
-              </div>
-              <div className="mt-1 flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => tryAction(() => rejectSinpe(trainerId, payment.id), "Marcaste que el SINPE no llegó")}
-                  className="h-11 px-2 text-[13px] font-semibold text-muted underline-offset-2 hover:underline"
-                >
-                  No llegó
-                </button>
-              </div>
-            </Card>
+            <SinpePending key={payment.id} trainerId={trainerId} payment={payment} clientName={clientName} />
           ))}
         </div>
       )}

@@ -1,4 +1,4 @@
-// Fachada de servicios de Flexivo (v8): lo ÚNICO que la UI importa de src/lib (junto con
+// Fachada de servicios de Flexivo (v9): lo ÚNICO que la UI importa de src/lib (junto con
 // domain/types y format). Contrato fijado por el agente de decisiones: el backend implementa
 // los cuerpos, la UI programa contra estas firmas. No cambiar firmas sin acordarlo.
 //
@@ -32,6 +32,7 @@ import {
   type LibraryExercise,
   type MeasureKey,
   type MeasureSeries,
+  type Measurement,
   type MessageKind,
   type MessageSuggestion,
   type MessageTemplate,
@@ -88,7 +89,6 @@ import {
   monthOf,
   moodFor,
   nextPaymentDateFor,
-  normalizeSinpePhone,
   normalizeSinpeReference,
   normalizeWhatsapp,
   overlaps,
@@ -109,6 +109,7 @@ import { processWebhookEvent } from "@/lib/payments/webhook";
 import { parseYouTubeId } from "@/lib/format";
 import {
   allExercises,
+  blockedDayOn,
   clientByToken,
   clientOf,
   clientsOf,
@@ -160,15 +161,30 @@ function requireClientByToken(accessToken: string): Client {
   return clientByToken(accessToken) ?? fail("Este enlace no es válido.");
 }
 
-/** Logo: data URL png/jpeg/webp en base64, hasta 150 KB decodificado. */
+/** Data URL png/jpeg/webp en base64 y sus bytes decodificados, o null si no lo es. */
+function parseImageDataUrl(dataUrl: unknown): { dataUrl: string; bytes: number } | null {
+  const match = typeof dataUrl === "string" ? /^data:image\/(?:png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(dataUrl) : null;
+  if (!match || match[1].length % 4 !== 0) return null;
+  const padding = match[1].endsWith("==") ? 2 : match[1].endsWith("=") ? 1 : 0;
+  return { dataUrl: match[0], bytes: (match[1].length / 4) * 3 - padding };
+}
+
+/** Comprobante SINPE: hasta 300 KB decodificado; null si no subió. */
+const MAX_RECEIPT_BYTES = 300 * 1024;
+function validateReceipt(dataUrl: unknown): string | null {
+  if (dataUrl === null || dataUrl === undefined || dataUrl === "") return null;
+  const image = parseImageDataUrl(dataUrl) ?? fail("El comprobante tiene que ser una imagen PNG, JPG o WebP.");
+  if (image.bytes > MAX_RECEIPT_BYTES) fail("El comprobante pesa más de 300 KB. Probá con una imagen más liviana.");
+  return image.dataUrl;
+}
+
+/** Logo: hasta 150 KB decodificado. */
 const MAX_LOGO_BYTES = 150 * 1024;
 function validateLogo(dataUrl: unknown): string | null {
   if (dataUrl === null) return null;
-  const match = typeof dataUrl === "string" ? /^data:image\/(?:png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(dataUrl) : null;
-  if (!match || match[1].length % 4 !== 0) fail("El logo tiene que ser una imagen PNG, JPG o WebP.");
-  const padding = match[1].endsWith("==") ? 2 : match[1].endsWith("=") ? 1 : 0;
-  if ((match[1].length / 4) * 3 - padding > MAX_LOGO_BYTES) fail("El logo pesa más de 150 KB. Probá con una imagen más liviana.");
-  return match[0];
+  const image = parseImageDataUrl(dataUrl) ?? fail("El logo tiene que ser una imagen PNG, JPG o WebP.");
+  if (image.bytes > MAX_LOGO_BYTES) fail("El logo pesa más de 150 KB. Probá con una imagen más liviana.");
+  return image.dataUrl;
 }
 
 /** Valida un cambio de personalización y devuelve la personalización resultante. */
@@ -248,7 +264,7 @@ export function demoSimulateSinpe(): { clientName: string; amountCRC: Colones } 
   if (!target) return null;
   const offer = renewalOffer(target);
   const reference = uniqueSinpeReference();
-  const payment = reportSinpe(target.client, offer, reference);
+  const payment = reportSinpe(target.client, offer, reference, null);
   return { clientName: target.client.name, amountCRC: payment.amountCRC };
 }
 
@@ -492,6 +508,7 @@ export function createClient(trainerId: string, input: CreateClientInput): Clien
     method: input.method,
     status: "paid",
     reference: input.method === "card" ? `ch_mock_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 14)}` : uniqueSinpeReference(),
+    receiptDataUrl: null,
     fees: input.method === "card" ? computeFees(offer.priceCRC) : null,
     createdAt: at,
     confirmedAt: at,
@@ -558,6 +575,7 @@ export function confirmSinpe(trainerId: string, paymentId: string): Payment {
 export function rejectSinpe(trainerId: string, paymentId: string): Payment {
   const payment = awaitingSinpePayment(trainerId, paymentId);
   payment.status = "failed";
+  payment.receiptDataUrl = null;
   const s = db();
   s.packages = s.packages.filter((p) => !(p.paymentId === payment.id && p.state === "pendiente_sinpe"));
   commit();
@@ -1184,7 +1202,7 @@ function freeSlotsFor(trainerId: string, from: ISODate, days: number): FreeSlot[
   const out: FreeSlot[] = [];
   for (let i = 0; i < days; i++) {
     const date = addDays(from, i);
-    if (!settings.workDays.includes(weekdayOf(date))) continue;
+    if (!settings.workDays.includes(weekdayOf(date)) || blockedDayOn(trainerId, date)) continue;
     for (const start of times) {
       const slot = { start, durationMin: settings.sessionMinutes };
       if (crInstant(date, start).getTime() <= nowMs) continue;
@@ -1195,7 +1213,15 @@ function freeSlotsFor(trainerId: string, from: ISODate, days: number): FreeSlot[
   return out;
 }
 
-/** Espacios libres del coach desde `from` por `days` días (sin los ocupados ni los que ya pasaron). */
+/** Para el cliente: falla si su coach bloqueó esa fecha. */
+function assertNotBlockedForClient(trainerId: string, date: ISODate): void {
+  const blocked = blockedDayOn(trainerId, date);
+  if (!blocked) return;
+  const reason = blocked.reason ? ` (${blocked.reason})` : "";
+  fail(`${firstName(db().trainer.name)} bloqueó el ${formatDayMonth(date)}${reason}.`);
+}
+
+/** Espacios libres del coach desde `from` por `days` días (sin ocupados, pasados ni días bloqueados). */
 export function listFreeSlots(accessToken: string, from: ISODate, days: number): FreeSlot[] {
   const client = requireClientByToken(accessToken);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from)) fail("La fecha no es válida.");
@@ -1232,6 +1258,7 @@ export function bookSession(accessToken: string, date: ISODate, start: HHMM): Ag
   if (progress.remaining <= 0) fail("Ya usaste todas las sesiones de tu paquete. Renovalo para agendar más.");
   if (progress.toBook <= 0) fail("Ya agendaste todas las sesiones de tu paquete.");
   if (crInstant(date, start).getTime() <= nowDate().getTime()) fail("Ese horario ya pasó. Elegí otro.");
+  assertNotBlockedForClient(client.trainerId, date);
   const free = freeSlotsFor(client.trainerId, date, 1).find((slot) => slot.start === start);
   if (!free) fail("Ese espacio ya no está disponible. Elegí otro.");
   const session = newSession(client, pkg, date, start, free.durationMin);
@@ -1304,6 +1331,7 @@ async function chargeCard(client: Client, kind: PaymentKind, offerId: string | n
       method: "card",
       status: "pending_confirmation",
       reference: charge.chargeId,
+      receiptDataUrl: null,
       fees: null,
       createdAt: nowISO(),
       confirmedAt: null,
@@ -1326,28 +1354,45 @@ async function chargeCard(client: Client, kind: PaymentKind, offerId: string | n
   }
 }
 
-/** El cliente reporta su SINPE: pago por confirmar y paquete nuevo en pendiente_sinpe. */
-function reportSinpe(client: Client, offer: PackageOffer, reference: string): Payment {
+/**
+ * Valida un SINPE reportado y agrega (sin guardar en disco) el pago por confirmar. Exige
+ * referencia o comprobante; lo que venga tiene que ser válido.
+ */
+function addSinpePayment(client: Client, kind: PaymentKind, amountCRC: Colones, reference: string | null, receipt: string | null): Payment {
   const s = db();
-  const ref = normalizeSinpeReference(reference ?? "") ?? fail("La referencia debe tener entre 6 y 30 letras o números.");
+  const receiptDataUrl = validateReceipt(receipt);
+  const typed = (reference ?? "").trim();
+  if (!typed && !receiptDataUrl) fail("Subí el comprobante de tu SINPE o escribí la referencia.");
+  const ref = typed ? (normalizeSinpeReference(typed) ?? fail("La referencia debe tener entre 6 y 30 letras o números.")) : "";
   if (pendingSinpeOf(client.id)) fail("Ya tenés un SINPE por confirmar. Esperá a que tu coach lo revise.");
-  const used = s.payments.some((p) => p.trainerId === client.trainerId && p.method === "sinpe" && p.status !== "failed" && p.reference.toLowerCase() === ref.toLowerCase());
+  if (inFlight.has(client.id)) fail("Ya estamos procesando tu pago. Esperá un momento.");
+  const used =
+    ref !== "" &&
+    s.payments.some((p) => p.trainerId === client.trainerId && p.method === "sinpe" && p.status !== "failed" && p.reference.toLowerCase() === ref.toLowerCase());
   if (used) fail("Esa referencia ya fue usada. Revisá el comprobante de tu SINPE.");
-  const today = todayCR();
   const payment: Payment = {
     id: newId("pay"),
     trainerId: client.trainerId,
     clientId: client.id,
-    kind: "paquete",
-    amountCRC: offer.priceCRC,
+    kind,
+    amountCRC,
     method: "sinpe",
     status: "pending_confirmation",
     reference: ref,
+    receiptDataUrl,
     fees: null,
     createdAt: nowISO(),
     confirmedAt: null,
   };
   s.payments.push(payment);
+  return payment;
+}
+
+/** El cliente reporta su SINPE de un paquete: pago por confirmar y paquete nuevo en pendiente_sinpe. */
+function reportSinpe(client: Client, offer: PackageOffer, reference: string | null, receipt: string | null): Payment {
+  const s = db();
+  const payment = addSinpePayment(client, "paquete", offer.priceCRC, reference, receipt);
+  const today = todayCR();
   s.packages.push({
     id: newId("pkg"),
     trainerId: client.trainerId,
@@ -1367,8 +1412,8 @@ function reportSinpe(client: Client, offer: PackageOffer, reference: string): Pa
 
 /**
  * Comprar o renovar. method "card": cobro único a la tarjeta guardada (pasarela simulada,
- * webhook firmado): queda pagado al instante. method "sinpe": requiere sinpeReference (6–30
- * letras o números, no repetida); queda "SINPE por confirmar" hasta que el coach confirme.
+ * webhook firmado): queda pagado al instante. method "sinpe": requiere comprobante
+ * (PNG/JPG/WebP ≤ 300 KB) o sinpeReference (6–30 letras o números, no repetida); queda "SINPE por confirmar" hasta que el coach confirme.
  * Error si ya hay un pago por confirmar o si no tiene tarjeta guardada.
  * El paquete nuevo empieza hoy; si el actual tiene sesiones sin usar, se suman al nuevo.
  */
@@ -1385,7 +1430,7 @@ export async function buyPackage(
   if (method === "card") {
     return chargeCard(client, "paquete", offer.id, offer.priceCRC, `Paquete de ${offer.sessions} sesiones - ${db().trainer.name}`);
   }
-  if (method === "sinpe") return reportSinpe(client, offer, sinpeReference ?? "");
+  if (method === "sinpe") return reportSinpe(client, offer, sinpeReference ?? null, receiptDataUrl ?? null);
   return fail("Método de pago inválido.");
 }
 /** "Sesión extra": suma 1 al paquete actual con cobro aparte a la tarjeta. Error si no hay paquete pagado. */
@@ -1403,20 +1448,25 @@ export function listMyRoutines(accessToken: string): Routine[] {
   const mine = db().routines.filter((r) => r.trainerId === client.trainerId && r.clientId === client.id).map(toRoutine);
   return [...mine.filter((r) => r.weekdays.includes(weekday)), ...mine.filter((r) => !r.weekdays.includes(weekday))];
 }
-/** v7: Peso (kg), % de grasa (%) y Masa muscular (kg), un punto por mes. */
-export function listMeasureSeries(accessToken: string): MeasureSeries[] {
-  const client = requireClientByToken(accessToken);
-  const rows = db().measurements.filter((m) => m.clientId === client.id).sort((a, b) => a.date.localeCompare(b.date));
-  const defs: { key: MeasureKey; label: string; unit: string }[] = [
-    { key: "peso", label: "Peso", unit: "kg" },
-    { key: "grasa", label: "% de grasa", unit: "%" },
-    { key: "musculo", label: "Masa muscular", unit: "kg" },
-  ];
-  return defs.map(({ key, label, unit }) => {
+const MEASURES: { key: MeasureKey; label: string; unit: string; min: number; max: number }[] = [
+  { key: "peso", label: "Peso", unit: "kg", min: 20, max: 300 },
+  { key: "grasa", label: "% de grasa", unit: "%", min: 3, max: 70 },
+  { key: "musculo", label: "Masa muscular", unit: "kg", min: 10, max: 120 },
+];
+
+/** Un punto por mes: la última medición de cada mes. */
+function measureSeriesOf(clientId: string): MeasureSeries[] {
+  const rows = db().measurements.filter((m) => m.clientId === clientId).sort((a, b) => a.date.localeCompare(b.date));
+  return MEASURES.map(({ key, label, unit }) => {
     const byMonth = new Map<string, number>();
     for (const row of rows) byMonth.set(monthOf(row.date), row.values[key]);
     return { key, label, unit, points: [...byMonth.entries()].map(([month, value]) => ({ month, value })) };
   });
+}
+
+/** v7: Peso (kg), % de grasa (%) y Masa muscular (kg), un punto por mes. */
+export function listMeasureSeries(accessToken: string): MeasureSeries[] {
+  return measureSeriesOf(requireClientByToken(accessToken).id);
 }
 
 export interface ClientSettingsPatch {
@@ -1432,11 +1482,8 @@ export function updateClientSettings(accessToken: string, patch: ClientSettingsP
     if (patch.preferredMethod !== "card" && patch.preferredMethod !== "sinpe") fail("Método de pago inválido.");
     if (patch.preferredMethod === "card" && !client.cardLast4) fail("Todavía no tenés una tarjeta guardada.");
   }
-  let phone: string | undefined;
-  if (patch.sinpePhone !== undefined) phone = normalizeSinpePhone(patch.sinpePhone) ?? fail("El SINPE debe tener 8 dígitos, por ejemplo 8888-0000.");
   if (patch.paymentReminders !== undefined) client.paymentReminders = patch.paymentReminders;
   if (patch.preferredMethod !== undefined) client.preferredMethod = patch.preferredMethod;
-  if (phone !== undefined) client.sinpePhone = phone;
   commit();
   return { ...client };
 }
@@ -1544,6 +1591,7 @@ function assertCoachSlot(trainerId: string, date: ISODate, start: HHMM, duration
   if (minutes < AGENDA_FIRST_START || minutes > AGENDA_LAST_START) fail("Elegí una hora entre las 5:00 a. m. y las 9:00 p. m.");
   if (minutes % AGENDA_STEP_MIN !== 0) fail("Elegí una hora en pasos de 15 minutos, por ejemplo 7:00 o 7:15.");
   if (crInstant(date, start).getTime() <= nowDate().getTime()) fail("Ese horario ya pasó. Elegí otro.");
+  if (blockedDayOn(trainerId, date)) fail("Ese día está bloqueado.");
   const clash = sessionsOf(trainerId).find((x) => x.id !== ignoreId && x.date === date && overlaps(x, { start, durationMin }));
   if (clash) {
     const name = firstName(clientOf(trainerId, clash.clientId)?.name ?? "otro cliente");
@@ -1852,6 +1900,7 @@ export function rescheduleMySession(accessToken: string, sessionId: string, date
   if (crInstant(date, start).getTime() <= nowDate().getTime()) fail("Ese horario ya pasó. Elegí otro.");
   const pkg = db().packages.find((p) => p.id === session.packageId);
   if (pkg && date > pkg.expiresOn) fail("Esa fecha es después del vencimiento de tu paquete.");
+  assertNotBlockedForClient(client.trainerId, date);
   const free = freeSlotsFor(client.trainerId, date, 1).some((slot) => slot.start === start);
   const clash = sessionsOf(client.trainerId).some(
     (x) => x.id !== session.id && x.date === date && overlaps(x, { start, durationMin: session.durationMin }),
@@ -1915,20 +1964,64 @@ export function setCoachLogo(trainerId: string, dataUrl: string | null): Brandin
 // =====================================================================================
 
 /** Días bloqueados desde `from` (incluido), por fecha ascendente. */
-export function listBlockedDays(trainerId: string, from: ISODate): BlockedDay[] { void trainerId; void from; return pending(); }
+export function listBlockedDays(trainerId: string, from: ISODate): BlockedDay[] {
+  if (!isValidDate(from)) fail("La fecha no es válida.");
+  if (!owns(trainerId)) return [];
+  return db()
+    .blockedDays.filter((b) => b.trainerId === trainerId && b.date >= from)
+    .map((b) => ({ ...b }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+
+const MAX_BLOCK_DAYS = 60;
+const MAX_BLOCK_REASON = 40;
+
+function assertDateRange(from: ISODate, to: ISODate): void {
+  if (!isValidDate(from) || !isValidDate(to)) fail("La fecha no es válida.");
+  if (from > to) fail("La fecha final no puede ser antes de la inicial.");
+}
+
 /**
  * Bloquea un rango de días (from..to incluidos, máximo 60 días; no en el pasado). Ya bloqueados se
  * ignoran. Devuelve los días creados. NO cancela sesiones ya agendadas en esos días: la UI
  * avisa cuántas hay (sessionsOnDays) para que el coach las mueva o cancele.
  */
 export function blockDays(trainerId: string, from: ISODate, to: ISODate, reason: string | null): BlockedDay[] {
-  void trainerId; void from; void to; void reason; return pending();
+  requireTrainer(trainerId);
+  assertDateRange(from, to);
+  if (from < todayCR()) fail("No podés bloquear días que ya pasaron.");
+  const count = diffDays(to, from) + 1;
+  if (count > MAX_BLOCK_DAYS) fail(`Podés bloquear hasta ${MAX_BLOCK_DAYS} días seguidos.`);
+  if (reason !== null && typeof reason !== "string") fail("Ajuste inválido.");
+  const clean = (reason ?? "").trim() || null;
+  if (clean && clean.length > MAX_BLOCK_REASON) fail(`El motivo puede tener hasta ${MAX_BLOCK_REASON} caracteres.`);
+  const created: BlockedDay[] = [];
+  for (let i = 0; i < count; i++) {
+    const date = addDays(from, i);
+    if (!blockedDayOn(trainerId, date)) created.push({ id: newId("blk"), trainerId, date, reason: clean });
+  }
+  if (created.length > 0) {
+    db().blockedDays.push(...created);
+    commit();
+  }
+  return created.map((b) => ({ ...b }));
 }
-export function unblockDay(trainerId: string, blockedDayId: string): void { void trainerId; void blockedDayId; return pending(); }
+
+export function unblockDay(trainerId: string, blockedDayId: string): void {
+  requireTrainer(trainerId);
+  const s = db();
+  if (!s.blockedDays.some((b) => b.id === blockedDayId && b.trainerId === trainerId)) fail("Ese día ya no está bloqueado.");
+  s.blockedDays = s.blockedDays.filter((b) => b.id !== blockedDayId);
+  commit();
+}
+
 /** Sesiones sin marcar del coach en esas fechas (para avisar al bloquear). */
 export function sessionsOnDays(trainerId: string, from: ISODate, to: ISODate): AgendaEntry[] {
-  void trainerId; void from; void to; return pending();
+  assertDateRange(from, to);
+  const all = sessionsOf(trainerId);
+  return agendaEntries(all.filter((s) => s.attendance === "sin_marcar" && s.date >= from && s.date <= to).sort(bySessionTime), all);
 }
+
 /**
  * Reglas v9 que aplican las funciones existentes: listFreeSlots no ofrece días bloqueados;
  * bookSession, rescheduleMySession, rescheduleSession y addSessionForClient fallan en días
@@ -1938,9 +2031,70 @@ export function sessionsOnDays(trainerId: string, from: ISODate, to: ISODate): A
 
 /** Número SINPE del coach para que el cliente lo copie (solo lectura). */
 export function getCoachSinpeForClient(accessToken: string): { phone: string; coachName: string } {
-  void accessToken; return pending();
+  requireClientByToken(accessToken);
+  const { sinpePhone, name } = db().trainer;
+  return { phone: sinpePhone, coachName: name };
 }
 /** El cliente reporta un SINPE ya hecho para una sesión extra (antes solo con tarjeta). */
 export async function buyExtraSessionSinpe(accessToken: string, sinpeReference: string | null, receiptDataUrl: string | null): Promise<Payment> {
-  void accessToken; void sinpeReference; void receiptDataUrl; return pending();
+  const client = requireClientByToken(accessToken);
+  const pkg = currentPackage(client.id);
+  if (!pkg || pkg.state !== "pagado") fail("Necesitás un paquete pagado para sumar una sesión extra.");
+  const payment = addSinpePayment(client, "sesion_extra", db().extraSessionPriceCRC, sinpeReference, receiptDataUrl);
+  commit();
+  return { ...payment };
+}
+
+// ---------- v9 (quinto cambio): el coach registra mediciones ----------
+
+const cloneMeasurement = (m: Measurement): Measurement => ({ ...m, values: { ...m.values } });
+
+/**
+ * Mediciones del cliente, más nueva primero. listMeasureSeries del cliente y getClientMeasureSeries
+ * usan la última medición de cada mes (un punto por mes).
+ */
+export function listClientMeasurements(trainerId: string, clientId: string): Measurement[] {
+  if (!clientOf(trainerId, clientId)) return [];
+  return db()
+    .measurements.filter((m) => m.clientId === clientId)
+    .map(cloneMeasurement)
+    .sort((a, b) => b.date.localeCompare(a.date));
+}
+/** Series del cliente para el gráfico del coach (mismo formato que listMeasureSeries). */
+export function getClientMeasureSeries(trainerId: string, clientId: string): MeasureSeries[] {
+  return clientOf(trainerId, clientId) ? measureSeriesOf(clientId) : [];
+}
+/**
+ * Registra una medición. Fecha no futura; peso 20–300 kg, grasa 3–70 %, músculo 10–120 kg, 1 decimal.
+ * Si ya hay una ese mismo día, la reemplaza.
+ */
+export function addMeasurement(trainerId: string, clientId: string, date: ISODate, values: Record<MeasureKey, number>): Measurement {
+  const client = requireClient(trainerId, clientId);
+  if (!isValidDate(date)) fail("La fecha no es válida.");
+  if (date > todayCR()) fail("La fecha de la medición no puede ser futura.");
+  const clean = {} as Record<MeasureKey, number>;
+  for (const { key, label, unit, min, max } of MEASURES) {
+    const raw: unknown = values?.[key];
+    const value = typeof raw === "number" ? Math.round(raw * 10) / 10 : NaN;
+    if (!(value >= min && value <= max)) fail(`${label}: ingresá un valor entre ${min} y ${max} ${unit}.`);
+    clean[key] = value;
+  }
+  const s = db();
+  let measurement = s.measurements.find((m) => m.clientId === client.id && m.date === date);
+  if (measurement) {
+    measurement.values = clean;
+  } else {
+    measurement = { id: newId("med"), clientId: client.id, date, values: clean };
+    s.measurements.push(measurement);
+  }
+  commit();
+  return cloneMeasurement(measurement);
+}
+export function deleteMeasurement(trainerId: string, measurementId: string): void {
+  requireTrainer(trainerId);
+  const s = db();
+  const found = s.measurements.find((m) => m.id === measurementId);
+  if (!found || !clientOf(trainerId, found.clientId)) fail("No encontramos esa medición.");
+  s.measurements = s.measurements.filter((m) => m.id !== measurementId);
+  commit();
 }

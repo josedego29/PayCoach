@@ -50,7 +50,7 @@ export function Fab() {
             aria-label="Agendar o pagar"
             aria-expanded={open}
             onClick={() => setOpenAt(open ? null : pathname)}
-            className={`flex h-14 w-14 items-center justify-center rounded-full [background:var(--fab-bg,var(--accent))] [color:var(--fab-ink,var(--on-accent))] shadow-float transition-transform duration-200 ${
+            className={`flex h-14 w-14 items-center justify-center rounded-full [background:var(--fab-bg,var(--accent))] [color:var(--fab-ink,var(--on-accent))] [box-shadow:var(--fab-shadow,var(--shadow-float))] transition-transform duration-200 ${
               open ? "rotate-45" : ""
             }`}
           >

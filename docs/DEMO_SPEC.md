@@ -612,3 +612,10 @@ viene para poder reagendar.
    de muestra hecha en SVG/canvas que diga "Comprobante de ejemplo", nunca un comprobante real).
 
 `STORAGE_VERSION` 9 (`flexivo-demo-v9`), `CACHE_VERSION` `v9`.
+
+5. **El coach registra mediciones** (pedido después): en el detalle del cliente, sección
+   "Medidas" con el gráfico (mismo selector Peso / % de grasa / Masa muscular), última medición y
+   botón "Registrar medición" → hoja con fecha (hoy por defecto) y los 3 valores (precargados con
+   la última medición para cambiar solo lo nuevo) → Guardar. Lista de mediciones con borrar.
+   Se reflejan en `/c/medidas/` del cliente. Un punto por mes en el gráfico (la última del mes);
+   una medición el mismo día reemplaza a la anterior.

@@ -630,7 +630,7 @@ describe("SINPE Móvil", () => {
   });
 
   it("referencia inválida o repetida → Error (la repetida, aunque sea de otro cliente)", async () => {
-    await expect(svc.buyPackage(tokenOf("Carolina"), "offer_8", "sinpe")).rejects.toThrow(/entre 6 y 30/);
+    await expect(svc.buyPackage(tokenOf("Carolina"), "offer_8", "sinpe")).rejects.toThrow(/comprobante/);
     await expect(svc.buyPackage(tokenOf("Carolina"), "offer_8", "sinpe", "123")).rejects.toThrow(/entre 6 y 30/);
     await expect(svc.buyPackage(tokenOf("Carolina"), "offer_8", "sinpe", "AB 1234 56")).rejects.toThrow();
     await expect(svc.buyPackage(tokenOf("Carolina"), "offer_8", "sinpe", "SINPE48214410")).rejects.toThrow(/ya fue usada/);
@@ -737,9 +737,8 @@ describe("clientes nuevos y ajustes del cliente", () => {
 
   it("updateClientSettings y setClientGoal", () => {
     const tk = tokenOf("Valeria");
-    expect(svc.updateClientSettings(tk, { paymentReminders: false, sinpePhone: "88881234" })).toMatchObject({ paymentReminders: false, sinpePhone: "8888-1234" });
+    expect(svc.updateClientSettings(tk, { paymentReminders: false, sinpePhone: "88881234" })).toMatchObject({ paymentReminders: false });
     expect(svc.updateClientSettings(tk, { preferredMethod: "sinpe" }).preferredMethod).toBe("sinpe");
-    expect(() => svc.updateClientSettings(tk, { sinpePhone: "123" })).toThrow();
     expect(() => svc.updateClientSettings(tk, { preferredMethod: "efectivo" as never })).toThrow();
     expect(() => svc.updateClientSettings(tokenOf("Mariana"), { preferredMethod: "card" })).toThrow(/tarjeta/);
     svc.setClientGoal(tk, "Ganar músculo");
@@ -1282,7 +1281,7 @@ describe("semilla relativa a la fecha del dispositivo", () => {
   });
 });
 
-describe("persistencia en localStorage (flexivo-demo-v8)", () => {
+describe("persistencia en localStorage (flexivo-demo-v9)", () => {
   function fakeStorage(initial: Record<string, string> = {}) {
     const data = new Map(Object.entries(initial));
     return {
@@ -1308,24 +1307,24 @@ describe("persistencia en localStorage (flexivo-demo-v8)", () => {
     first.setDemoTime("07:10");
     const tokenDaniel = first.listClients(first.getDemoTrainerId()).find((c) => c.client.name.startsWith("Daniel"))!.client.accessToken;
     first.setActiveClientToken(tokenDaniel);
-    const saved = JSON.parse(storage.data.get("flexivo-demo-v8")!);
-    expect(saved.v).toBe(8);
+    const saved = JSON.parse(storage.data.get("flexivo-demo-v9")!);
+    expect(saved.v).toBe(9);
     expect(Array.isArray(saved.state.processedEvents)).toBe(true);
-    expect([...storage.data.keys()]).toEqual(["flexivo-demo-v8"]);
+    expect([...storage.data.keys()]).toEqual(["flexivo-demo-v9"]);
 
     const second = await loadFresh(storage);
     expect(second.today()).toBe("2026-12-24");
     expect(second.getDemoTime()).toBe("07:10");
     expect(second.getActiveClientToken()).toBe(tokenDaniel);
     second.resetDemo();
-    expect(JSON.parse(storage.data.get("flexivo-demo-v8")!).state.clockOffsetDays).toBe(0);
+    expect(JSON.parse(storage.data.get("flexivo-demo-v9")!).state.clockOffsetDays).toBe(0);
   });
 
   it("los eventos de webhook ya procesados sobreviven a la recarga (idempotencia)", async () => {
     const storage = fakeStorage();
     const first = await loadFresh(storage);
     await first.buyPackage(first.listDemoClients().find((c) => c.name.startsWith("Esteban"))!.accessToken, "offer_8", "card");
-    const saved = JSON.parse(storage.data.get("flexivo-demo-v8")!);
+    const saved = JSON.parse(storage.data.get("flexivo-demo-v9")!);
     expect(saved.state.processedEvents).toHaveLength(1);
     const second = await loadFresh(storage);
     expect(second.listPayments(second.getDemoTrainerId()).filter((p) => p.status === "paid" && p.method === "card" && p.createdAt >= NOW.toISOString())).toHaveLength(1);
@@ -1335,8 +1334,8 @@ describe("persistencia en localStorage (flexivo-demo-v8)", () => {
     const old = fakeStorage({ "paycoach-demo-v4": JSON.stringify({ v: 4, state: {} }) });
     const a = await loadFresh(old);
     expect(a.listClients(a.getDemoTrainerId())).toHaveLength(8);
-    for (const raw of ["{no es json", JSON.stringify({ v: 7, state: {} }), JSON.stringify({ v: 8, state: { clients: [] } }), "null"]) {
-      const b = await loadFresh(fakeStorage({ "flexivo-demo-v8": raw }));
+    for (const raw of ["{no es json", JSON.stringify({ v: 8, state: {} }), JSON.stringify({ v: 9, state: { clients: [] } }), "null"]) {
+      const b = await loadFresh(fakeStorage({ "flexivo-demo-v9": raw }));
       expect(b.listClients(b.getDemoTrainerId())).toHaveLength(8);
     }
   });

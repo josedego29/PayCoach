@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { TECHNIQUES, type Routine, type RoutineExercise, type Technique, type Weekday } from "@/lib/domain/types";
+import type { Routine, RoutineExercise, Weekday } from "@/lib/domain/types";
 import { listExerciseWeights, listMyRoutines, today as serviceToday } from "@/lib/services";
 import { IconBook, IconChevron, IconPlay } from "@/components/icons";
+import { ActionRow, ExerciseCard, ExerciseList, Steps, type RoutineAction } from "@/components/routine/card";
 import { ScreenTitle } from "@/components/ScreenTitle";
 import { YouTubeEmbed } from "@/components/YouTubeEmbed";
 import { ExampleNote, ClientGate } from "../_components/gate";
@@ -19,28 +20,9 @@ function daysLabel(days: Weekday[]): string {
   return `${names.slice(0, -1).join(", ")} y ${names[names.length - 1]}`;
 }
 
-type Group = { key: string; technique: Technique; letter: string | null; items: { ex: RoutineExercise; index: number }[] };
-
-const GROUPED: Technique[] = ["superserie", "biserie", "triserie", "circuito"];
-
-/** Une los ejercicios consecutivos del mismo tipo y letra (superserie, biserie, triserie, circuito). */
-function groupExercises(exercises: RoutineExercise[]): Group[] {
-  const out: Group[] = [];
-  exercises.forEach((ex, index) => {
-    const technique = ex.technique ?? "serie";
-    const letter = GROUPED.includes(technique) ? (ex.group ?? "A") : null;
-    const prev = out[out.length - 1];
-    if (prev && letter !== null && prev.technique === technique && prev.letter === letter) prev.items.push({ ex, index });
-    else out.push({ key: `${ex.exerciseId}-${index}`, technique, letter, items: [{ ex, index }] });
-  });
-  return out;
-}
-
 export function Rutinas() {
   return <ClientGate>{(token) => <Body token={token} routines={listMyRoutines(token)} />}</ClientGate>;
 }
-
-const CARD = "rounded-[20px] border border-line bg-bg shadow-[0_4px_16px_rgba(11,58,70,0.08)]";
 
 function Body({ token, routines }: { token: string; routines: Routine[] }) {
   const rest = useRestTimer();
@@ -89,32 +71,12 @@ function Body({ token, routines }: { token: string; routines: Routine[] }) {
                   </span>
                 </button>
                 {isOpen && (
-                  <ul className="mt-2 space-y-3">
-                    {groupExercises(r.exercises).map((g) => {
-                      const cards = g.items.map(({ ex, index }, i) => (
-                        <ExerciseItem
-                          key={`${ex.exerciseId}-${index}`}
-                          id={`${r.id}-${index}`}
-                          number={g.letter ? `${g.letter}${i + 1}` : String(index + 1)}
-                          chip={g.letter ? null : TECHNIQUES[g.technique].label}
-                          token={token}
-                          rest={rest}
-                          ex={ex}
-                        />
-                      ));
-                      return g.letter ? (
-                        <li key={g.key} className="border-l-4 border-accent pl-3">
-                          <p className="mb-2 text-sm font-bold text-accent-ink">
-                            {TECHNIQUES[g.technique].label} {g.letter}
-                            <span className="block text-[13px] font-normal text-muted">{TECHNIQUES[g.technique].detail}</span>
-                          </p>
-                          <ul className="space-y-2">{cards}</ul>
-                        </li>
-                      ) : (
-                        cards
-                      );
-                    })}
-                  </ul>
+                  <ExerciseList
+                    exercises={r.exercises}
+                    render={(ex, index, number, chip) => (
+                      <ExerciseItem key={`${ex.exerciseId}-${index}`} id={`${r.id}-${index}`} number={number} chip={chip} token={token} rest={rest} ex={ex} />
+                    )}
+                  />
                 )}
               </section>
             );
@@ -146,88 +108,36 @@ function ExerciseItem({
   const toggle = (p: "pasos" | "video" | "peso") => setPanel((cur) => (cur === p ? null : p));
   const logs = listExerciseWeights(token, ex.exerciseId);
   const resting = rest.timer?.id === id;
-  const action = (on: boolean) =>
-    `flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl px-1 text-xs font-semibold text-ink ${on ? "bg-surface2" : ""}`;
+  const actionIcon = "h-5 w-5 text-accent-ink";
+  const actions: RoutineAction[] = [
+    { label: "Cómo hacerlo", icon: <IconBook className={actionIcon} />, expanded: panel === "pasos", onClick: () => toggle("pasos") },
+  ];
+  if (ex.video) {
+    actions.push({
+      label: "Video",
+      ariaLabel: `Ver video de ${ex.name}`,
+      icon: <IconPlay className={actionIcon} />,
+      expanded: panel === "video",
+      onClick: () => toggle("video"),
+    });
+  }
+  if (ex.restSec) {
+    actions.push({ label: "Descanso", ariaLabel: `Descanso ${ex.restSec} s`, icon: <IconTimer />, expanded: resting, onClick: () => rest.start(id, ex.restSec!) });
+  }
+  actions.push({ label: "Peso", ariaLabel: "Registrar peso", icon: <IconWeight />, expanded: panel === "peso", onClick: () => toggle("peso") });
   return (
-    <li className={`${CARD} p-4`}>
-      <div className="flex items-start gap-3">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface2 font-display text-sm font-bold text-accent-ink">
-          {number}
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="text-[17px] font-semibold leading-6">{ex.name}</p>
-          <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1">
-            <p className="font-display text-base font-semibold">
-              {ex.sets} × {ex.reps}
-              {ex.restSec !== null && <span className="text-muted"> · {ex.restSec} s</span>}
-            </p>
-            {chip && <span className="rounded-full bg-accent/15 px-2.5 py-0.5 text-xs font-semibold text-accent-ink">{chip}</span>}
-          </div>
-          {ex.note && <p className="mt-1 text-sm text-muted">Nota: {ex.note}</p>}
-        </div>
-      </div>
-      <div className="mt-3 flex gap-1 border-t border-line pt-2">
-        <button type="button" aria-expanded={panel === "pasos"} onClick={() => toggle("pasos")} className={action(panel === "pasos")}>
-          <IconBook className="h-5 w-5 text-accent-ink" />
-          Cómo hacerlo
-        </button>
-        {ex.video && (
-          <button
-            type="button"
-            aria-label={`Ver video de ${ex.name}`}
-            aria-expanded={panel === "video"}
-            onClick={() => toggle("video")}
-            className={action(panel === "video")}
-          >
-            <IconPlay className="h-5 w-5 text-accent-ink" />
-            Video
-          </button>
-        )}
-        {ex.restSec ? (
-          <button
-            type="button"
-            aria-label={`Descanso ${ex.restSec} s`}
-            aria-expanded={resting}
-            onClick={() => rest.start(id, ex.restSec!)}
-            className={action(resting)}
-          >
-            <IconTimer />
-            Descanso
-          </button>
-        ) : null}
-        <button
-          type="button"
-          aria-label="Registrar peso"
-          aria-expanded={panel === "peso"}
-          onClick={() => toggle("peso")}
-          className={action(panel === "peso")}
-        >
-          <IconWeight />
-          Peso
-        </button>
-      </div>
+    <ExerciseCard number={number} name={ex.name} line={ex} chip={chip} note={ex.note}>
+      <ActionRow actions={actions} />
       {resting && <RestPanel rest={rest} name={ex.name} />}
       {panel === "peso" && <WeightForm token={token} exerciseId={ex.exerciseId} last={logs[0]} onDone={() => setPanel(null)} />}
       <WeightHistory token={token} name={ex.name} logs={logs} />
-      {panel === "pasos" && (
-        <ol className="mt-3 space-y-3">
-          {ex.instructions.length === 0 && <li className="text-sm text-muted">Todavía no hay pasos para este ejercicio.</li>}
-          {ex.instructions.map((step, i) => (
-            <li key={i} className="flex gap-3 text-sm leading-5">
-              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent text-xs font-bold text-on-accent">
-                {i + 1}
-              </span>
-              <span>{step}</span>
-            </li>
-          ))}
-        </ol>
-      )}
+      {panel === "pasos" && <Steps steps={ex.instructions} />}
       {panel === "video" && ex.video && (
         <div className="mt-3">
           <YouTubeEmbed video={ex.video} exerciseName={ex.name} startOnMount />
         </div>
       )}
-    </li>
+    </ExerciseCard>
   );
 }
 

@@ -1,11 +1,9 @@
 "use client";
 
-import { useState } from "react";
 import { formatCRC } from "@/lib/format";
 import { getClientPackage, updateClientSettings, type ClientPackageView } from "@/lib/services";
 import { Avatar } from "@/components/Avatar";
-import { Button } from "@/components/Button";
-import { IconLogout, IconBell, IconCard, IconPhone, IconTag, IconUsers } from "@/components/icons";
+import { IconLogout, IconBell, IconCard, IconTag, IconUsers } from "@/components/icons";
 import { ListRow } from "@/components/ListRow";
 import { errorMessage } from "@/components/run-action";
 import { ScreenTitle } from "@/components/ScreenTitle";
@@ -29,19 +27,14 @@ export function Ajustes() {
 
 function Body({ token, view }: { token: string; view: ClientPackageView }) {
   const { client, coachName, pkg } = view;
-  const [editing, setEditing] = useState(false);
-  const [phone, setPhone] = useState(client.sinpePhone);
   const hasCard = Boolean(client.cardLast4);
   const method = client.preferredMethod === "card" && hasCard ? "card" : "sinpe";
 
-  function run(patch: Parameters<typeof updateClientSettings>[1], ok?: string) {
+  function run(patch: Parameters<typeof updateClientSettings>[1]) {
     try {
       updateClientSettings(token, patch);
-      if (ok) showToast(ok);
-      return true;
     } catch (e) {
       showToast(errorMessage(e), "info");
-      return false;
     }
   }
 
@@ -80,37 +73,6 @@ function Body({ token, view }: { token: string; view: ClientPackageView }) {
           value={<span className="text-sm text-muted">{method === "card" ? `Tarjeta •• ${client.cardLast4}` : "SINPE"}</span>}
           onClick={toggleMethod}
         />
-        <ListRow
-          icon={<IconPhone className={ico} />}
-          title="SINPE Móvil"
-          value={<span className="text-sm text-muted">{client.sinpePhone}</span>}
-          onClick={() => {
-            setPhone(client.sinpePhone);
-            setEditing((e) => !e);
-          }}
-        />
-        {editing && (
-          <form
-            className="flex items-center gap-2 pb-3"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (run({ sinpePhone: phone.trim() }, "Guardamos tu SINPE Móvil.")) setEditing(false);
-            }}
-          >
-            <input
-              aria-label="Tu número de SINPE Móvil"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              inputMode="tel"
-              autoComplete="tel"
-              placeholder="8888-0000"
-              className="h-11 min-w-0 flex-1 rounded-xl border-[1.5px] border-line2 bg-transparent px-3.5 text-base text-ink"
-            />
-            <Button type="submit" size="sm">
-              Guardar
-            </Button>
-          </form>
-        )}
         <ListRow
           icon={<IconBell className={ico} />}
           title="Recordatorios de pago"

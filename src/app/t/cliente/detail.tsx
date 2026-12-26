@@ -1,19 +1,19 @@
 "use client";
 
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useState } from "react";
 import { Avatar } from "@/components/Avatar";
 import { BackHeader } from "@/components/BackHeader";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { CopyButton } from "@/components/CopyButton";
-import { IconCheck, IconEdit, IconPlus, IconRuler, IconStar, IconTrash } from "@/components/icons";
+import { IconCheck, IconPlus, IconRuler, IconStar } from "@/components/icons";
+import { ClientMeasures } from "./measures";
 import { ListRow } from "@/components/ListRow";
+import { CoachRoutine } from "@/components/routine/coach";
 import { tryAction } from "@/components/run-action";
 import { EmptyNote, MissingState, SampleNote, SectionHeader } from "@/components/Section";
 import { Segments } from "@/components/Segments";
-import { TechniqueChips } from "@/components/technique";
+import { SinpePending } from "@/components/SinpeReceipt";
 import { Toggle } from "@/components/Toggle";
 import { Skeleton, useTrainerId } from "@/components/useDemo";
 import { weekdaysLabel } from "@/components/dates";
@@ -44,8 +44,8 @@ export function ClientDetail() {
   return <Detail trainerId={trainerId} summary={summary} />;
 }
 
-function payLine(summary: ClientSummary, last: Payment | undefined): string {
-  if (summary.pkg?.state === "pendiente_sinpe") return "Esperando que confirmes el SINPE";
+function payLine(summary: ClientSummary, last: Payment | undefined, sinpe: boolean): string {
+  if (sinpe) return "Esperando que confirmes el SINPE";
   if (!last) return summary.statusDetail;
   const when = formatDateTimeCR(last.confirmedAt ?? last.createdAt).slice(0, 5);
   const how = last.method === "card" ? `Tarjeta •• ${summary.client.cardLast4 ?? ""}`.trim() : "SINPE Móvil";
@@ -60,9 +60,10 @@ function Detail({ trainerId, summary }: { trainerId: string; summary: ClientSumm
   const lastPaid = payments
     .filter((p) => p.status === "paid" && p.kind === "paquete")
     .sort((a, b) => (b.confirmedAt ?? b.createdAt).localeCompare(a.confirmedAt ?? a.createdAt))[0];
-  const [confirmId, setConfirmId] = useState<string | null>(null);
+  const awaiting = payments.filter((p) => p.method === "sinpe" && p.status === "pending_confirmation");
 
-  const sinpe = pkg?.state === "pendiente_sinpe";
+  // Un SINPE de paquete por revisar, aunque todavía esté vigente el paquete anterior.
+  const sinpe = pkg?.state === "pendiente_sinpe" || (status !== "al_dia" && awaiting.some((p) => p.kind === "paquete"));
   const tone =
     status === "al_dia" ? { box: "border-accent", text: "text-accent-ink", word: "Al día" }
     : sinpe || status === "pendiente" ? { box: "border-warn", text: "text-warn", word: sinpe ? "SINPE por confirmar" : "Pendiente" }
@@ -89,9 +90,20 @@ function Detail({ trainerId, summary }: { trainerId: string; summary: ClientSumm
           {status === "al_dia" && <IconCheck className="h-[30px] w-[30px] [stroke-width:2.6]" />}
           {tone.word}
         </p>
-        <p className="mt-2 text-sm leading-5">{payLine(summary, lastPaid)}</p>
+        <p className="mt-2 text-sm leading-5">{payLine(summary, lastPaid, sinpe)}</p>
         {status !== "al_dia" && !sinpe && <p className="mt-1 text-sm text-muted">{summary.statusDetail} · {formatCRC(summary.amountDueCRC)}</p>}
       </section>
+
+      {awaiting.length > 0 && (
+        <>
+          <SectionHeader title="SINPE por confirmar" count={awaiting.length} className="mt-4" />
+          <div className="flex flex-col gap-2.5">
+            {awaiting.map((p) => (
+              <SinpePending key={p.id} trainerId={trainerId} payment={p} clientName={client.name} />
+            ))}
+          </div>
+        </>
+      )}
 
       <Card className="mt-3">
         <div className="flex items-center justify-between">
@@ -149,54 +161,20 @@ function Detail({ trainerId, summary }: { trainerId: string; summary: ClientSumm
         }
       />
       {routines.length === 0 && <EmptyNote>Todavía no tiene rutinas. Tocá Asignar para elegir una.</EmptyNote>}
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-4">
         {routines.map((r) => (
-          <Card key={r.id}>
-            <p className="text-base font-semibold">{r.name}</p>
-            <p className="text-[13px] text-muted">
-              {weekdaysLabel(r.weekdays)} · {r.exercises.length} ejercicios
-            </p>
-            <TechniqueChips exercises={r.exercises} className="mt-2" />
-            {confirmId === r.id ? (
-              <div className="mt-3">
-                <p className="text-sm">¿Eliminar &quot;{r.name}&quot;? No se puede deshacer.</p>
-                <div className="mt-2 flex gap-2">
-                  <Button size="sm" variant="outline" className="flex-1" onClick={() => setConfirmId(null)}>
-                    Cancelar
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="danger"
-                    className="flex-1"
-                    onClick={() => {
-                      if (tryAction(() => deleteRoutine(trainerId, r.id), "Rutina eliminada")) setConfirmId(null);
-                    }}
-                  >
-                    Sí, eliminar
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <div className="mt-3 flex gap-2">
-                <Link
-                  prefetch={false}
-                  href={`/t/rutina/?cliente=${client.id}&id=${r.id}`}
-                  className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl border-[1.5px] border-line2 text-sm font-semibold"
-                >
-                  <IconEdit className="h-4 w-4" /> Editar
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => setConfirmId(r.id)}
-                  className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl border-[1.5px] border-neg/50 text-sm font-semibold text-neg"
-                >
-                  <IconTrash className="h-4 w-4" /> Eliminar
-                </button>
-              </div>
-            )}
-          </Card>
+          <CoachRoutine
+            key={r.id}
+            name={r.name}
+            meta={`${weekdaysLabel(r.weekdays)} · ${r.exercises.length} ${r.exercises.length === 1 ? "ejercicio" : "ejercicios"}`}
+            exercises={r.exercises}
+            editHref={`/t/rutina/?cliente=${client.id}&id=${r.id}`}
+            confirmText={`¿Borrar "${r.name}"? No se puede deshacer.`}
+            onDelete={() => tryAction(() => deleteRoutine(trainerId, r.id), "Rutina eliminada")}
+          />
         ))}
       </div>
+      <ClientMeasures trainerId={trainerId} clientId={client.id} />
       <SampleNote />
     </>
   );

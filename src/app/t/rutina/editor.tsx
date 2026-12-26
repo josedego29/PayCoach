@@ -3,15 +3,15 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/Button";
-import { Card } from "@/components/Card";
 import { ExerciseLibrary } from "@/components/ExerciseLibrary";
 import { ExerciseVideoField } from "@/components/ExerciseVideoField";
 import { Field, inputClass } from "@/components/Field";
 import { FilterChip } from "@/components/FilterChip";
-import { IconArrowLeft, IconCheck, IconPlus, IconStar, IconTrash } from "@/components/icons";
+import { IconArrowDown, IconArrowLeft, IconArrowUp, IconCheck, IconPlus, IconStar, IconTrash } from "@/components/icons";
 import { errorMessage } from "@/components/run-action";
 import { FixedBar, MissingState } from "@/components/Section";
-import { GROUP_LETTERS, groupColor, groupRuns, isGrouped } from "@/components/technique";
+import { ActionRow, ExerciseCard, GroupBlock } from "@/components/routine/card";
+import { GROUP_LETTERS, groupRuns, isGrouped } from "@/components/technique";
 import { showToast } from "@/components/toast";
 import { Skeleton, useTrainerId } from "@/components/useDemo";
 import { WEEK_ORDER, WEEKDAY_SHORT } from "@/components/dates";
@@ -148,6 +148,14 @@ function EditorForm({
     });
   }
 
+  function move(i: number, delta: -1 | 1) {
+    setDraft((d) => {
+      const rows = [...d.rows];
+      [rows[i], rows[i + delta]] = [rows[i + delta], rows[i]];
+      return { ...d, rows };
+    });
+  }
+
   function save() {
     try {
       const input = toInput(draft);
@@ -162,30 +170,11 @@ function EditorForm({
     }
   }
 
-  const card = (r: Row, i: number) => {
+  const card = (r: Row, i: number, number: string) => {
     const ex = getLibraryExercise(trainerId, r.exerciseId);
     const name = ex?.nameEs ?? "ejercicio";
     return (
-      <Card key={`${r.exerciseId}-${i}`} className="!rounded-3xl !p-4">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <p className="text-base font-semibold leading-5">{ex?.nameEs ?? "Ejercicio"}</p>
-            {ex && (
-              <p className="text-[13px] text-accent-ink">
-                {ex.muscle} · {ex.equipment}
-              </p>
-            )}
-          </div>
-          <button
-            type="button"
-            aria-label={`Quitar ${name}`}
-            onClick={() => setDraft((d) => ({ ...d, rows: d.rows.filter((_, j) => j !== i) }))}
-            className="-mr-2 -mt-2 flex h-11 w-11 shrink-0 items-center justify-center text-muted"
-          >
-            <IconTrash className="h-5 w-5" />
-          </button>
-        </div>
-
+      <ExerciseCard as="div" key={`${r.exerciseId}-${i}`} number={number} name={ex?.nameEs ?? "Ejercicio"} subtitle={ex ? `${ex.muscle} · ${ex.equipment}` : undefined}>
         <div role="group" aria-label={`Tipo de ejecución de ${name}`} className="-mx-4 mt-2 flex gap-1.5 overflow-x-auto px-4 pb-1">
           {(Object.keys(TECHNIQUES) as Technique[]).map((t) => (
             <FilterChip key={t} label={TECHNIQUES[t].label} selected={r.technique === t} onClick={() => setTechnique(i, t)} />
@@ -227,7 +216,26 @@ function EditorForm({
             </div>
           </details>
         )}
-      </Card>
+        <ActionRow
+          actions={[
+            { label: "Subir", ariaLabel: `Subir ${name}`, icon: <IconArrowUp className="h-5 w-5 text-accent-ink" />, disabled: i === 0, onClick: () => move(i, -1) },
+            {
+              label: "Bajar",
+              ariaLabel: `Bajar ${name}`,
+              icon: <IconArrowDown className="h-5 w-5 text-accent-ink" />,
+              disabled: i === draft.rows.length - 1,
+              onClick: () => move(i, 1),
+            },
+            {
+              label: "Quitar",
+              ariaLabel: `Quitar ${name}`,
+              icon: <IconTrash className="h-5 w-5" />,
+              danger: true,
+              onClick: () => setDraft((d) => ({ ...d, rows: d.rows.filter((_, j) => j !== i) })),
+            },
+          ]}
+        />
+      </ExerciseCard>
     );
   };
 
@@ -290,16 +298,12 @@ function EditorForm({
       )}
       <div className="mt-2 flex flex-col gap-3">
         {groupRuns(draft.rows, (r) => r).map((run) => {
-          const cards = run.items.map((r, k) => card(r, run.start + k));
+          const cards = run.items.map((r, k) => card(r, run.start + k, run.group ? `${run.group}${k + 1}` : String(run.start + k + 1)));
           if (run.group === null) return cards;
-          const color = groupColor(run.group);
           return (
-            <section key={`g-${run.start}`} aria-label={`${TECHNIQUES[run.technique].label} ${run.group}`} className="border-l-4 pl-3" style={{ borderColor: color }}>
-              <p className="mb-1.5 font-display text-sm font-bold" style={{ color }}>
-                {TECHNIQUES[run.technique].label} {run.group}
-              </p>
-              <div className="flex flex-col gap-2">{cards}</div>
-            </section>
+            <GroupBlock as="section" key={`g-${run.start}`} technique={run.technique} letter={run.group}>
+              {cards}
+            </GroupBlock>
           );
         })}
       </div>

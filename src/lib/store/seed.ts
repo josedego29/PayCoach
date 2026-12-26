@@ -1,4 +1,4 @@
-// Datos de ejemplo de Flexivo (v8), relativos a la fecha del dispositivo al cargar o reiniciar.
+// Datos de ejemplo de Flexivo (v9), relativos a la fecha del dispositivo al cargar o reiniciar.
 // Los estados de los clientes NO se fijan a mano: salen de las reglas (paquete, vencimiento,
 // sesiones asistidas, SINPE por confirmar). Lo único que se fabrica son los hechos.
 
@@ -111,8 +111,32 @@ const VALERIA_WEIGHTS: { exerciseId: string; sets: number; reps: number; kg: num
   { exerciseId: "Barbell_Squat", sets: 4, reps: 10, kg: [30, 32.5, 35, 35, 37.5] },
 ];
 
+/**
+ * Comprobante DE MUESTRA para la semilla (nunca uno real). SVG solo para datos internos: lo que
+ * sube el cliente se valida como PNG, JPG o WebP. Solo ASCII (entidades) para que btoa funcione.
+ */
+function exampleReceipt(amountCRC: number, date: ISODate, trainer: Trainer): string {
+  const amount = `&#8353;${String(amountCRC).replace(/\B(?=(\d{3})+$)/g, ".")}`;
+  const day = date.split("-").reverse().join("/");
+  const line = (y: number, size: number, text: string, color = "#111") =>
+    `<text x="180" y="${y}" font-size="${size}" fill="${color}">${text}</text>`;
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="360" height="640" viewBox="0 0 360 640" font-family="sans-serif" text-anchor="middle">` +
+    `<rect width="360" height="640" fill="#fff"/>` +
+    line(80, 22, "Comprobante de ejemplo") +
+    line(130, 18, "SINPE M&#243;vil", "#555") +
+    line(250, 44, amount) +
+    line(330, 18, `${trainer.sinpePhone} &#8594; ${trainer.name.split(" ")[0]}`) +
+    line(375, 16, day, "#555") +
+    line(580, 14, "Datos de ejemplo", "#888") +
+    `</svg>`;
+  return `data:image/svg+xml;base64,${btoa(svg.replace(/[\u0080-\uffff]/g, (c) => `&#${c.charCodeAt(0)};`))}`;
+}
+
 export function buildSeed(now: Date): StoreState {
   const today = crDate(now);
+  /** El próximo 1 de enero (posterior a hoy): feriado bloqueado; no se le agendan sesiones. */
+  const holiday: ISODate = `${Number(today.slice(0, 4)) + 1}-01-01`;
   const iso = (date: ISODate, time: HHMM): string => crInstant(date, time).toISOString();
 
   const trainer: Trainer = {
@@ -309,6 +333,7 @@ export function buildSeed(now: Date): StoreState {
       method: client.preferredMethod,
       status,
       reference: client.preferredMethod === "card" ? `ch_mock_seed_${ref}` : `SINPE${60_000_000 + ref * 137}`,
+      receiptDataUrl: null,
       fees: client.preferredMethod === "card" && confirmed ? computeFees(amount) : null,
       createdAt: at,
       confirmedAt: confirmed ? at : null,
@@ -347,7 +372,7 @@ export function buildSeed(now: Date): StoreState {
 
   // Próximas sesiones agendadas.
   let nextValeria = addDays(today, 1);
-  while (weekdayOf(nextValeria) !== 1 && weekdayOf(nextValeria) !== 4) nextValeria = addDays(nextValeria, 1);
+  while (nextValeria === holiday || (weekdayOf(nextValeria) !== 1 && weekdayOf(nextValeria) !== 4)) nextValeria = addDays(nextValeria, 1);
   addSession("valeria", "pkg_valeria", nextValeria, "06:00", 60, "sin_marcar", weekdayOf(nextValeria) === 1 ? "Pecho y espalda" : "Piernas y glúteos", routineIdByClientDay.get(`${valeria.id}:${weekdayOf(nextValeria)}`) ?? null, true);
 
   for (const c of CLIENTS) {
@@ -409,7 +434,12 @@ export function buildSeed(now: Date): StoreState {
   ];
   for (const [key, offsets, dur] of upcoming) {
     const base = CLIENTS.find((c) => c.key === key)!.baseTime;
-    offsets.forEach((o, i) => addSession(key, `pkg_${key}`, nextWorkday(addDays(today, o)), base, dur, "sin_marcar", FOCUS(i + 2), null));
+    const taken = (d: ISODate) => sessions.some((s) => s.clientId === `client_${key}` && s.date === d);
+    offsets.forEach((o, i) => {
+      let date = nextWorkday(addDays(today, o));
+      while (date === holiday || weekdayOf(date) === 0 || taken(date)) date = addDays(date, 1);
+      addSession(key, `pkg_${key}`, date, base, dur, "sin_marcar", FOCUS(i + 2), null);
+    });
   }
 
 
@@ -424,6 +454,8 @@ export function buildSeed(now: Date): StoreState {
     const at = new Date(now.getTime() - hoursAgo * 3_600_000).toISOString();
     const payment = addPayment(key, today, amount, "pending_confirmation", at);
     payment.reference = reference;
+    // Uno trae comprobante de ejemplo para mostrar la revisión del coach.
+    if (key === "josepablo") payment.receiptDataUrl = exampleReceipt(amount, today, trainer);
     const offer = offers.find((o) => o.sessions === c.sessions)!;
     packages.push({
       id: `pkg_${key}_nuevo`,
@@ -523,6 +555,7 @@ export function buildSeed(now: Date): StoreState {
       history: [],
     },
     reschedules: [],
+    blockedDays: [{ id: newId("blk"), trainerId: trainer.id, date: holiday, reason: "Feriado" }],
     routines,
     favorites,
     customExercises: [],

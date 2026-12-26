@@ -22,7 +22,7 @@ export function BigChart({ points, ariaLabel }: { points: ChartPoint[]; ariaLabe
       {[TOP, (TOP + BOTTOM) / 2, BOTTOM].map((y) => (
         <line key={y} x1={10} x2={310} y1={y} y2={y} stroke="var(--line)" strokeWidth={1} strokeDasharray="3 5" />
       ))}
-      <line x1={10} x2={310} y1={BASE} y2={BASE} stroke="var(--line2)" strokeWidth={1} />
+      <line x1={10} x2={310} y1={BASE} y2={BASE} stroke="var(--line-2)" strokeWidth={1} />
       {n > 1 && <polyline className="chart-fade" points={line} fill="none" stroke="var(--chart)" strokeWidth={3.5} strokeLinecap="round" strokeLinejoin="round" />}
       {xs.map((x, i) => (
         <circle key={i} cx={x} cy={ys[i]} r={i === n - 1 ? 6.5 : 4.5} fill="var(--chart)" stroke="var(--surface)" strokeWidth={2} />

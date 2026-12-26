@@ -201,23 +201,35 @@ function Picker({
       <div role="radiogroup" aria-label="Día" className="mt-5 grid grid-cols-7 gap-1.5">
         {days.map((d) => {
           const on = d === day;
+          const empty = !slots.some((s) => s.date === d);
           return (
             <button
               key={d}
               type="button"
               role="radio"
               aria-checked={on}
-              aria-label={fullDay(d)}
+              aria-label={empty ? `${fullDay(d)}, sin espacios` : fullDay(d)}
               onClick={() => {
                 setPickedDay(d);
                 setPickedStart(null);
               }}
-              className={`flex h-16 min-w-0 flex-col items-center justify-center rounded-xl border-[1.5px] ${
-                on ? "border-accent bg-accent text-on-accent" : "border-line2 text-ink"
+              className={`flex h-[76px] min-w-0 flex-col items-center justify-center rounded-xl border-[1.5px] ${
+                empty
+                  ? `border-dashed bg-surface text-muted ${on ? "border-ink" : "border-line2"}`
+                  : on
+                    ? "border-accent bg-accent text-on-accent"
+                    : "border-line2 text-ink"
               }`}
             >
               <span className="text-xs font-bold">{weekdayAbbrOf(d)}</span>
               <span className="font-display text-xl font-semibold leading-6">{dayNumber(d)}</span>
+              {empty && (
+                <span aria-hidden="true" className="text-center text-[9px] leading-[10px]">
+                  Sin
+                  <br />
+                  espacios
+                </span>
+              )}
             </button>
           );
         })}
@@ -225,7 +237,7 @@ function Picker({
 
       <h2 className="mb-3 mt-6 font-display text-lg font-semibold">Espacios libres · {shortDay(day)}</h2>
       {daySlots.length === 0 ? (
-        <p className="rounded-2xl border border-line p-4 text-sm text-muted">No hay espacios libres este día. Probá con otro.</p>
+        <p className="rounded-2xl border border-line p-4 text-sm text-muted">Sin espacios este día. Probá con otro.</p>
       ) : (
         <div role="radiogroup" aria-label="Espacios libres" className="grid grid-cols-3 gap-2.5">
           {daySlots.map((s) => {

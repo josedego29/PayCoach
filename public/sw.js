@@ -1,5 +1,5 @@
 // Service worker de Flexivo (demo). Subí CACHE_VERSION para invalidar cachés viejas.
-const CACHE_VERSION = "v8";
+const CACHE_VERSION = "v9";
 const CACHE = `paycoach-${CACHE_VERSION}`;
 // Ruta donde se publica el sitio ("" o "/PayCoach"): sale de la ubicación del propio sw.js.
 const SCOPE = new URL(self.registration.scope).pathname.replace(/\/$/, "");

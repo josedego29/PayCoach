@@ -1,4 +1,4 @@
-// Repositorio en memoria con respaldo en localStorage (clave flexivo-demo-v8).
+// Repositorio en memoria con respaldo en localStorage (clave flexivo-demo-v9).
 // Toda lectura de datos de un entrenador filtra por trainerId (simula RLS de Supabase).
 
 import {
@@ -12,6 +12,7 @@ import {
   hasStarted,
 } from "@/lib/domain/logic";
 import type {
+  BlockedDay,
   Client,
   ClientPackage,
   ClientSummary,
@@ -65,7 +66,7 @@ function deserialize(raw: string): StoreState | null {
     if (parsed?.v !== STORAGE_VERSION || !p || typeof p !== "object") return null;
     const arrays = [
       p.offers, p.clients, p.packages, p.payments, p.sessions, p.sentMessages, p.customTemplates,
-      p.routines, p.favorites, p.customExercises, p.measurements, p.weightLogs, p.reschedules, p.processedEvents,
+      p.routines, p.favorites, p.customExercises, p.measurements, p.weightLogs, p.reschedules, p.blockedDays, p.processedEvents,
     ];
     if (!arrays.every(Array.isArray)) return null;
     if (!isObject(p.trainer) || !isObject(p.settings) || !isObject(p.settings.branding)) return null;
@@ -81,12 +82,24 @@ function deserialize(raw: string): StoreState | null {
   }
 }
 
-function save(s: StoreState): void {
+/** Lo último que quedó guardado (o se cargó): a esto se vuelve si no hay espacio. */
+let lastSaved: string | null = null;
+
+const QUOTA_ERRORS = ["QuotaExceededError", "NS_ERROR_DOM_QUOTA_REACHED"];
+export const QUOTA_MESSAGE = "No hay espacio en este teléfono para guardar el comprobante. Probá con una foto más liviana.";
+
+/** false solo si no hubo espacio. Otros fallos (modo privado) dejan el demo en memoria. */
+function save(s: StoreState): boolean {
+  const storage = getStorage();
+  if (!storage) return true;
   try {
-    getStorage()?.setItem(STORAGE_KEY, serialize(s));
-  } catch {
-    // Cuota llena o modo privado: el demo sigue en memoria.
+    const raw = serialize(s);
+    storage.setItem(STORAGE_KEY, raw);
+    lastSaved = raw;
+  } catch (error) {
+    return !QUOTA_ERRORS.includes((error as { name?: string } | null)?.name ?? "");
   }
+  return true;
 }
 
 /** Estado actual. Carga perezosa desde localStorage; si no hay o está corrupto, semilla. */
@@ -96,6 +109,7 @@ export function db(): StoreState {
   const loaded = raw ? deserialize(raw) : null;
   if (loaded) {
     state = loaded;
+    lastSaved = raw ?? null;
   } else {
     // Semilla nueva: se guarda de una vez para que ids y tokens (link del cliente, rutinas)
     // sigan siendo los mismos al recargar.
@@ -115,9 +129,16 @@ export function persist(): void {
   save(db());
 }
 
-/** Llamar después de CADA mutación: guarda en localStorage, sube la versión y avisa a suscriptores. */
+/**
+ * Llamar después de CADA mutación: guarda en localStorage, sube la versión y avisa a suscriptores.
+ * Sin espacio: deshace el cambio (vuelve a lo último guardado) y lanza Error. Si nunca se pudo
+ * guardar nada, el demo sigue en memoria.
+ */
 export function commit(): void {
-  save(db());
+  if (!save(db()) && lastSaved !== null) {
+    state = deserialize(lastSaved);
+    throw new Error(QUOTA_MESSAGE);
+  }
   notify();
 }
 
@@ -137,6 +158,7 @@ export function resetStore(): void {
   state = buildSeed(new Date());
   try {
     getStorage()?.removeItem(STORAGE_KEY);
+    lastSaved = null;
   } catch {
     // ignorar
   }
@@ -194,6 +216,11 @@ export function progressOf(pkg: ClientPackage): PackageProgress {
   return computeProgress(pkg, db().sessions.filter((s) => s.packageId === pkg.id));
 }
 
+/** Día bloqueado del coach en esa fecha, o null. */
+export function blockedDayOn(trainerId: string, date: ISODate): BlockedDay | null {
+  return db().blockedDays.find((b) => b.trainerId === trainerId && b.date === date) ?? null;
+}
+
 /** SINPE reportado y sin confirmar, o null. */
 export function pendingSinpeOf(clientId: string): Payment | null {
   return db().payments.find((p) => p.clientId === clientId && p.method === "sinpe" && p.status === "pending_confirmation") ?? null;
@@ -242,6 +269,16 @@ export function activatePackage(pkg: ClientPackage): void {
   pkg.state = "pagado";
 }
 
+/** De los pagos confirmados solo conservan comprobante los más recientes (cuota de localStorage). */
+const KEPT_RECEIPTS = 5;
+function pruneReceipts(): void {
+  db()
+    .payments.filter((p) => p.status === "paid" && p.receiptDataUrl)
+    .sort((a, b) => (b.confirmedAt ?? "").localeCompare(a.confirmedAt ?? "") || b.createdAt.localeCompare(a.createdAt))
+    .slice(KEPT_RECEIPTS)
+    .forEach((p) => (p.receiptDataUrl = null));
+}
+
 /** Marca un pago como cobrado y aplica su efecto (paquete nuevo o sesión extra). */
 export function settlePaid(payment: Payment, fees: PaymentFees | null, reference?: string): void {
   const s = db();
@@ -277,6 +314,7 @@ export function settlePaid(payment: Payment, fees: PaymentFees | null, reference
     activatePackage(pkg);
   }
   delete s.cardIntents[payment.id];
+  pruneReceipts();
 }
 
 // ---------- Ejercicios y rutinas ----------
