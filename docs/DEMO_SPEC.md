@@ -568,8 +568,8 @@ Ambos lados en claro; se mantiene `data-theme` para matices:
 | ink | #07151C |
 | muted | #4F6B73 |
 | accent (fondos) | #1CC9C6 con texto `on-accent` #032A2E |
-| accent-ink (texto/íconos acento sobre blanco) | #0B7F7D |
-| warn (texto) / neg (texto) | #9A6A00 / #C2413B (fondos tenues: 12% del color) |
+| accent-ink (texto/íconos acento sobre blanco) | #097370 (AA también sobre surface2) |
+| warn (texto) / neg (texto) | #8A5F00 / #C2413B (fondos tenues: 12% del color) |
 | chart | #0FA3A0 |
 | hero coach (tarjeta de cobrado) | #07151C con texto claro y acento #1CC9C6 |
 | hero cliente (tarjeta de meta) | #0B3A46 con texto claro |
