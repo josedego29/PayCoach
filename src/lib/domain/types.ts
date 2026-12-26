@@ -290,6 +290,8 @@ export interface FreeSlot {
   date: ISODate;
   start: HHMM;
   durationMin: number;
+  /** v10: true si es el horario fijo reservado para ESTE cliente (se muestra destacado). */
+  reservedForYou?: boolean;
 }
 
 // ---------- Mensajes del coach ----------
@@ -650,4 +652,19 @@ export interface BlockedDay {
   date: ISODate;
   /** "Feriado", "Vacaciones"… 0–40 caracteres; null = sin motivo. */
   reason: string | null;
+}
+
+// ---------- v10: horarios fijos ----------
+
+/**
+ * Horario fijo que el coach reserva para un cliente que entrena siempre el mismo día y hora.
+ * Ese espacio no se ofrece a otros clientes al agendar o reagendar.
+ */
+export interface RecurringSlot {
+  id: string;
+  trainerId: string;
+  clientId: string;
+  weekday: Weekday;
+  /** Debe ser uno de los freeSlotTimes del coach. */
+  start: HHMM;
 }

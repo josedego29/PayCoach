@@ -60,6 +60,7 @@ import {
   type RescheduleAllowance,
   type ExerciseProgress,
   type BlockedDay,
+  type RecurringSlot,
 } from "@/lib/domain/types";
 import {
   AGENDA_FIRST_START,
@@ -2109,3 +2110,34 @@ export function listBlockedDaysForClient(accessToken: string, from: ISODate, day
     .filter((b) => b.date <= to)
     .map(({ date, reason }) => ({ date, reason }));
 }
+
+// =====================================================================================
+// v10: horarios fijos. Contrato fijado por el agente de decisiones.
+// Reglas: listFreeSlots NO ofrece a otros clientes los espacios reservados como horario fijo
+// de alguien (día de la semana + hora). Al dueño se le ofrecen con reservedForYou: true (si
+// están libres). bookSession/rescheduleMySession de otro cliente en ese espacio fallan con
+// "Ese horario está reservado para otro cliente.". El coach SÍ puede mover/agregar ahí.
+// =====================================================================================
+
+export interface RecurringSlotView extends RecurringSlot { clientName: string }
+
+/** Horarios fijos del coach, por día de la semana y hora. */
+export function listRecurringSlots(trainerId: string): RecurringSlotView[] { void trainerId; throw new Error("Pendiente (v10)."); }
+/** Horarios fijos de un cliente. */
+export function listClientRecurringSlots(trainerId: string, clientId: string): RecurringSlot[] {
+  void trainerId; void clientId; throw new Error("Pendiente (v10).");
+}
+/**
+ * Reserva un horario fijo. Error si la hora no es de freeSlotTimes, si el día no está en workDays,
+ * si ya está reservado para otro cliente ("Ese horario ya es fijo de Daniel.") o si el cliente
+ * ya tiene ese mismo horario. Máximo tantos horarios por cliente como su paquete tenga por semana
+ * (sin límite si es "a tu ritmo" → máx. 3).
+ */
+export function addRecurringSlot(trainerId: string, clientId: string, weekday: Weekday, start: HHMM): RecurringSlot {
+  void trainerId; void clientId; void weekday; void start; throw new Error("Pendiente (v10).");
+}
+export function removeRecurringSlot(trainerId: string, recurringSlotId: string): void {
+  void trainerId; void recurringSlotId; throw new Error("Pendiente (v10).");
+}
+/** Horarios fijos del cliente (para mostrarle "Tu horario fijo: Lun y Vie · 6:00 a. m."). */
+export function getMyRecurringSlots(accessToken: string): RecurringSlot[] { void accessToken; throw new Error("Pendiente (v10)."); }

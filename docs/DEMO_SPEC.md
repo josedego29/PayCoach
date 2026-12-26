@@ -619,3 +619,23 @@ viene para poder reagendar.
    la última medición para cambiar solo lo nuevo) → Guardar. Lista de mediciones con borrar.
    Se reflejan en `/c/medidas/` del cliente. Un punto por mes en el gráfico (la última del mes);
    una medición el mismo día reemplaza a la anterior.
+
+## v10 — ronda corta de Diego (26 dic)
+
+1. **Ícono de la pantalla de inicio con fondo blanco**: `public/icons/*` y `apple-touch-icon.png`
+   regenerados con la F de Flexivo sobre blanco (maskable con más margen). Manifest ya en blanco.
+2. **Portada**: el logo de Flexivo grande y centrado (≈ 240 px de ancho a 390 px de pantalla),
+   arriba del slogan, sobre las formas onduladas; ya no en la esquina.
+3. **Horario fijo** (coach): en el detalle del cliente, sección "Horario fijo" → "Reservar
+   horario" → hoja con día de la semana (de los días laborables) y hora (de los espacios del
+   coach) → Guardar. Lista con quitar. Máximo: sesiones por semana del paquete (3 si es "a tu
+   ritmo"). Ese día y hora deja de ofrecerse a los demás clientes en Agendar y Reagendar; al
+   dueño se le ofrece destacado ("Tu horario fijo"). En la agenda del coach se ve una etiqueta
+   "Fijo · Valeria" en los espacios reservados que no tienen sesión. El coach puede mover o
+   agregar sesiones ahí igual. En Inicio del cliente: "Tu horario fijo: Lun y Vie · 6:00 a. m.".
+   Ajustes del coach: "Horarios fijos" con la lista de todos. Semilla: Valeria Lun y Vie 6:00,
+   Daniel Mar y Jue 7:30.
+   No se agendan sesiones automáticamente (decisión: el cliente sigue confirmando cada sesión
+   para no descontar sesiones que no va a usar); el espacio queda guardado para él.
+
+`STORAGE_VERSION` 10 (`flexivo-demo-v10`), `CACHE_VERSION` `v10`.
