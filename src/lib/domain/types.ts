@@ -51,8 +51,12 @@ export interface TrainerSettings {
    * "Disponible en Pro".
    */
   proTrial: boolean;
-  /** Personalización de la app de sus clientes (solo PRO; en Free se guarda pero no se aplica). */
+  /** Personalización de la app de sus clientes. v8: siempre se aplica (ya no hay Free). */
   branding: Branding;
+  /** v8: cuántas sesiones puede reagendar cada cliente por mes calendario (0–10; por defecto 2). */
+  clientReschedulesPerMonth: number;
+  /** v8: banco de mensajes: ids de plantillas que el coach quitó de la rotación de "Otro mensaje". */
+  hiddenTemplateIds: string[];
   /** Horario fijo de espacios libres para que los clientes agenden. Diseño: 06:00, 07:30, 09:00, 10:30, 16:00, 17:30. */
   freeSlotTimes: HHMM[];
   /** Días de la semana en que atiende. Diseño: lunes a sábado. */
@@ -90,6 +94,12 @@ export const ACCENT_PRESETS = {
 export type AccentKey = keyof typeof ACCENT_PRESETS;
 
 export interface Branding {
+  /**
+   * v8: logo del coach como data URL (image/png, image/jpeg o image/webp), ya reducido en el
+   * navegador a ≤ 256 px de lado y ≤ 150 KB. Se muestra pequeño en una esquina de los gráficos.
+   * null = sin logo.
+   */
+  logoDataUrl: string | null;
   /** Nombre que ven sus clientes ("Andrés Fit"); null = su nombre. 2–30 caracteres. */
   businessName: string | null;
   accent: AccentKey;
@@ -435,8 +445,28 @@ export interface ExerciseVideo {
   source: "precargado" | "coach";
 }
 
+/**
+ * v8: tipo de ejecución al prescribir un ejercicio. superserie/biserie/triserie/circuito agrupan
+ * ejercicios CONSECUTIVOS con el mismo tipo y el mismo `group` (A, B, C…): se hacen seguidos sin
+ * descanso entre ellos, y el descanso va al final del grupo.
+ */
+export const TECHNIQUES = {
+  serie: { label: "Series", detail: "Series normales con descanso entre cada una" },
+  superserie: { label: "Superserie", detail: "Dos ejercicios de músculos opuestos, seguidos sin descanso" },
+  biserie: { label: "Biserie", detail: "Dos ejercicios del mismo músculo, seguidos sin descanso" },
+  triserie: { label: "Triserie", detail: "Tres ejercicios seguidos sin descanso" },
+  dropset: { label: "Dropset", detail: "Al fallo, bajás el peso y seguís sin descansar" },
+  piramide: { label: "Pirámide", detail: "Subís el peso y bajás las repeticiones en cada serie" },
+  circuito: { label: "Circuito", detail: "Varios ejercicios en ronda, descanso al final de cada vuelta" },
+} as const;
+export type Technique = keyof typeof TECHNIQUES;
+
 export interface RoutineExerciseInput {
   exerciseId: string;
+  /** v8. Si falta en datos viejos, "serie". */
+  technique?: Technique;
+  /** v8. Letra del grupo para superserie/biserie/triserie/circuito ("A", "B"…); null en los demás. */
+  group?: string | null;
   sets: number;
   /** "10", "8-12", "45 s", "AMRAP". */
   reps: string;
@@ -537,6 +567,8 @@ export interface WeightLog {
   kg: number;
   /** Repeticiones hechas con ese peso, opcional. */
   reps: number | null;
+  /** v8: series hechas, opcional (1–20). */
+  sets: number | null;
 }
 
 export interface NewPackageOfferInput {
@@ -544,4 +576,61 @@ export interface NewPackageOfferInput {
   perWeek: number | null;
   weeks: number;
   priceCRC: Colones;
+}
+
+// ---------- v8: solo PRO con 3 meses gratis, membresía, cobros por mes, progreso ----------
+
+/** v8: ya no hay Free. El coach empieza con 3 meses de prueba gratis. */
+export const TRIAL_MONTHS = 3;
+/** Precio de ejemplo de la membresía (simulado, por definir con los coaches). */
+export const MEMBERSHIP_PRICE_CRC_EXAMPLE: Colones = 9_900;
+
+export interface Membership {
+  /** prueba: dentro de los 3 meses gratis. activa: pagó. vencida: terminó la prueba o se canceló sin pagar. */
+  status: "prueba" | "activa" | "vencida";
+  trialStartedOn: ISODate;
+  trialEndsOn: ISODate;
+  /** Días de prueba que quedan (0 si no está en prueba). */
+  trialDaysLeft: number;
+  priceCRC: Colones;
+  /** Tarjeta guardada para la membresía (últimos 4), o null. */
+  cardLast4: string | null;
+  /** Próximo cobro (si activa) o primer cobro al terminar la prueba (si dejó tarjeta). null si no hay. */
+  nextChargeOn: ISODate | null;
+  /** Si el coach pidió no renovar. */
+  cancelAtPeriodEnd: boolean;
+  /** Cobros de la membresía, simulados, más nuevo primero. */
+  history: { date: ISODate; amountCRC: Colones; status: "pagado" }[];
+}
+
+/** Resumen de cobros de un mes (panel de cobros). */
+export interface MonthCollections {
+  /** YYYY-MM */
+  month: string;
+  totalCRC: Colones;
+  paymentsCount: number;
+  /** Desglose por método. */
+  byMethod: { card: Colones; sinpe: Colones };
+  /** Desglose por tipo. */
+  byKind: { paquete: Colones; sesion_extra: Colones };
+}
+
+/** Lo que el cliente puede reagendar este mes. */
+export interface RescheduleAllowance {
+  used: number;
+  limit: number;
+  remaining: number;
+  /** Primer día del mes siguiente (cuando se renueva el cupo). */
+  resetsOn: ISODate;
+}
+
+/** Progreso de un cliente en un ejercicio (lo que registró), para gráficos del coach. */
+export interface ExerciseProgress {
+  exerciseId: string;
+  name: string;
+  muscle: MuscleGroup | null;
+  /** Del más viejo al más nuevo. */
+  logs: WeightLog[];
+  /** Mejor peso y su fecha, o null. */
+  best: { kg: number; date: ISODate } | null;
 }

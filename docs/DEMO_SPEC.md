@@ -492,3 +492,94 @@ Medidas de Valeria jul→dic: peso 78,9 → 72,4 kg; % de grasa 31,5 → 27,2; m
 Jalón al pecho. La demo arranca en **Free** con 8 clientes (bajo el límite de 10).
 
 `STORAGE_VERSION` 7 (`flexivo-demo-v7`); `CACHE_VERSION` `v7`.
+
+## v8 — reunión de Diego con Bryan (26 dic)
+
+Fuente: mensaje de Diego y la transcripción de las 5 páginas de notas a mano de Bryan (el PDF
+original no llegó a esta sesión; se trabajó con la transcripción).
+
+### Modelo de negocio
+
+- **Ya no hay freemium: solo existe Flexivo (lo que antes era PRO).** Se quitan el plan Free, el
+  interruptor Free/Pro del modo Demo, los límites (10 clientes, 5 planes, ejercicios propios,
+  mensajes propios, WhatsApp, pesos) y todas las etiquetas "Disponible en Pro".
+- **3 meses gratis** para que el coach se acostumbre: Ajustes y el Panel muestran "Prueba gratis:
+  quedan N días". **Administrar membresía** (Ajustes): estado (prueba/activa/vencida), días que
+  quedan, precio de ejemplo **₡9.900/mes** (marcado "precio de ejemplo"; por definir con coaches),
+  guardar tarjeta (solo últimos 4, simulado), "Pagar ahora", "No renovar", historial. El modo Demo
+  puede pasar el tiempo para ver la prueba terminar.
+- **Límite de reagendados por cliente**: configurable en Ajustes (0–10 por mes, por defecto 2).
+  Al llegar al límite, el cliente ve por qué y cuándo se renueva el cupo.
+
+### Coach
+
+1. **Portada** (fondo blanco): logo de Flexivo arriba a la izquierda (`flexivo-logo-dark.png`),
+   formas onduladas tipo "blob" en la parte de arriba con la paleta Flexivo, **slogan centrado**
+   ("Entrená, gestioná y crecé" + "MOVE. MANAGE. EVOLVE."), y abajo los dos perfiles como
+   tarjetas: **Soy coach** — "Gestioná tus clientes, tu agenda y tus rutinas en un solo lugar.";
+   **Soy cliente** — "Tu vida fitness en un solo lugar: tu rutina, tus sesiones y tus pagos."
+   Se conserva una transición suave al entrar (reduced-motion: sin animación).
+2. **Panel**: la tarjeta de cobrado del mes vuelve a tener gráfico (barras de los últimos 6 meses
+   con el mes actual resaltado). Al tocarla → **`/t/cobros/`**: tarjetas de estadística (este
+   mes, mes anterior con %, promedio 6 meses, pagos del mes), línea de tendencia de 12 meses,
+   barras por método (tarjeta/SINPE), lista de meses; al tocar un mes, sus pagos y
+   **"Descargar CSV"** de ese mes.
+3. **Agenda**: sesiones que ya pasaron y están marcadas se **compactan** a una fila de una línea
+   (hora · cliente · ícono de asistencia); se expanden al tocarlas. Las sin marcar siguen grandes.
+4. **Mensajes**: "Otro mensaje" abre una hoja con las plantillas de ese tipo: elegir una para la
+   sugerencia, y quitar/volver a mostrar cada una de la rotación (no se puede ocultar la última).
+5. (cliente, abajo)
+6. **Tipo de ejecución** al prescribir: Series, Superserie, Biserie, Triserie, Dropset,
+   Pirámide, Circuito (con ayuda corta). Superserie/biserie/triserie/circuito agrupan ejercicios
+   consecutivos con la misma letra (A, B…) y se muestran unidos con una barra lateral.
+7. **Progreso del cliente**: en el detalle del cliente, sección "Progreso" → gráficos por
+   ejercicio con pesos (línea), series y repeticiones de lo que registró el cliente, mejor marca.
+8. **Barra inferior del coach**: Panel · Agenda · Clientes · Rutinas · Ajustes.
+9. **Rutinas más orgánicas** (coach y cliente): tarjetas más limpias, chips de tipo de ejecución,
+   menos cajas dentro de cajas, acciones claras.
+10. **Paquetes**: lista (ej. "8 sesiones · 2 por semana · 4 semanas" + precio) y al tocar → hoja
+    "Editar paquete" con selector **Por semana / A tu ritmo**, Sesiones, Por semana, Semanas de
+    vigencia, Precio, **Guardar** y **Quitar**. "Agregar paquete" abre la misma hoja vacía.
+11. **Logo del coach** (Personalización): subir imagen (png/jpeg/webp); se reduce en el navegador
+    a ≤ 256 px y ≤ 150 KB y se guarda local. Se muestra pequeño (≈ 24 px, opacidad suave) en una
+    esquina de los gráficos (cobros, progreso de rutinas, medidas) sin tapar datos.
+12. **Administrar membresía** (arriba).
+13. **Fondo blanco** en toda la app con la paleta Flexivo.
+
+### Cliente
+
+5. **Reagendar**: en "Tus sesiones", cada sesión futura sin marcar tiene "Reagendar" → elegir
+   otro espacio libre (mismo selector de Agendar) → confirma. Muestra "Te quedan N cambios este
+   mes". Al llegar al límite: "Ya reagendaste 2 sesiones este mes, el máximo que permite Andrés.
+   Se renueva el 1 de enero."
+- Registrar peso agrega **series** opcional; el historial lo muestra.
+
+### Sistema visual v8 (claro)
+
+Ambos lados en claro; se mantiene `data-theme` para matices:
+
+| Token | Valor |
+|---|---|
+| bg | #FFFFFF |
+| surface | #F3F8F8 |
+| surface2 | #E7F1F2 |
+| nav | #FFFFFF (borde superior `line`) |
+| line | #DCE8EA |
+| ink | #07151C |
+| muted | #4F6B73 |
+| accent (fondos) | #1CC9C6 con texto `on-accent` #032A2E |
+| accent-ink (texto/íconos acento sobre blanco) | #0B7F7D |
+| warn (texto) / neg (texto) | #9A6A00 / #C2413B (fondos tenues: 12% del color) |
+| chart | #0FA3A0 |
+| hero coach (tarjeta de cobrado) | #07151C con texto claro y acento #1CC9C6 |
+| hero cliente (tarjeta de meta) | #0B3A46 con texto claro |
+
+Contraste AA para texto normal. Sombras suaves (no bordes duros). Los colores de
+personalización del coach se aplican como acento del cliente, verificando contraste.
+
+### Datos y almacenamiento
+
+`STORAGE_VERSION` 8 (`flexivo-demo-v8`), `CACHE_VERSION` `v8`. Prueba de membresía empieza el
+día que se siembra (quedan 90 días aprox.). Valeria con registros de peso con series en 3
+ejercicios (para que el progreso del coach tenga datos). Nueva sesión de Valeria la semana que
+viene para poder reagendar.

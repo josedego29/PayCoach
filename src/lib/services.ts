@@ -54,6 +54,10 @@ import {
   type NewPackageOfferInput,
   type ProFeature,
   type WeightLog,
+  type Membership,
+  type MonthCollections,
+  type RescheduleAllowance,
+  type ExerciseProgress,
 } from "@/lib/domain/types";
 import {
   AGENDA_FIRST_START,
@@ -1088,8 +1092,10 @@ export interface ClientHome {
   nextPaymentDate: ISODate | null;
   /** Personalización del coach que ve este cliente (solo si el coach tiene PRO; si no, la de Flexivo). */
   branding: Branding;
-  /** El coach tiene PRO (habilita historial de pesos para el cliente). */
+  /** v8: siempre true (ya no hay Free). Se mantiene por compatibilidad. */
   pro: boolean;
+  /** v8: cuántas sesiones puede reagendar este mes. */
+  reschedule: RescheduleAllowance;
 }
 /** null si el token no es válido. */
 export function getClientHome(accessToken: string): ClientHome | null {
@@ -1561,7 +1567,7 @@ export function addSessionForClient(trainerId: string, clientId: string, date: I
 // ---------- Pesos por ejercicio (PRO) y descanso ----------
 
 /** Registrar el peso de hoy en un ejercicio. Error "Registrar pesos es de Flexivo PRO." si el coach no tiene PRO. */
-export function logExerciseWeight(accessToken: string, exerciseId: string, kg: number, reps: number | null): WeightLog {
+export function logExerciseWeight(accessToken: string, exerciseId: string, kg: number, reps: number | null, sets: number | null = null): WeightLog {
   const client = requireClientByToken(accessToken);
   const s = db();
   if (!s.settings.proTrial) fail("Registrar pesos es de Flexivo PRO.");
@@ -1598,3 +1604,72 @@ export function deleteExerciseWeight(accessToken: string, logId: string): void {
   s.weightLogs = s.weightLogs.filter((l) => l.id !== logId);
   commit();
 }
+
+// =====================================================================================
+// v8 (reunión de Diego con Bryan). Contrato fijado por el agente de decisiones.
+// Ya no hay Free: isPro() siempre es true y ningún límite de Free aplica. setPro y
+// listProFeatures quedan solo por compatibilidad interna; la UI no los usa.
+// =====================================================================================
+
+// ---------- Membresía de Flexivo (simulada) ----------
+
+/** Estado de la membresía del coach: 3 meses de prueba desde la primera carga de la demo. */
+export function getMembership(trainerId: string): Membership { void trainerId; return pending(); }
+/** "Administrar membresía" → guardar tarjeta (solo se guardan los últimos 4; 4 dígitos exactos). Al terminar la prueba se cobra solo. */
+export function setMembershipCard(trainerId: string, last4: string): Membership { void trainerId; void last4; return pending(); }
+/** Pagar ahora (simulado): pasa a "activa" con próximo cobro en un mes; requiere tarjeta. Si estaba en prueba, la prueba termina hoy. */
+export function payMembershipNow(trainerId: string): Membership { void trainerId; return pending(); }
+/** No renovar / volver a renovar. */
+export function setMembershipCancelAtPeriodEnd(trainerId: string, cancel: boolean): Membership { void trainerId; void cancel; return pending(); }
+
+// ---------- Cobros por mes ----------
+
+/** Últimos `months` meses (1–24) incluido el actual, del más viejo al más nuevo. */
+export function listMonthCollections(trainerId: string, months: number): MonthCollections[] { void trainerId; void months; return pending(); }
+/** Pagos confirmados de un mes con el nombre del cliente, más nuevo primero. Error si el mes no es YYYY-MM. */
+export function listMonthPayments(trainerId: string, month: string): { payment: Payment; clientName: string }[] {
+  void trainerId; void month; return pending();
+}
+
+// ---------- Banco de mensajes: elegir y quitar ----------
+
+/** Plantillas del tipo de la sugerencia, con si están ocultas y si es la elegida ahora. */
+export function listSuggestionOptions(
+  trainerId: string,
+  suggestionId: string,
+): { template: MessageTemplate; text: string; hidden: boolean; selected: boolean }[] { void trainerId; void suggestionId; return pending(); }
+/** Usar esta plantilla para la sugerencia ("Otro mensaje" → elegir). Error si está oculta. */
+export function chooseSuggestionTemplate(trainerId: string, suggestionId: string, templateId: string): MessageSuggestion {
+  void trainerId; void suggestionId; void templateId; return pending();
+}
+/** Quitar o volver a mostrar una plantilla en la rotación. Error si se quiere ocultar la última visible de su tipo. */
+export function setTemplateHidden(trainerId: string, templateId: string, hidden: boolean): void {
+  void trainerId; void templateId; void hidden; return pending();
+}
+
+// ---------- Reagendar (cliente) con límite mensual ----------
+
+export function getRescheduleAllowance(accessToken: string): RescheduleAllowance | null { void accessToken; return pending(); }
+/**
+ * El cliente mueve una de sus sesiones futuras sin marcar a un espacio libre del coach.
+ * Cuenta contra el cupo del mes en que se hace el cambio. Error claro si llegó al límite
+ * ("Ya reagendaste 2 sesiones este mes, el máximo que permite Andrés. Se renueva el 1 de enero."),
+ * si el espacio no está libre, si ya pasó o si la sesión ya empezó.
+ */
+export function rescheduleMySession(accessToken: string, sessionId: string, date: ISODate, start: HHMM): AgendaEntry {
+  void accessToken; void sessionId; void date; void start; return pending();
+}
+/** Coach: límite mensual de reagendados por cliente (0–10). */
+export function setClientReschedulesPerMonth(trainerId: string, limit: number): TrainerSettings {
+  void trainerId; void limit; return pending();
+}
+
+// ---------- Progreso del cliente (coach) ----------
+
+/** Ejercicios de las rutinas del cliente con lo que registró (pesos, series, reps), los que tienen registros primero. */
+export function getClientProgress(trainerId: string, clientId: string): ExerciseProgress[] { void trainerId; void clientId; return pending(); }
+
+// ---------- Logo del coach ----------
+
+/** Guarda el logo (data URL ya reducido por la UI). Valida tipo (png/jpeg/webp) y tamaño (≤ 150 KB). null lo quita. */
+export function setCoachLogo(trainerId: string, dataUrl: string | null): Branding { void trainerId; void dataUrl; return pending(); }
