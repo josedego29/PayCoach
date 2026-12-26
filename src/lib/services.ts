@@ -1,4 +1,4 @@
-// Fachada de servicios de Flexivo (v7): lo ÚNICO que la UI importa de src/lib (junto con
+// Fachada de servicios de Flexivo (v8): lo ÚNICO que la UI importa de src/lib (junto con
 // domain/types y format). Contrato fijado por el agente de decisiones: el backend implementa
 // los cuerpos, la UI programa contra estas firmas. No cambiar firmas sin acordarlo.
 //
@@ -11,9 +11,9 @@
 
 import {
   ACCENT_PRESETS,
-  FREE_CLIENT_LIMIT,
-  FREE_FAVORITES_LIMIT,
+  MEMBERSHIP_PRICE_CRC_EXAMPLE,
   MUSCLE_GROUPS,
+  TECHNIQUES,
   type AgendaEntry,
   type Attendance,
   type Client,
@@ -65,6 +65,7 @@ import {
   AGENDA_STEP_MIN,
   STATUS_ORDER,
   addDays,
+  addMonths,
   buildCsv,
   changePct,
   computeFees,
@@ -74,6 +75,7 @@ import {
   diffDays,
   expiryFor,
   firstName,
+  formatDayMonth,
   formatTime12,
   hasStarted,
   isValidDate,
@@ -121,6 +123,7 @@ import {
   paymentOf,
   paymentsOf,
   pendingSinpeOf,
+  persist,
   progressOf,
   resolveExercise,
   resetStore,
@@ -132,9 +135,10 @@ import {
   summaryOf,
   todayCR,
   toRoutine,
+  withTechnique,
 } from "@/lib/store/store";
 import { DEMO_TRAINER_ID } from "@/lib/store/seed";
-import type { StoredRoutine } from "@/lib/store/state";
+import type { StoredMembership, StoredRoutine } from "@/lib/store/state";
 import { normalizeText } from "@/lib/exercises/library";
 
 function fail(message: string): never {
@@ -155,11 +159,21 @@ function requireClientByToken(accessToken: string): Client {
   return clientByToken(accessToken) ?? fail("Este enlace no es válido.");
 }
 
-const DEFAULT_BRANDING: Branding = { businessName: null, accent: "turquesa", welcome: null };
+/** Logo: data URL png/jpeg/webp en base64, hasta 150 KB decodificado. */
+const MAX_LOGO_BYTES = 150 * 1024;
+function validateLogo(dataUrl: unknown): string | null {
+  if (dataUrl === null) return null;
+  const match = typeof dataUrl === "string" ? /^data:image\/(?:png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(dataUrl) : null;
+  if (!match || match[1].length % 4 !== 0) fail("El logo tiene que ser una imagen PNG, JPG o WebP.");
+  const padding = match[1].endsWith("==") ? 2 : match[1].endsWith("=") ? 1 : 0;
+  if ((match[1].length / 4) * 3 - padding > MAX_LOGO_BYTES) fail("El logo pesa más de 150 KB. Probá con una imagen más liviana.");
+  return match[0];
+}
 
 /** Valida un cambio de personalización y devuelve la personalización resultante. */
 function mergeBranding(current: Branding, patch: Partial<Branding>): Branding {
   const next: Branding = { ...current };
+  if (patch.logoDataUrl !== undefined) next.logoDataUrl = validateLogo(patch.logoDataUrl);
   if (patch.businessName !== undefined) {
     const value = patch.businessName === null ? "" : typeof patch.businessName === "string" ? patch.businessName.trim() : fail("Ajuste inválido.");
     if (value !== "" && (value.length < 2 || value.length > 30)) fail("El nombre del negocio debe tener entre 2 y 30 caracteres.");
@@ -293,11 +307,12 @@ export function getTrainerSettings(trainerId: string): TrainerSettings {
 const cloneSettings = (s: TrainerSettings): TrainerSettings => ({
   ...s,
   branding: { ...s.branding },
+  hiddenTemplateIds: [...s.hiddenTemplateIds],
   freeSlotTimes: [...s.freeSlotTimes],
   workDays: [...s.workDays],
 });
 
-/** Actualiza ajustes. askAttendanceAfterMin: 0–120. Devuelve los ajustes nuevos. */
+/** Actualiza ajustes. askAttendanceAfterMin: 0–120; proTrial se ignora (siempre true). Devuelve los ajustes nuevos. */
 export function updateTrainerSettings(
   trainerId: string,
   patch: Partial<Omit<TrainerSettings, "trainerId">>,
@@ -327,16 +342,15 @@ export function updateTrainerSettings(
   for (const key of ["deductOnNoShow", "whatsappOnOverdue", "proTrial"] as const) {
     if (patch[key] !== undefined && typeof patch[key] !== "boolean") fail("Ajuste inválido.");
   }
-  let branding: Branding | undefined;
-  if (patch.branding !== undefined) {
-    if (!(patch.proTrial ?? s.proTrial)) fail("La personalización es de Flexivo PRO.");
-    branding = mergeBranding(s.branding, patch.branding);
-  }
+  if (patch.clientReschedulesPerMonth !== undefined) validateRescheduleLimit(patch.clientReschedulesPerMonth);
+  if (patch.hiddenTemplateIds !== undefined) validateHiddenTemplates(trainerId, patch.hiddenTemplateIds);
+  const branding = patch.branding !== undefined ? mergeBranding(s.branding, patch.branding) : undefined;
   if (branding) s.branding = branding;
   if (patch.askAttendanceAfterMin !== undefined) s.askAttendanceAfterMin = patch.askAttendanceAfterMin;
   if (patch.deductOnNoShow !== undefined) s.deductOnNoShow = patch.deductOnNoShow;
   if (patch.whatsappOnOverdue !== undefined) s.whatsappOnOverdue = patch.whatsappOnOverdue;
-  if (patch.proTrial !== undefined) s.proTrial = patch.proTrial;
+  if (patch.clientReschedulesPerMonth !== undefined) s.clientReschedulesPerMonth = patch.clientReschedulesPerMonth;
+  if (patch.hiddenTemplateIds !== undefined) s.hiddenTemplateIds = [...new Set(patch.hiddenTemplateIds)];
   if (patch.freeSlotTimes !== undefined) s.freeSlotTimes = [...new Set(patch.freeSlotTimes)].sort();
   if (patch.workDays !== undefined) s.workDays = [...patch.workDays].sort((a, b) => a - b);
   if (patch.sessionMinutes !== undefined) s.sessionMinutes = patch.sessionMinutes;
@@ -445,9 +459,6 @@ export interface CreateClientInput {
 /** Error si nombre vacío, WhatsApp inválido u oferta inexistente. */
 export function createClient(trainerId: string, input: CreateClientInput): Client {
   const trainer = requireTrainer(trainerId);
-  if (!db().settings.proTrial && clientsOf(trainerId).length >= FREE_CLIENT_LIMIT) {
-    fail(`Con Flexivo Free podés tener hasta ${FREE_CLIENT_LIMIT} clientes. Pasate a PRO para tener ilimitados.`);
-  }
   const name = input.name?.trim();
   if (!name) fail("Ponele el nombre al cliente.");
   const whatsapp = normalizeWhatsapp(input.whatsapp ?? "") ?? fail("El WhatsApp no es válido. Usá 8 dígitos, por ejemplo 8888-7777.");
@@ -652,12 +663,37 @@ function rawSuggestions(trainerId: string): RawSuggestion[] {
   return out;
 }
 
+const suggestionIdOf = (raw: RawSuggestion) => `${raw.clientId}:${raw.reason}`;
+const isHidden = (templateId: string) => db().settings.hiddenTemplateIds.includes(templateId);
+
+/** Plantillas entre las que rota la sugerencia: las elegibles visibles; si no queda ninguna, las visibles del tipo. */
+function rotationFor(trainerId: string, raw: RawSuggestion): MessageTemplate[] {
+  const eligible = eligibleTemplates(trainerId, raw.kind, raw.context).filter((t) => !isHidden(t.id));
+  return eligible.length > 0 ? eligible : listMessageTemplates(trainerId, raw.kind).filter((t) => !isHidden(t.id));
+}
+
+/** La elegida (si sigue visible) o la primera de la rotación. */
+function selectedTemplate(trainerId: string, raw: RawSuggestion): MessageTemplate {
+  const pick = db().suggestionPicks[suggestionIdOf(raw)];
+  const picked = listMessageTemplates(trainerId, raw.kind).find((t) => t.id === pick && !isHidden(t.id));
+  return picked ?? rotationFor(trainerId, raw)[0];
+}
+
+/** La siguiente visible después de la elegida (en vuelta); la primera si la elegida no está en la rotación. */
+function followingTemplate(trainerId: string, raw: RawSuggestion): MessageTemplate {
+  const current = selectedTemplate(trainerId, raw).id;
+  const order = [...eligibleTemplates(trainerId, raw.kind, raw.context), ...listMessageTemplates(trainerId, raw.kind)];
+  const rotation = rotationFor(trainerId, raw);
+  const at = order.findIndex((t) => t.id === current);
+  const after = order.slice(at + 1).find((t) => t.id !== current && rotation.some((r) => r.id === t.id));
+  return after ?? rotation[0];
+}
+
 function buildSuggestions(trainerId: string): MessageSuggestion[] {
   const s = db();
   return rawSuggestions(trainerId).map((raw) => {
-    const id = `${raw.clientId}:${raw.reason}`;
-    const templates = eligibleTemplates(trainerId, raw.kind, raw.context);
-    const template = templates[(s.suggestionPicks[id] ?? 0) % templates.length];
+    const id = suggestionIdOf(raw);
+    const template = selectedTemplate(trainerId, raw);
     const sent = s.sentMessages.find((m) => m.trainerId === trainerId && m.suggestionId === id) ?? null;
     return {
       id,
@@ -666,7 +702,7 @@ function buildSuggestions(trainerId: string): MessageSuggestion[] {
       kind: raw.kind,
       reason: raw.reason,
       templateId: template.id,
-      text: fillTemplate(template.text, firstName(raw.clientName)),
+      text: sent?.text ?? fillTemplate(template.text, firstName(raw.clientName)),
       sent: sent ? { ...sent } : null,
     };
   });
@@ -698,14 +734,16 @@ export function sendSuggestion(trainerId: string, suggestionId: string): SentMes
   commit();
   return { ...message };
 }
-/** "Otro mensaje": cambia a la siguiente plantilla del mismo tipo. */
+/** Sugerencia sin enviar junto con sus datos crudos. */
+function openSuggestion(trainerId: string, suggestionId: string): RawSuggestion {
+  if (suggestionOf(trainerId, suggestionId).sent) fail("Este mensaje ya se envió.");
+  return rawSuggestions(trainerId).find((r) => suggestionIdOf(r) === suggestionId)!;
+}
+
+/** "Otro mensaje": cambia a la siguiente plantilla visible del mismo tipo. */
 export function nextSuggestionText(trainerId: string, suggestionId: string): MessageSuggestion {
-  const suggestion = suggestionOf(trainerId, suggestionId);
-  if (suggestion.sent) fail("Este mensaje ya se envió.");
-  const raw = rawSuggestions(trainerId).find((r) => `${r.clientId}:${r.reason}` === suggestionId)!;
-  const count = eligibleTemplates(trainerId, raw.kind, raw.context).length;
-  const picks = db().suggestionPicks;
-  picks[suggestionId] = ((picks[suggestionId] ?? 0) + 1) % count;
+  const raw = openSuggestion(trainerId, suggestionId);
+  db().suggestionPicks[suggestionId] = followingTemplate(trainerId, raw).id;
   commit();
   return suggestionOf(trainerId, suggestionId);
 }
@@ -715,10 +753,9 @@ export function listMessageTemplates(trainerId: string, kind?: MessageKind): Mes
   const custom = db().customTemplates.filter((t) => t.trainerId === trainerId && (!kind || t.kind === kind));
   return [...bankTemplates(kind).map(toTemplate), ...custom.map((t) => ({ ...t }))];
 }
-/** Mensaje propio. Requiere PRO (prueba activada); Error "Los mensajes propios son de Flexivo PRO." si no. Texto 5–200 caracteres. */
+/** Mensaje propio. Texto 5–200 caracteres. */
 export function addMessageTemplate(trainerId: string, kind: MessageKind, text: string): MessageTemplate {
   requireTrainer(trainerId);
-  if (!db().settings.proTrial) fail("Los mensajes propios son de Flexivo PRO.");
   if (kind !== "felicitacion" && kind !== "recordatorio") fail("Tipo de mensaje inválido.");
   const clean = (text ?? "").trim();
   if (clean.length < 5 || clean.length > 200) fail("El mensaje debe tener entre 5 y 200 caracteres.");
@@ -793,9 +830,8 @@ export function listNotifications(trainerId: string): CoachNotification[] {
         clientName: client.name,
         amountCRC: summary.amountDueCRC,
         detail,
-        // El aviso automático por WhatsApp es PRO.
         whatsappText:
-          s.settings.proTrial && s.settings.whatsappOnOverdue
+          s.settings.whatsappOnOverdue
             ? `Hola ${firstName(client.name)}, soy ${firstName(s.trainer.name)}. Tu paquete venció; podés renovarlo desde la app cuando querás.`
             : null,
       });
@@ -823,8 +859,10 @@ export function listClientRoutines(trainerId: string, clientId: string): Routine
 }
 export function getRoutineInput(trainerId: string, routineId: string): RoutineInput | null {
   const r = owns(trainerId) ? db().routines.find((x) => x.id === routineId && x.trainerId === trainerId) : undefined;
-  return r ? { name: r.name, weekdays: [...r.weekdays], exercises: r.exercises.map((e) => ({ ...e })) } : null;
+  return r ? { name: r.name, weekdays: [...r.weekdays], exercises: r.exercises.map(withTechnique) } : null;
 }
+
+const GROUPED_TECHNIQUES = ["superserie", "biserie", "triserie", "circuito"];
 
 function validateRoutineInput(trainerId: string, input: RoutineInput): RoutineExerciseInput[] {
   const name = typeof input?.name === "string" ? input.name.trim() : "";
@@ -841,7 +879,12 @@ function validateRoutineInput(trainerId: string, input: RoutineInput): RoutineEx
     if (reps.length < 1 || reps.length > 12) fail("Indicá las repeticiones (máximo 12 caracteres).");
     if (e.restSec !== null && (!Number.isInteger(e.restSec) || e.restSec < 0 || e.restSec > 600)) fail("El descanso debe ser de 0 a 600 segundos.");
     const note = typeof e.note === "string" ? e.note.trim() : "";
-    return { exerciseId: e.exerciseId, sets: e.sets, reps, restSec: e.restSec, note: note || null };
+    const technique = e.technique ?? "serie";
+    if (!Object.hasOwn(TECHNIQUES, technique)) fail("Elegí un tipo de ejecución de la lista.");
+    const grouped = GROUPED_TECHNIQUES.includes(technique);
+    const group = grouped ? (e.group ?? "") : null;
+    if (group !== null && !/^[A-H]$/.test(group)) fail("Elegí la letra del grupo (de la A a la H).");
+    return { exerciseId: e.exerciseId, technique, group, sets: e.sets, reps, restSec: e.restSec, note: note || null };
   });
 }
 
@@ -852,12 +895,6 @@ function estimateDuration(items: RoutineExerciseInput[]): number {
 }
 
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
-
-function ensureFavoriteRoom(trainerId: string): void {
-  if (!db().settings.proTrial && db().favorites.filter((f) => f.trainerId === trainerId).length >= FREE_FAVORITES_LIMIT) {
-    fail(`Con Flexivo Free podés tener hasta ${FREE_FAVORITES_LIMIT} planes. Pasate a PRO para tener ilimitados.`);
-  }
-}
 
 /** Guarda (o actualiza, si ya hay una con el mismo nombre) la favorita de una rutina. */
 function upsertFavorite(trainerId: string, input: RoutineInput, items: RoutineExerciseInput[]): FavoriteRoutine {
@@ -870,7 +907,6 @@ function upsertFavorite(trainerId: string, input: RoutineInput, items: RoutineEx
     existing.durationMin = estimateDuration(items);
     return existing;
   }
-  ensureFavoriteRoom(trainerId);
   const fav: FavoriteRoutine = {
     id: newId("fav"),
     trainerId,
@@ -943,7 +979,7 @@ export function isRoutineFavorite(trainerId: string, routineId: string): boolean
   return !!routine && s.favorites.some((f) => f.trainerId === trainerId && sameName(f.name, routine.name));
 }
 
-const cloneFavorite = (f: FavoriteRoutine): FavoriteRoutine => ({ ...f, weekdays: [...f.weekdays], exercises: f.exercises.map((e) => ({ ...e })) });
+const cloneFavorite = (f: FavoriteRoutine): FavoriteRoutine => ({ ...f, weekdays: [...f.weekdays], exercises: f.exercises.map(withTechnique) });
 
 export function listFavorites(trainerId: string): FavoriteRoutine[] {
   return owns(trainerId) ? db().favorites.filter((f) => f.trainerId === trainerId).map(cloneFavorite) : [];
@@ -952,11 +988,10 @@ export function getFavorite(trainerId: string, favoriteId: string): FavoriteRout
   const f = owns(trainerId) ? db().favorites.find((x) => x.id === favoriteId && x.trainerId === trainerId) : undefined;
   return f ? cloneFavorite(f) : null;
 }
-/** Crea una favorita. Sin PRO, máximo FREE_FAVORITES_LIMIT (Error explicando PRO). */
+/** Crea una favorita (sin límite). */
 export function createFavorite(trainerId: string, input: RoutineInput): FavoriteRoutine {
   requireTrainer(trainerId);
   const items = validateRoutineInput(trainerId, input);
-  ensureFavoriteRoom(trainerId);
   const fav: FavoriteRoutine = {
     id: newId("fav"),
     trainerId,
@@ -1027,7 +1062,6 @@ function coachVideo(youtubeId: string): ExerciseVideo {
 /** "Crear ejercicio nuevo". Nombre 2–60, al menos 1 paso, link de YouTube opcional (validado). */
 export function createExercise(trainerId: string, input: NewExerciseInput): LibraryExercise {
   requireTrainer(trainerId);
-  if (!db().settings.proTrial) fail("Crear tus propios ejercicios es de Flexivo PRO.");
   const nameEs = (input.nameEs ?? "").trim();
   if (nameEs.length < 2 || nameEs.length > 60) fail("El nombre del ejercicio debe tener entre 2 y 60 caracteres.");
   if (!(MUSCLE_GROUPS as readonly string[]).includes(input.muscle)) fail("Elegí el músculo principal.");
@@ -1090,7 +1124,7 @@ export interface ClientHome {
   mood: Mood;
   /** Próxima fecha de pago: vencimiento del paquete actual (o hoy si está vencido); null sin paquete. */
   nextPaymentDate: ISODate | null;
-  /** Personalización del coach que ve este cliente (solo si el coach tiene PRO; si no, la de Flexivo). */
+  /** Personalización del coach que ve este cliente. */
   branding: Branding;
   /** v8: siempre true (ya no hay Free). Se mantiene por compatibilidad. */
   pro: boolean;
@@ -1128,8 +1162,9 @@ export function getClientHome(accessToken: string): ClientHome | null {
     scheduleLabel,
     mood: moodFor(pkg ? mine.filter((x) => x.packageId === pkg.id) : [], progress?.total ?? 0, todayCR()),
     nextPaymentDate: nextPaymentDateFor(pkg, summary.status, todayCR()),
-    branding: brandingSeenByClients(),
-    pro: s.settings.proTrial,
+    branding: cloneBranding(),
+    pro: true,
+    reschedule: allowanceFor(client),
   };
 }
 /** Corazón en el mensaje del coach (alterna). */
@@ -1409,23 +1444,22 @@ export function updateClientSettings(accessToken: string, patch: ClientSettingsP
 
 // ---------- Free / PRO ----------
 
-/** Si el coach tiene PRO (simulado). */
+/** v8: ya no hay Free. Siempre true. */
 export function isPro(trainerId: string): boolean {
-  return owns(trainerId) && db().settings.proTrial;
+  void trainerId;
+  return true;
 }
-/** Free/Pro del modo Demo y de "Ver Flexivo PRO". Pasar a Free NO borra nada: solo vuelve a aplicar los límites al crear cosas nuevas. */
+/** v8: sin efecto (se mantiene por compatibilidad). */
 export function setPro(trainerId: string, pro: boolean): void {
   requireTrainer(trainerId);
   if (typeof pro !== "boolean") fail("Ajuste inválido.");
-  db().settings.proTrial = pro;
-  commit();
 }
-/** Qué es PRO, para la tarjeta de Ajustes (en orden de lo que más vende). */
+/** Funciones de Flexivo (se mantiene por compatibilidad). */
 export function listProFeatures(): { key: ProFeature; title: string; detail: string }[] {
   return [
-    { key: "clientes_ilimitados", title: "Clientes ilimitados", detail: `En Free podés tener hasta ${FREE_CLIENT_LIMIT}.` },
+    { key: "clientes_ilimitados", title: "Clientes ilimitados", detail: "Agregá todos los clientes que tengás." },
     { key: "personalizacion", title: "La app con tu marca", detail: "Poné tu nombre, tu color y tu bienvenida en la app de tus clientes." },
-    { key: "rutinas_ilimitadas", title: "Rutinas y planes ilimitados", detail: `En Free podés guardar hasta ${FREE_FAVORITES_LIMIT} planes.` },
+    { key: "rutinas_ilimitadas", title: "Rutinas y planes ilimitados", detail: "Guardá todos los planes que querás." },
     { key: "ejercicios_propios", title: "Tus propios ejercicios", detail: "Creá los ejercicios que no estén en la biblioteca." },
     { key: "mensajes_propios", title: "Mensajes propios", detail: "Escribí felicitaciones y recordatorios a tu manera." },
     { key: "whatsapp_automatico", title: "Aviso automático por WhatsApp", detail: "Avisale a quien no ha pagado sin escribirle vos." },
@@ -1433,28 +1467,25 @@ export function listProFeatures(): { key: ProFeature; title: string; detail: str
   ];
 }
 
-// ---------- Personalización (PRO) ----------
+// ---------- Personalización ----------
+
+const cloneBranding = (): Branding => ({ ...db().settings.branding });
 
 export function getBranding(trainerId: string): Branding {
   requireTrainer(trainerId);
-  return { ...db().settings.branding };
+  return cloneBranding();
 }
-/** Error "La personalización es de Flexivo PRO." si no tiene PRO. Valida largos (ver Branding). */
+/** Valida largos, color y logo (ver Branding). */
 export function updateBranding(trainerId: string, patch: Partial<Branding>): Branding {
   requireTrainer(trainerId);
   const settings = db().settings;
-  if (!settings.proTrial) fail("La personalización es de Flexivo PRO.");
   settings.branding = mergeBranding(settings.branding, patch);
   commit();
-  return { ...settings.branding };
+  return cloneBranding();
 }
-function brandingSeenByClients(): Branding {
-  const settings = db().settings;
-  return { ...(settings.proTrial ? settings.branding : DEFAULT_BRANDING) };
-}
-/** Lo que ve el cliente: la del coach si tiene PRO, si no la de Flexivo (turquesa, sin nombre ni bienvenida). */
+/** Lo que ve el cliente: la personalización de su coach. */
 export function getBrandingForClient(accessToken: string): Branding | null {
-  return clientByToken(accessToken) ? brandingSeenByClients() : null;
+  return clientByToken(accessToken) ? cloneBranding() : null;
 }
 
 // ---------- Paquetes: crear y borrar ----------
@@ -1564,31 +1595,32 @@ export function addSessionForClient(trainerId: string, clientId: string, date: I
   return coachEntry(trainerId, session);
 }
 
-// ---------- Pesos por ejercicio (PRO) y descanso ----------
+// ---------- Pesos por ejercicio y descanso ----------
 
-/** Registrar el peso de hoy en un ejercicio. Error "Registrar pesos es de Flexivo PRO." si el coach no tiene PRO. */
+/** Registrar el peso de hoy en un ejercicio (series opcionales, 1–20). Un registro por día. */
 export function logExerciseWeight(accessToken: string, exerciseId: string, kg: number, reps: number | null, sets: number | null = null): WeightLog {
   const client = requireClientByToken(accessToken);
   const s = db();
-  if (!s.settings.proTrial) fail("Registrar pesos es de Flexivo PRO.");
   const inRoutine = s.routines.some((r) => r.clientId === client.id && r.exercises.some((e) => e.exerciseId === exerciseId));
   if (!inRoutine) fail("Ese ejercicio no está en tus rutinas.");
   if (!Number.isFinite(kg) || kg < 0.5 || kg > 500) fail("El peso debe estar entre 0,5 y 500 kg.");
   if (reps !== null && (!Number.isInteger(reps) || reps < 1 || reps > 100)) fail("Las repeticiones deben ser de 1 a 100.");
+  if (sets !== null && (!Number.isInteger(sets) || sets < 1 || sets > 20)) fail("Las series deben ser de 1 a 20.");
   const date = todayCR();
   const rounded = Math.round(kg * 10) / 10;
   let log = s.weightLogs.find((l) => l.clientId === client.id && l.exerciseId === exerciseId && l.date === date);
   if (log) {
     log.kg = rounded;
     log.reps = reps;
+    log.sets = sets;
   } else {
-    log = { id: newId("kg"), clientId: client.id, exerciseId, date, kg: rounded, reps };
+    log = { id: newId("kg"), clientId: client.id, exerciseId, date, kg: rounded, reps, sets };
     s.weightLogs.push(log);
   }
   commit();
   return { ...log };
 }
-/** Historial de pesos de un ejercicio, del más nuevo al más viejo (también en Free: lo ya registrado se ve). */
+/** Historial de pesos de un ejercicio, del más nuevo al más viejo . */
 export function listExerciseWeights(accessToken: string, exerciseId: string): WeightLog[] {
   const client = requireClientByToken(accessToken);
   return db()
@@ -1613,22 +1645,109 @@ export function deleteExerciseWeight(accessToken: string, logId: string): void {
 
 // ---------- Membresía de Flexivo (simulada) ----------
 
+/**
+ * Cobra (simulado) cada período ya empezado si hay tarjeta y no pidió no renovar; si no, la deja
+ * vencida. Idempotente: se llama antes de leer o cambiar la membresía.
+ */
+function settledMembership(trainerId: string): StoredMembership {
+  requireTrainer(trainerId);
+  const m = db().membership;
+  const t = todayCR();
+  let changed = false;
+  while (!m.lapsed && t >= addMonths(m.anchor, m.periods)) {
+    if (m.cardLast4 && !m.cancelAtPeriodEnd) {
+      m.history.unshift({ date: addMonths(m.anchor, m.periods), amountCRC: MEMBERSHIP_PRICE_CRC_EXAMPLE, status: "pagado" });
+      m.periods += 1;
+    } else {
+      m.lapsed = true;
+    }
+    changed = true;
+  }
+  if (changed) persist();
+  return m;
+}
+
+function membershipView(m: StoredMembership): Membership {
+  const t = todayCR();
+  const end = addMonths(m.anchor, m.periods);
+  const status: Membership["status"] = t >= end ? "vencida" : m.periods > 0 ? "activa" : "prueba";
+  const willCharge = status !== "vencida" && !m.cancelAtPeriodEnd && (status === "activa" || m.cardLast4 !== null);
+  return {
+    status,
+    trialStartedOn: m.trialStartedOn,
+    trialEndsOn: m.trialEndsOn,
+    trialDaysLeft: status === "prueba" ? diffDays(m.trialEndsOn, t) : 0,
+    priceCRC: MEMBERSHIP_PRICE_CRC_EXAMPLE,
+    cardLast4: m.cardLast4,
+    nextChargeOn: willCharge ? end : null,
+    cancelAtPeriodEnd: m.cancelAtPeriodEnd,
+    history: m.history.map((h) => ({ ...h })),
+  };
+}
+
 /** Estado de la membresía del coach: 3 meses de prueba desde la primera carga de la demo. */
-export function getMembership(trainerId: string): Membership { void trainerId; return pending(); }
+export function getMembership(trainerId: string): Membership {
+  return membershipView(settledMembership(trainerId));
+}
 /** "Administrar membresía" → guardar tarjeta (solo se guardan los últimos 4; 4 dígitos exactos). Al terminar la prueba se cobra solo. */
-export function setMembershipCard(trainerId: string, last4: string): Membership { void trainerId; void last4; return pending(); }
+export function setMembershipCard(trainerId: string, last4: string): Membership {
+  const m = settledMembership(trainerId);
+  if (typeof last4 !== "string" || !/^\d{4}$/.test(last4)) fail("Ingresá solo los últimos 4 dígitos de tu tarjeta.");
+  m.cardLast4 = last4;
+  commit();
+  return membershipView(m);
+}
 /** Pagar ahora (simulado): pasa a "activa" con próximo cobro en un mes; requiere tarjeta. Si estaba en prueba, la prueba termina hoy. */
-export function payMembershipNow(trainerId: string): Membership { void trainerId; return pending(); }
+export function payMembershipNow(trainerId: string): Membership {
+  const m = settledMembership(trainerId);
+  if (!m.cardLast4) fail("Primero guardá una tarjeta.");
+  const { status } = membershipView(m);
+  if (status === "activa") fail("Tu membresía ya está pagada.");
+  const t = todayCR();
+  if (status === "prueba") m.trialEndsOn = t;
+  m.anchor = t;
+  m.periods = 1;
+  m.lapsed = false;
+  m.cancelAtPeriodEnd = false;
+  m.history.unshift({ date: t, amountCRC: MEMBERSHIP_PRICE_CRC_EXAMPLE, status: "pagado" });
+  commit();
+  return membershipView(m);
+}
 /** No renovar / volver a renovar. */
-export function setMembershipCancelAtPeriodEnd(trainerId: string, cancel: boolean): Membership { void trainerId; void cancel; return pending(); }
+export function setMembershipCancelAtPeriodEnd(trainerId: string, cancel: boolean): Membership {
+  const m = settledMembership(trainerId);
+  if (typeof cancel !== "boolean") fail("Ajuste inválido.");
+  m.cancelAtPeriodEnd = cancel;
+  commit();
+  return membershipView(m);
+}
 
 // ---------- Cobros por mes ----------
 
 /** Últimos `months` meses (1–24) incluido el actual, del más viejo al más nuevo. */
-export function listMonthCollections(trainerId: string, months: number): MonthCollections[] { void trainerId; void months; return pending(); }
+export function listMonthCollections(trainerId: string, months: number): MonthCollections[] {
+  if (!Number.isInteger(months) || months < 1 || months > 24) fail("Los meses a mostrar deben ser de 1 a 24.");
+  if (!owns(trainerId)) return [];
+  const first = `${todayCR().slice(0, 7)}-01`;
+  return Array.from({ length: months }, (_, i) => {
+    const month = monthOf(addMonths(first, i - months + 1));
+    const out: MonthCollections = { month, totalCRC: 0, paymentsCount: 0, byMethod: { card: 0, sinpe: 0 }, byKind: { paquete: 0, sesion_extra: 0 } };
+    for (const p of paidInMonth(trainerId, month)) {
+      out.totalCRC += p.amountCRC;
+      out.paymentsCount += 1;
+      out.byMethod[p.method] += p.amountCRC;
+      out.byKind[p.kind] += p.amountCRC;
+    }
+    return out;
+  });
+}
 /** Pagos confirmados de un mes con el nombre del cliente, más nuevo primero. Error si el mes no es YYYY-MM. */
 export function listMonthPayments(trainerId: string, month: string): { payment: Payment; clientName: string }[] {
-  void trainerId; void month; return pending();
+  if (!isValidMonth(month)) fail("El mes debe tener el formato AAAA-MM.");
+  const names = new Map(clientsOf(trainerId).map((c) => [c.id, c.name]));
+  return paidInMonth(trainerId, month)
+    .reverse()
+    .map((p) => ({ payment: { ...p }, clientName: names.get(p.clientId) ?? "" }));
 }
 
 // ---------- Banco de mensajes: elegir y quitar ----------
@@ -1637,19 +1756,76 @@ export function listMonthPayments(trainerId: string, month: string): { payment: 
 export function listSuggestionOptions(
   trainerId: string,
   suggestionId: string,
-): { template: MessageTemplate; text: string; hidden: boolean; selected: boolean }[] { void trainerId; void suggestionId; return pending(); }
+): { template: MessageTemplate; text: string; hidden: boolean; selected: boolean }[] {
+  const suggestion = suggestionOf(trainerId, suggestionId);
+  const raw = rawSuggestions(trainerId).find((r) => suggestionIdOf(r) === suggestionId)!;
+  // Las que calzan con el momento primero; después el resto del tipo.
+  const byId = new Map(
+    [...eligibleTemplates(trainerId, raw.kind, raw.context), ...listMessageTemplates(trainerId, raw.kind)].map((t) => [t.id, t]),
+  );
+  return [...byId.values()].map((template) => ({
+    template: { ...template },
+    text: fillTemplate(template.text, firstName(raw.clientName)),
+    hidden: isHidden(template.id),
+    selected: template.id === suggestion.templateId,
+  }));
+}
 /** Usar esta plantilla para la sugerencia ("Otro mensaje" → elegir). Error si está oculta. */
 export function chooseSuggestionTemplate(trainerId: string, suggestionId: string, templateId: string): MessageSuggestion {
-  void trainerId; void suggestionId; void templateId; return pending();
+  const raw = openSuggestion(trainerId, suggestionId);
+  if (!listMessageTemplates(trainerId, raw.kind).some((t) => t.id === templateId)) fail("No encontramos ese mensaje.");
+  if (isHidden(templateId)) fail("Ese mensaje está quitado de la rotación. Volvé a mostrarlo para usarlo.");
+  db().suggestionPicks[suggestionId] = templateId;
+  commit();
+  return suggestionOf(trainerId, suggestionId);
 }
+
+const LAST_TEMPLATE_ERROR = "Tiene que quedar al menos un mensaje de este tipo en la rotación.";
+
+function validateHiddenTemplates(trainerId: string, ids: string[]): void {
+  if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string")) fail("Ajuste inválido.");
+  for (const kind of ["felicitacion", "recordatorio"] as const) {
+    if (listMessageTemplates(trainerId, kind).every((t) => ids.includes(t.id))) fail(LAST_TEMPLATE_ERROR);
+  }
+}
+
 /** Quitar o volver a mostrar una plantilla en la rotación. Error si se quiere ocultar la última visible de su tipo. */
 export function setTemplateHidden(trainerId: string, templateId: string, hidden: boolean): void {
-  void trainerId; void templateId; void hidden; return pending();
+  requireTrainer(trainerId);
+  if (typeof hidden !== "boolean") fail("Ajuste inválido.");
+  const template = listMessageTemplates(trainerId).find((t) => t.id === templateId) ?? fail("No encontramos ese mensaje.");
+  const settings = db().settings;
+  if (hidden === isHidden(templateId)) return;
+  if (!hidden) {
+    settings.hiddenTemplateIds = settings.hiddenTemplateIds.filter((id) => id !== templateId);
+  } else {
+    const visible = listMessageTemplates(trainerId, template.kind).filter((t) => !isHidden(t.id));
+    if (visible.length <= 1) fail(LAST_TEMPLATE_ERROR);
+    // Las sugerencias que la tenían pasan a la siguiente visible.
+    const moving = rawSuggestions(trainerId)
+      .filter((raw) => raw.kind === template.kind && selectedTemplate(trainerId, raw).id === templateId)
+      .map((raw) => [suggestionIdOf(raw), followingTemplate(trainerId, raw).id] as const);
+    settings.hiddenTemplateIds.push(templateId);
+    const picks = db().suggestionPicks;
+    for (const [id, pick] of Object.entries(picks)) if (pick === templateId) delete picks[id];
+    for (const [id, next] of moving) picks[id] = next;
+  }
+  commit();
 }
 
 // ---------- Reagendar (cliente) con límite mensual ----------
 
-export function getRescheduleAllowance(accessToken: string): RescheduleAllowance | null { void accessToken; return pending(); }
+function allowanceFor(client: Client): RescheduleAllowance {
+  const month = monthOf(todayCR());
+  const limit = db().settings.clientReschedulesPerMonth;
+  const used = db().reschedules.filter((r) => r.clientId === client.id && monthOf(r.date) === month).length;
+  return { used, limit, remaining: Math.max(0, limit - used), resetsOn: addMonths(`${month}-01`, 1) };
+}
+
+export function getRescheduleAllowance(accessToken: string): RescheduleAllowance | null {
+  const client = clientByToken(accessToken);
+  return client ? allowanceFor(client) : null;
+}
 /**
  * El cliente mueve una de sus sesiones futuras sin marcar a un espacio libre del coach.
  * Cuenta contra el cupo del mes en que se hace el cambio. Error claro si llegó al límite
@@ -1657,19 +1833,76 @@ export function getRescheduleAllowance(accessToken: string): RescheduleAllowance
  * si el espacio no está libre, si ya pasó o si la sesión ya empezó.
  */
 export function rescheduleMySession(accessToken: string, sessionId: string, date: ISODate, start: HHMM): AgendaEntry {
-  void accessToken; void sessionId; void date; void start; return pending();
+  const client = requireClientByToken(accessToken);
+  const session = db().sessions.find((x) => x.id === sessionId && x.clientId === client.id) ?? fail("No encontramos esa sesión.");
+  if (session.attendance !== "sin_marcar") fail("Esa sesión ya tiene la asistencia marcada.");
+  if (hasStarted(session, nowDate())) fail("Esa sesión ya empezó, así que no se puede cambiar.");
+  const allowance = allowanceFor(client);
+  if (allowance.remaining <= 0) {
+    const coach = firstName(db().trainer.name);
+    if (allowance.limit === 0) fail(`${coach} no permite reagendar desde la app. Escribile para cambiar tu sesión.`);
+    const times = `${allowance.limit} ${allowance.limit === 1 ? "sesión" : "sesiones"}`;
+    fail(`Ya reagendaste ${times} este mes, el máximo que permite ${coach}. Se renueva el ${formatDayMonth(allowance.resetsOn)}.`);
+  }
+  if (!isValidDate(date)) fail("La fecha no es válida.");
+  if (!isValidTime(start)) fail("La hora debe tener el formato HH:MM, por ejemplo 07:30.");
+  if (crInstant(date, start).getTime() <= nowDate().getTime()) fail("Ese horario ya pasó. Elegí otro.");
+  const pkg = db().packages.find((p) => p.id === session.packageId);
+  if (pkg && date > pkg.expiresOn) fail("Esa fecha es después del vencimiento de tu paquete.");
+  const free = freeSlotsFor(client.trainerId, date, 1).some((slot) => slot.start === start);
+  const clash = sessionsOf(client.trainerId).some(
+    (x) => x.id !== session.id && x.date === date && overlaps(x, { start, durationMin: session.durationMin }),
+  );
+  if (!free || clash) fail("Ese espacio ya no está disponible. Elegí otro.");
+  session.date = date;
+  session.start = start;
+  db().reschedules.push({ id: newId("rea"), clientId: client.id, sessionId: session.id, date: todayCR() });
+  commit();
+  return agendaEntries([session], db().sessions.filter((x) => x.clientId === client.id))[0];
 }
+
+function validateRescheduleLimit(limit: number): void {
+  if (!Number.isInteger(limit) || limit < 0 || limit > 10) fail("El límite de cambios por mes debe ser de 0 a 10.");
+}
+
 /** Coach: límite mensual de reagendados por cliente (0–10). */
 export function setClientReschedulesPerMonth(trainerId: string, limit: number): TrainerSettings {
-  void trainerId; void limit; return pending();
+  requireTrainer(trainerId);
+  validateRescheduleLimit(limit);
+  db().settings.clientReschedulesPerMonth = limit;
+  commit();
+  return cloneSettings(db().settings);
 }
 
 // ---------- Progreso del cliente (coach) ----------
 
 /** Ejercicios de las rutinas del cliente con lo que registró (pesos, series, reps), los que tienen registros primero. */
-export function getClientProgress(trainerId: string, clientId: string): ExerciseProgress[] { void trainerId; void clientId; return pending(); }
+export function getClientProgress(trainerId: string, clientId: string): ExerciseProgress[] {
+  const client = clientOf(trainerId, clientId);
+  if (!client) return [];
+  const s = db();
+  const ids = new Set(
+    s.routines.filter((r) => r.trainerId === trainerId && r.clientId === client.id).flatMap((r) => r.exercises.map((e) => e.exerciseId)),
+  );
+  const progress = [...ids].map((exerciseId): ExerciseProgress => {
+    const exercise = resolveExercise(trainerId, exerciseId);
+    const logs = s.weightLogs
+      .filter((l) => l.clientId === client.id && l.exerciseId === exerciseId)
+      .map((l) => ({ ...l }))
+      .sort((a, b) => a.date.localeCompare(b.date));
+    // Ante un empate, la primera vez que llegó a ese peso.
+    const best = logs.reduce<ExerciseProgress["best"]>((top, l) => (!top || l.kg > top.kg ? { kg: l.kg, date: l.date } : top), null);
+    return { exerciseId, name: exercise?.nameEs ?? exerciseId, muscle: exercise?.muscle ?? null, logs, best };
+  });
+  return progress.sort((a, b) => Number(b.logs.length > 0) - Number(a.logs.length > 0));
+}
 
 // ---------- Logo del coach ----------
 
 /** Guarda el logo (data URL ya reducido por la UI). Valida tipo (png/jpeg/webp) y tamaño (≤ 150 KB). null lo quita. */
-export function setCoachLogo(trainerId: string, dataUrl: string | null): Branding { void trainerId; void dataUrl; return pending(); }
+export function setCoachLogo(trainerId: string, dataUrl: string | null): Branding {
+  requireTrainer(trainerId);
+  db().settings.branding.logoDataUrl = validateLogo(dataUrl);
+  commit();
+  return cloneBranding();
+}

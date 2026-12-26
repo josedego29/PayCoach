@@ -3,15 +3,16 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ComponentType } from "react";
-import { IconDumbbell, IconHome, IconPanel, IconRuler, IconSliders, IconUsers } from "./icons";
+import { IconCalendar, IconDumbbell, IconHome, IconPanel, IconRuler, IconSliders, IconUsers } from "./icons";
 
 type Tab = { href: string; label: string; Icon: ComponentType<{ className?: string }>; match: (p: string) => boolean };
 
 const norm = (p: string) => (p.length > 1 ? p.replace(/\/+$/, "") : p);
 
 const COACH_TABS: Tab[] = [
-  { href: "/t/", label: "Panel", Icon: IconPanel, match: (p) => p === "/t" || p.startsWith("/t/notificaciones") },
-  { href: "/t/clientes/", label: "Clientes", Icon: IconUsers, match: (p) => p.startsWith("/t/clientes") || p.startsWith("/t/cliente") },
+  { href: "/t/", label: "Panel", Icon: IconPanel, match: (p) => p === "/t" || p.startsWith("/t/notificaciones") || p.startsWith("/t/cobros") },
+  { href: "/t/agenda/", label: "Agenda", Icon: IconCalendar, match: (p) => p.startsWith("/t/agenda") },
+  { href: "/t/clientes/", label: "Clientes", Icon: IconUsers, match: (p) => p.startsWith("/t/cliente") || p.startsWith("/t/progreso") },
   {
     href: "/t/rutinas/",
     label: "Rutinas",
@@ -29,7 +30,7 @@ const CLIENT_TABS: Tab[] = [
 ];
 
 /**
- * Barra inferior fija. Prop: role = "coach" (Panel / Clientes / Rutinas / Ajustes) o "cliente" (Inicio /
+ * Barra inferior fija. Prop: role = "coach" (Panel / Agenda / Clientes / Rutinas / Ajustes) o "cliente" (Inicio /
  * Rutinas / Medidas / Ajustes). Marca la pestaña activa según la ruta y respeta el safe-area.
  * Normalmente la monta AppShell; no hace falta usarla a mano.
  */
@@ -39,7 +40,7 @@ export function BottomNav({ role }: { role: "coach" | "cliente" }) {
   return (
     <nav
       aria-label="Navegación principal"
-      className="fixed inset-x-0 bottom-0 z-30 mx-auto max-w-md border-t border-line bg-nav pb-[env(safe-area-inset-bottom)]"
+      className="fixed inset-x-0 bottom-0 z-30 mx-auto max-w-md border-t border-line bg-nav shadow-[0_-4px_16px_rgba(7,21,28,0.04)] pb-[env(safe-area-inset-bottom)]"
     >
       <ul className="flex h-[72px]">
         {tabs.map(({ href, label, Icon, match }) => {

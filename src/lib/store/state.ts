@@ -1,4 +1,4 @@
-// Forma del estado de la demo (v7) que se guarda en localStorage.
+// Forma del estado de la demo (v8) que se guarda en localStorage.
 
 import type {
   Client,
@@ -20,6 +20,7 @@ import type {
   Weekday,
   Colones,
   WeightLog,
+  ISODate,
 } from "@/lib/domain/types";
 
 /** Rutina guardada: solo los RoutineExerciseInput; nombre, pasos y video se resuelven al leer. */
@@ -39,6 +40,32 @@ export interface CardIntent {
   offerId: string | null;
 }
 
+/**
+ * Membresía de Flexivo del coach (simulada). La cobertura actual termina en
+ * addMonths(anchor, periods): con periods = 0 es el fin de la prueba gratis.
+ */
+export interface StoredMembership {
+  trialStartedOn: ISODate;
+  trialEndsOn: ISODate;
+  anchor: ISODate;
+  /** Meses cobrados desde `anchor`. */
+  periods: number;
+  /** La cobertura terminó sin cobro: queda vencida hasta que pague. */
+  lapsed: boolean;
+  cardLast4: string | null;
+  cancelAtPeriodEnd: boolean;
+  /** Más nuevo primero. */
+  history: { date: ISODate; amountCRC: Colones; status: "pagado" }[];
+}
+
+/** Un reagendado hecho por el cliente; `date` es el día en que hizo el cambio. */
+export interface RescheduleRecord {
+  id: string;
+  clientId: string;
+  sessionId: string;
+  date: ISODate;
+}
+
 export interface StoreState {
   trainer: Trainer;
   settings: TrainerSettings;
@@ -51,8 +78,10 @@ export interface StoreState {
   sentMessages: SentMessage[];
   /** Mensajes propios del coach (PRO). */
   customTemplates: MessageTemplate[];
-  /** Plantilla elegida con "Otro mensaje" por sugerencia: id de sugerencia → posición. */
-  suggestionPicks: Record<string, number>;
+  /** Plantilla elegida por sugerencia: id de sugerencia → id de plantilla. */
+  suggestionPicks: Record<string, string>;
+  membership: StoredMembership;
+  reschedules: RescheduleRecord[];
   routines: StoredRoutine[];
   favorites: FavoriteRoutine[];
   customExercises: LibraryExercise[];
@@ -67,8 +96,8 @@ export interface StoreState {
   cardIntents: Record<string, CardIntent>;
 }
 
-export const STORAGE_KEY = "flexivo-demo-v7";
-export const STORAGE_VERSION = 7;
+export const STORAGE_KEY = "flexivo-demo-v8";
+export const STORAGE_VERSION = 8;
 
 export function newId(prefix: string): string {
   return `${prefix}_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;

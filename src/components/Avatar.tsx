@@ -13,7 +13,7 @@ export function Avatar({ name, size = 44, className = "" }: { name: string; size
     <span
       aria-hidden="true"
       style={{ width: size, height: size, fontSize: Math.round(size * 0.34) }}
-      className={`flex shrink-0 items-center justify-center rounded-full bg-avatar font-semibold text-accent-ink ${className}`}
+      className={`flex shrink-0 items-center justify-center rounded-full bg-avatar font-semibold text-accent-deep ${className}`}
     >
       {initials(name)}
     </span>

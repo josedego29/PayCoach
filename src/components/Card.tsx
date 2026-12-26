@@ -2,8 +2,8 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 const TONES = {
-  surface: "border border-line bg-surface",
-  surface2: "border border-line bg-surface2",
+  surface: "border border-line/70 bg-surface shadow-card",
+  surface2: "border border-line/70 bg-surface2 shadow-card",
   /** Tarjeta destacada con borde de acento (estado de pago en el detalle del cliente). */
   accent: "border-[1.5px] border-accent bg-surface2",
   /** Borde punteado (espacios para acciones, "Te falta agendar"). */

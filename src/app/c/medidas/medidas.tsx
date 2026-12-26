@@ -2,8 +2,9 @@
 
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 import type { MeasureKey, MeasureSeries } from "@/lib/domain/types";
-import { listMeasureSeries } from "@/lib/services";
+import { getBrandingForClient, getClientHome, listMeasureSeries } from "@/lib/services";
 import { Card } from "@/components/Card";
+import { ChartLogo } from "@/components/ChartLogo";
 import { ScreenTitle } from "@/components/ScreenTitle";
 import { BigChart } from "../_components/BigChart";
 import { ClientGate, ExampleNote } from "../_components/gate";
@@ -13,13 +14,21 @@ const SHORT: Record<MeasureKey, string> = { peso: "Peso", grasa: "% de grasa", m
 /** Hacia dónde es bueno que se mueva cada medida. */
 const GOOD: Record<MeasureKey, 1 | -1> = { peso: -1, grasa: -1, musculo: 1 };
 
+function coachLogo(token: string) {
+  const branding = getBrandingForClient(token);
+  return {
+    src: branding?.logoDataUrl ?? null,
+    alt: `Logo de ${branding?.businessName ?? getClientHome(token)?.coachName ?? "tu coach"}`,
+  };
+}
+
 export function Medidas() {
   return (
     <ClientGate>
       {(token) => (
         <div>
           <ScreenTitle title="Medidas" />
-          <Body series={listMeasureSeries(token)} />
+          <Body series={listMeasureSeries(token)} logo={coachLogo(token)} />
           <ExampleNote />
         </div>
       )}
@@ -27,7 +36,7 @@ export function Medidas() {
   );
 }
 
-function Body({ series }: { series: MeasureSeries[] }) {
+function Body({ series, logo }: { series: MeasureSeries[]; logo: { src: string | null; alt: string } }) {
   const [key, setKey] = useState<MeasureKey>("peso");
   const id = useId();
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -94,7 +103,10 @@ function Body({ series }: { series: MeasureSeries[] }) {
             {decimalEs(last.value)}
             <span className="ml-1.5 text-2xl text-muted">{s.unit}</span>
           </p>
-          <p className={`text-[15px] font-semibold ${good ? "text-[#5EE38B]" : "text-muted"}`}>{change}</p>
+          <div className="flex min-h-6 items-center justify-between gap-3">
+            <p className={`text-[15px] font-semibold ${good ? "text-accent-ink" : "text-muted"}`}>{change}</p>
+            <ChartLogo src={logo.src} alt={logo.alt} />
+          </div>
           <div className="mt-4">
             <BigChart
               key={s.key}

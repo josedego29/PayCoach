@@ -26,7 +26,7 @@ export function Fab() {
   }, [open]);
 
   const action =
-    "flex h-12 items-center gap-2 rounded-3xl border-[1.5px] border-line2 bg-surface px-[18px] text-[15px] font-semibold text-ink shadow-[0_6px_16px_rgba(0,0,0,0.3)]";
+    "flex h-12 items-center gap-2 rounded-3xl border-[1.5px] border-line2 bg-surface px-[18px] text-[15px] font-semibold text-ink shadow-float";
 
   return (
     <>
@@ -36,11 +36,11 @@ export function Fab() {
           {open && (
             <div className="anim-fade flex flex-col items-end gap-2.5">
               <Link prefetch={false} href="/c/agendar/" className={action}>
-                <IconCalendar className="h-5 w-5 text-accent" />
+                <IconCalendar className="h-5 w-5 text-accent-ink" />
                 Agendar sesión
               </Link>
               <Link prefetch={false} href="/c/paquete/" className={action}>
-                <IconCard className="h-5 w-5 text-accent" />
+                <IconCard className="h-5 w-5 text-accent-ink" />
                 Pagar o renovar
               </Link>
             </div>
@@ -50,7 +50,7 @@ export function Fab() {
             aria-label="Agendar o pagar"
             aria-expanded={open}
             onClick={() => setOpenAt(open ? null : pathname)}
-            className={`flex h-14 w-14 items-center justify-center rounded-full [background:var(--fab-bg,var(--accent))] [color:var(--fab-ink,var(--on-accent))] shadow-[0_8px_20px_rgba(0,0,0,0.35)] transition-transform duration-200 ${
+            className={`flex h-14 w-14 items-center justify-center rounded-full [background:var(--fab-bg,var(--accent))] [color:var(--fab-ink,var(--on-accent))] shadow-float transition-transform duration-200 ${
               open ? "rotate-45" : ""
             }`}
           >

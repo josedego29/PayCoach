@@ -1,13 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Avatar } from "@/components/Avatar";
+import { Card } from "@/components/Card";
 import { FilterChip } from "@/components/FilterChip";
-import { IconBell, IconBook, IconCard, IconCheck, IconClock, IconDoc, IconLogout, IconMessage, IconPalette, IconStar } from "@/components/icons";
+import { IconBell, IconBook, IconCalendar, IconCard, IconCheck, IconClock, IconDoc, IconLogout, IconMessage, IconPalette } from "@/components/icons";
 import { InstallPrompt } from "@/components/InstallPrompt";
 import { ListRow } from "@/components/ListRow";
-import { ProBadge } from "@/components/Pro";
+import { MembershipSummary } from "@/components/membership";
 import { ScreenTitle } from "@/components/ScreenTitle";
 import { tryAction } from "@/components/run-action";
 import { Toggle } from "@/components/Toggle";
@@ -16,10 +17,9 @@ import {
   countClients,
   getTrainer,
   getTrainerSettings,
-  isPro,
+  getMembership,
   listMessageTemplates,
-  listProFeatures,
-  setPro,
+  setClientReschedulesPerMonth,
   updateTrainerSettings,
 } from "@/lib/services";
 
@@ -39,12 +39,6 @@ function Body({ trainerId }: { trainerId: string }) {
   const clients = countClients(trainerId).todos;
   const templates = listMessageTemplates(trainerId).length;
   const name = trainer?.name ?? "Coach";
-  const pro = isPro(trainerId);
-
-  // "Ver Flexivo PRO" llega con #pro; la tarjeta se pinta después de cargar los datos.
-  useEffect(() => {
-    if (window.location.hash === "#pro") document.getElementById("pro")?.scrollIntoView();
-  }, []);
 
   return (
     <>
@@ -59,39 +53,18 @@ function Body({ trainerId }: { trainerId: string }) {
         </div>
       </div>
 
-      <section id="pro" className="mt-5 scroll-mt-4 rounded-3xl border-[1.5px] border-warn bg-surface2 p-4">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="flex items-center gap-2 font-display text-xl font-semibold">
-            <IconStar className="h-5 w-5 fill-warn text-warn" /> Flexivo PRO
-          </h2>
-          <span className="rounded-xl bg-warn/20 px-2.5 py-1 text-xs font-bold text-warn">{pro ? "PRO activo" : "Probalo gratis"}</span>
-        </div>
-        <ul className="mt-3 flex flex-col gap-2.5">
-          {listProFeatures().map((f) => (
-            <li key={f.key} className="flex gap-2.5 text-[15px] leading-[22px]">
-              <IconCheck className="mt-0.5 h-5 w-5 shrink-0 text-accent-ink" />
-              {f.title}
-            </li>
-          ))}
-        </ul>
-        {!pro && (
-          <button
-            type="button"
-            onClick={() => tryAction(() => setPro(trainerId, true), "PRO activado (simulado)")}
-            className="mt-4 h-[52px] w-full rounded-2xl bg-warn text-base font-bold text-on-accent"
-          >
-            Ver Flexivo PRO
-          </button>
-        )}
-      </section>
+      <Card className="mt-5 !rounded-3xl !p-5">
+        <h2 className="mb-2 text-[13px] font-bold uppercase tracking-[0.06em] text-muted">Tu membresía</h2>
+        <MembershipSummary m={getMembership(trainerId)} />
+      </Card>
+      <ListRow first icon={<IconCard className="h-[22px] w-[22px]" />} title="Administrar membresía" href="/t/ajustes/membresia/" />
 
       <div className="mt-3">
-        <ListRow first icon={<IconMessage className="h-[22px] w-[22px]" />} title="Mensajes de felicitación" value={<span className="text-sm text-muted">{templates} listos</span>} href="/t/ajustes/mensajes/" />
+        <ListRow icon={<IconMessage className="h-[22px] w-[22px]" />} title="Mensajes de felicitación" value={<span className="text-sm text-muted">{templates} listos</span>} href="/t/ajustes/mensajes/" />
         <ListRow
           icon={<IconPalette className="h-[22px] w-[22px]" />}
           title="Personalización"
-          subtitle="Nombre, color y bienvenida"
-          badge={pro ? undefined : <ProBadge />}
+          subtitle="Logo, nombre, color y bienvenida"
           href="/t/ajustes/personalizacion/"
         />
         <ListRow
@@ -125,10 +98,30 @@ function Body({ trainerId }: { trainerId: string }) {
           icon={<IconBell className="h-[22px] w-[22px]" />}
           title="Aviso por WhatsApp si no paga"
           subtitle="Después de los avisos en la app"
-          badge={pro ? undefined : <ProBadge />}
-          value={<Toggle label="Aviso por WhatsApp si no paga" checked={pro && s.whatsappOnOverdue} disabled={!pro} onChange={(v) => tryAction(() => updateTrainerSettings(trainerId, { whatsappOnOverdue: v }))} />}
+          value={<Toggle label="Aviso por WhatsApp si no paga" checked={s.whatsappOnOverdue} onChange={(v) => tryAction(() => updateTrainerSettings(trainerId, { whatsappOnOverdue: v }))} />}
           chevron={false}
         />
+        <div className="flex min-h-16 items-center gap-3.5 border-t border-line">
+          <IconCalendar className="h-[22px] w-[22px] shrink-0 text-accent-ink" />
+          <div className="min-w-0 flex-1 py-2">
+            <label htmlFor="reschedules" className="block text-base font-semibold">
+              Reagendados por cliente
+            </label>
+            <p className="text-[13px] leading-[18px] text-muted">Cuántas veces al mes un cliente puede mover una sesión</p>
+          </div>
+          <select
+            id="reschedules"
+            value={s.clientReschedulesPerMonth}
+            onChange={(e) => tryAction(() => setClientReschedulesPerMonth(trainerId, Number(e.target.value)), "Límite actualizado")}
+            className="h-11 shrink-0 rounded-xl border-[1.5px] border-line2 bg-surface px-3 text-base font-semibold text-ink"
+          >
+            {Array.from({ length: 11 }, (_, n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+        </div>
         <ListRow icon={<IconCard className="h-[22px] w-[22px]" />} title="Paquetes que vendés" subtitle="Sesiones, frecuencia y precio" href="/t/ajustes/paquetes/" />
         <ListRow icon={<IconDoc className="h-[22px] w-[22px]" />} title="Reporte del mes" subtitle="Total cobrado y CSV" href="/t/reporte/" />
         <ListRow icon={<IconBook className="h-[22px] w-[22px]" />} title="Biblioteca de ejercicios" href="/t/biblioteca/" />

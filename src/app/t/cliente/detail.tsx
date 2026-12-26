@@ -8,10 +8,12 @@ import { BackHeader } from "@/components/BackHeader";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { CopyButton } from "@/components/CopyButton";
-import { IconCheck, IconEdit, IconPlus, IconStar, IconTrash } from "@/components/icons";
+import { IconCheck, IconEdit, IconPlus, IconRuler, IconStar, IconTrash } from "@/components/icons";
+import { ListRow } from "@/components/ListRow";
 import { tryAction } from "@/components/run-action";
 import { EmptyNote, MissingState, SampleNote, SectionHeader } from "@/components/Section";
 import { Segments } from "@/components/Segments";
+import { TechniqueChips } from "@/components/technique";
 import { Toggle } from "@/components/Toggle";
 import { Skeleton, useTrainerId } from "@/components/useDemo";
 import { weekdaysLabel } from "@/components/dates";
@@ -81,7 +83,7 @@ function Detail({ trainerId, summary }: { trainerId: string; summary: ClientSumm
         </div>
       </div>
 
-      <section className={`mt-4 rounded-3xl border-[1.5px] bg-surface2 p-5 ${tone.box}`}>
+      <section className={`mt-4 rounded-3xl border-[1.5px] bg-surface p-5 ${tone.box}`}>
         <p className="text-[13px] font-semibold text-muted">Estado de pago</p>
         <p className={`mt-2 flex items-center gap-2.5 font-display text-[34px] font-bold leading-[38px] ${tone.text}`}>
           {status === "al_dia" && <IconCheck className="h-[30px] w-[30px] [stroke-width:2.6]" />}
@@ -105,6 +107,16 @@ function Detail({ trainerId, summary }: { trainerId: string; summary: ClientSumm
         </p>
         {progress && <Segments total={total} filled={progress.attended} className="mt-2.5" />}
       </Card>
+
+      <div className="mt-3">
+        <ListRow
+          first
+          icon={<IconRuler className="h-[22px] w-[22px]" />}
+          title="Progreso"
+          subtitle="Pesos, series y repeticiones que registra"
+          href={`/t/progreso/?cliente=${client.id}`}
+        />
+      </div>
 
       <Card tone="surface2" className="mt-3 !py-2">
         <div className="flex items-center justify-between gap-3">
@@ -144,6 +156,7 @@ function Detail({ trainerId, summary }: { trainerId: string; summary: ClientSumm
             <p className="text-[13px] text-muted">
               {weekdaysLabel(r.weekdays)} · {r.exercises.length} ejercicios
             </p>
+            <TechniqueChips exercises={r.exercises} className="mt-2" />
             {confirmId === r.id ? (
               <div className="mt-3">
                 <p className="text-sm">¿Eliminar &quot;{r.name}&quot;? No se puede deshacer.</p>

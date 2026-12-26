@@ -3,13 +3,14 @@
 import { useState } from "react";
 import { BackHeader } from "@/components/BackHeader";
 import { Button } from "@/components/Button";
+import { downloadMonthCsv } from "@/components/download";
 import { IconArrowLeft, IconChevron } from "@/components/icons";
 import { tryAction } from "@/components/run-action";
 import { SampleNote } from "@/components/Section";
 import { Skeleton, useTrainerId } from "@/components/useDemo";
 import { nextMonth, previousMonth } from "@/components/dates";
 import { formatCRC, formatMonth } from "@/lib/format";
-import { monthlyReportCsv, monthTotal, today } from "@/lib/services";
+import { monthTotal, today } from "@/lib/services";
 
 export function Report() {
   const { mounted, trainerId } = useTrainerId();
@@ -20,18 +21,7 @@ export function Report() {
   const total = monthTotal(trainerId, m);
 
   function download() {
-    tryAction(() => {
-      const csv = monthlyReportCsv(trainerId!, m);
-      const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `flexivo-${m}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-    }, "CSV descargado");
+    tryAction(() => downloadMonthCsv(trainerId!, m), "CSV descargado");
   }
 
   const arrow = "flex h-11 w-11 items-center justify-center rounded-full border border-line bg-surface disabled:opacity-40";
@@ -48,7 +38,7 @@ export function Report() {
           <IconChevron className="h-5 w-5" />
         </button>
       </div>
-      <section className="mt-4 rounded-3xl bg-accent p-5 text-on-accent">
+      <section className="mt-4 rounded-3xl bg-hero p-5 text-hero-ink shadow-card">
         <p className="text-[15px] font-medium">Total cobrado</p>
         <p className="mt-2 font-display text-[44px] font-bold leading-[1.1] tracking-tight">{formatCRC(total)}</p>
       </section>

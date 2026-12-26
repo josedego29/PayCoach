@@ -9,14 +9,11 @@ import {
   demoSimulateSinpe,
   getActiveClientToken,
   getDemoTime,
-  getDemoTrainerId,
-  isPro,
   listDemoClients,
   now,
   resetDemo,
   setActiveClientToken,
   setDemoTime,
-  setPro,
   today,
 } from "@/lib/services";
 import { formatCRC } from "@/lib/format";
@@ -79,19 +76,6 @@ export function DemoSheet({ onClose }: { onClose: () => void }) {
   const inCoach = pathname.startsWith("/t");
   const activeToken = getActiveClientToken();
   const clients = listDemoClients();
-  const trainerId = getDemoTrainerId();
-  const pro = isPro(trainerId);
-
-  function plan(next: boolean) {
-    if (next === pro) return;
-    try {
-      setPro(trainerId, next);
-      showToast(next ? "PRO activado (simulado)" : "Ahora estás en Free");
-    } catch (e) {
-      showToast(errText(e), "info");
-    }
-  }
-
   async function card() {
     setBusy(true);
     try {
@@ -149,10 +133,10 @@ export function DemoSheet({ onClose }: { onClose: () => void }) {
   }
 
   const seg = (on: boolean) =>
-    `h-11 flex-1 rounded-xl border-[1.5px] text-sm font-semibold ${on ? "border-accent bg-accent/15 text-accent-ink" : "border-line2 text-ink"}`;
+    `h-11 flex-1 rounded-xl border-[1.5px] text-sm font-semibold ${on ? "border-accent bg-accent/12 text-accent-deep" : "border-line2 text-ink"}`;
 
   return (
-    <div className="fixed inset-0 z-40 flex flex-col justify-end bg-[rgba(2,8,16,0.7)]" onClick={onClose}>
+    <div className="fixed inset-0 z-40 flex flex-col justify-end bg-[rgba(7,21,28,0.4)]" onClick={onClose}>
       <div
         data-theme="cliente"
         role="dialog"
@@ -161,7 +145,7 @@ export function DemoSheet({ onClose }: { onClose: () => void }) {
         onClick={(e) => e.stopPropagation()}
         className="anim-sheet mx-auto flex max-h-[92dvh] w-full max-w-md flex-col overflow-y-auto rounded-t-[28px] bg-bg px-6 pt-3 pb-[calc(1.75rem+env(safe-area-inset-bottom))] text-ink"
       >
-        <div className="mb-3 h-[5px] w-10 shrink-0 self-center rounded-full bg-[#3f7d8d]" />
+        <div className="mb-3 h-[5px] w-10 shrink-0 self-center rounded-full bg-line2" />
         <div className="flex h-11 items-center justify-between">
           <h2 id="demo-sheet-title" className="font-display text-[26px] font-semibold">
             Modo demo
@@ -179,19 +163,6 @@ export function DemoSheet({ onClose }: { onClose: () => void }) {
         <p className="mt-2 text-sm leading-5 text-muted">
           Solo para la demostración. Los datos son de ejemplo y se guardan en este navegador.
         </p>
-
-        <section className="mt-6">
-          <h3 className={label}>Plan del coach</h3>
-          <div className="flex gap-2.5">
-            <button type="button" className={seg(!pro)} aria-pressed={!pro} onClick={() => plan(false)}>
-              Free
-            </button>
-            <button type="button" className={seg(pro)} aria-pressed={pro} onClick={() => plan(true)}>
-              Pro
-            </button>
-          </div>
-          <p className="mt-2 text-sm text-muted">Para mostrar las dos versiones</p>
-        </section>
 
         <section className="mt-6">
           <h3 className={label}>Pagos</h3>
@@ -257,14 +228,14 @@ export function DemoSheet({ onClose }: { onClose: () => void }) {
             <li>
               <button type="button" onClick={() => viewAs(null)} className="flex min-h-11 w-full items-center justify-between px-4 text-left text-[15px] font-semibold">
                 Coach (Andrés)
-                {inCoach && <IconCheck className="h-5 w-5 text-accent" />}
+                {inCoach && <IconCheck className="h-5 w-5 text-accent-ink" />}
               </button>
             </li>
             {clients.map((c) => (
               <li key={c.accessToken} className="border-t border-line">
                 <button type="button" onClick={() => viewAs(c.accessToken)} className="flex min-h-11 w-full items-center justify-between px-4 text-left text-[15px] font-semibold">
                   <span>Cliente: {c.name}</span>
-                  {!inCoach && c.accessToken === activeToken && <IconCheck className="h-5 w-5 text-accent" />}
+                  {!inCoach && c.accessToken === activeToken && <IconCheck className="h-5 w-5 text-accent-ink" />}
                 </button>
               </li>
             ))}

@@ -27,7 +27,7 @@ export function Toggle({
           checked ? "justify-end bg-accent" : "justify-start bg-track"
         }`}
       >
-        <span className="h-[26px] w-[26px] rounded-full bg-white" />
+        <span className="h-[26px] w-[26px] rounded-full bg-white shadow-[0_1px_4px_rgba(7,21,28,0.25)]" />
       </span>
     </button>
   );

@@ -18,7 +18,7 @@ export function SectionHeader({
       <h2 className="font-display text-xl font-semibold text-ink">{title}</h2>
       {right ??
         (count !== undefined && (
-          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-avatar text-sm font-bold text-warn">{count}</span>
+          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-avatar text-sm font-bold text-accent-deep">{count}</span>
         ))}
     </div>
   );
@@ -35,9 +35,13 @@ export function SampleNote({ className = "mt-6" }: { className?: string }) {
 }
 
 /** Barra fija inferior para el botón principal de una pantalla sin barra de navegación. Props: children. Dejá un espaciador de h-24 al final del contenido. */
-export function FixedBar({ children }: { children: ReactNode }) {
+export function FixedBar({ children, aboveNav = false }: { children: ReactNode; aboveNav?: boolean }) {
   return (
-    <div className="fixed inset-x-0 bottom-0 z-20 mx-auto max-w-md border-t border-line bg-bg px-5 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-4">
+    <div
+      className={`fixed inset-x-0 z-20 mx-auto max-w-md border-t border-line bg-bg px-5 pt-3 ${
+        aboveNav ? "bottom-[calc(72px+env(safe-area-inset-bottom))] pb-3" : "bottom-0 pb-[calc(1rem+env(safe-area-inset-bottom))]"
+      }`}
+    >
       {children}
     </div>
   );

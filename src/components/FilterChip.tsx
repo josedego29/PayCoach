@@ -19,7 +19,7 @@ export function FilterChip({
       onClick={onClick}
       aria-pressed={selected}
       className={`h-11 shrink-0 whitespace-nowrap rounded-full border-[1.5px] px-[11px] text-[13px] font-semibold transition ${
-        selected ? "border-accent bg-accent/15 text-accent-ink" : "border-line2 bg-transparent text-ink"
+        selected ? "border-accent bg-accent/12 text-accent-deep" : "border-line2 bg-transparent text-ink"
       }`}
     >
       {count === undefined ? label : `${label} ${count}`}

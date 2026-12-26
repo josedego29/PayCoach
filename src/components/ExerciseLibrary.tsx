@@ -8,7 +8,6 @@ import { Field, inputClass } from "./Field";
 import { FilterChip } from "./FilterChip";
 import { IconCheck, IconLink, IconPlus, IconSearch } from "./icons";
 import { MuscleIcon } from "./MuscleIcon";
-import { ProLock } from "./Pro";
 import { errorMessage } from "./run-action";
 import { EmptyNote } from "./Section";
 import { showToast } from "./toast";
@@ -18,7 +17,6 @@ import {
   countLibrary,
   createExercise,
   getLibraryExercise,
-  isPro,
   listEquipmentOptions,
   listExerciseLibrary,
   setExerciseVideo,
@@ -61,7 +59,6 @@ export function ExerciseLibrary({
     equipment: equipment ?? undefined,
   });
   const equipments = listEquipmentOptions(trainerId);
-  const pro = isPro(trainerId);
 
   if (detailId) {
     const ex = getLibraryExercise(trainerId, detailId);
@@ -131,32 +128,22 @@ export function ExerciseLibrary({
         ))}
       </ChipRow>
 
-      {pro ? (
-        <>
-          <button
-            type="button"
-            onClick={() => setCreating((c) => !c)}
-            aria-expanded={creating}
-            className="mt-3 flex h-[52px] w-full items-center justify-center gap-2 rounded-[18px] border-[1.5px] border-dashed border-line2 text-[15px] font-semibold text-accent-ink"
-          >
-            <IconPlus className="h-5 w-5" /> Crear ejercicio nuevo
-          </button>
-          {creating && (
-            <NewExerciseForm
-              trainerId={trainerId}
-              onDone={(ex) => {
-                setCreating(false);
-                if (mode === "pick") setSelected((s) => [...s, ex.id]);
-              }}
-            />
-          )}
-        </>
-      ) : (
-        <ProLock feature="ejercicios_propios" className="mt-3">
-          <button type="button" disabled className="flex h-11 items-center gap-2 text-[15px] font-semibold opacity-60">
-            <IconPlus className="h-5 w-5" /> Crear ejercicio nuevo
-          </button>
-        </ProLock>
+      <button
+        type="button"
+        onClick={() => setCreating((c) => !c)}
+        aria-expanded={creating}
+        className="mt-3 flex h-[52px] w-full items-center justify-center gap-2 rounded-[18px] border-[1.5px] border-dashed border-line2 text-[15px] font-semibold text-accent-ink"
+      >
+        <IconPlus className="h-5 w-5" /> Crear ejercicio nuevo
+      </button>
+      {creating && (
+        <NewExerciseForm
+          trainerId={trainerId}
+          onDone={(ex) => {
+            setCreating(false);
+            if (mode === "pick") setSelected((s) => [...s, ex.id]);
+          }}
+        />
       )}
 
       <ul className="mt-3 flex flex-col gap-2.5">

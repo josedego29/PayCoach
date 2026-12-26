@@ -6,14 +6,14 @@ import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { firstName, weekdaysLabel } from "@/components/dates";
 import { IconEdit, IconPlus, IconTrash } from "@/components/icons";
-import { ProBadge, ProLock } from "@/components/Pro";
 import { tryAction } from "@/components/run-action";
 import { ScreenTitle } from "@/components/ScreenTitle";
 import { EmptyNote } from "@/components/Section";
 import { Sheet } from "@/components/Sheet";
+import { TechniqueChips } from "@/components/technique";
 import { Skeleton, useTrainerId } from "@/components/useDemo";
-import { FREE_FAVORITES_LIMIT, type FavoriteRoutine } from "@/lib/domain/types";
-import { assignFavorite, deleteFavorite, isPro, listClients, listFavorites } from "@/lib/services";
+import type { FavoriteRoutine } from "@/lib/domain/types";
+import { assignFavorite, deleteFavorite, listClients, listFavorites } from "@/lib/services";
 
 export function Plans() {
   const { mounted, trainerId } = useTrainerId();
@@ -23,43 +23,27 @@ export function Plans() {
 
 function Body({ trainerId }: { trainerId: string }) {
   const plans = listFavorites(trainerId);
-  const pro = isPro(trainerId);
-  const atLimit = !pro && plans.length >= FREE_FAVORITES_LIMIT;
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [assigning, setAssigning] = useState<FavoriteRoutine | null>(null);
 
   return (
     <>
       <ScreenTitle title="Rutinas" subtitle="Tus planes de entrenamiento" />
-      <p className="mt-1 text-[13px] font-semibold text-accent-ink">
-        {pro ? `${plans.length} ${plans.length === 1 ? "plan" : "planes"} · ilimitados con PRO` : `${plans.length} de ${FREE_FAVORITES_LIMIT} en Free`}
-      </p>
-
-      {atLimit ? (
-        <ProLock feature="rutinas_ilimitadas" className="mt-3">
-          Ya usaste tus {FREE_FAVORITES_LIMIT} planes de Free. Borrá uno o pasate a PRO.
-        </ProLock>
-      ) : null}
-      {atLimit ? (
-        <Button variant="outline" full disabled className="mt-3 !text-muted disabled:!opacity-100">
-          <IconPlus className="h-5 w-5" /> Crear plan nuevo <ProBadge />
-        </Button>
-      ) : (
-        <Button href="/t/rutina/" full className="mt-3">
-          <IconPlus className="h-5 w-5" /> Crear plan nuevo
-        </Button>
-      )}
+      <Button href="/t/rutina/" full className="mt-4">
+        <IconPlus className="h-5 w-5" /> Crear plan nuevo
+      </Button>
 
       <div className="mt-4 flex flex-col gap-3">
         {plans.length === 0 && <EmptyNote>Todavía no tenés planes. Creá el primero y asignalo a tus clientes.</EmptyNote>}
         {plans.map((f) => (
-          <Card key={f.id} className="!p-3.5">
-            <p className="truncate text-base font-semibold">{f.name}</p>
+          <Card key={f.id} className="!rounded-3xl !p-4">
+            <p className="truncate font-display text-lg font-semibold">{f.name}</p>
             <p className="text-[13px] text-muted">
               {f.weekdays.length > 0 ? `${weekdaysLabel(f.weekdays)} · ` : ""}
               {f.exercises.length} {f.exercises.length === 1 ? "ejercicio" : "ejercicios"}
               {f.durationMin ? ` · ${f.durationMin} min` : ""}
             </p>
+            <TechniqueChips exercises={f.exercises} className="mt-2" />
             {confirmId === f.id ? (
               <div className="mt-3">
                 <p className="text-sm">¿Borrar &quot;{f.name}&quot;? Las rutinas ya asignadas se quedan.</p>
@@ -80,19 +64,22 @@ function Body({ trainerId }: { trainerId: string }) {
                 </div>
               </div>
             ) : (
-              <>
-                <Button size="sm" full className="mt-3" onClick={() => setAssigning(f)}>
+              <div className="mt-3 flex items-center gap-2">
+                <Button size="sm" className="flex-1" onClick={() => setAssigning(f)}>
                   Asignar a…
                 </Button>
-                <div className="mt-2 flex gap-2">
-                  <Button href={`/t/rutina/?favorita=${f.id}`} size="sm" variant="outline" className="flex-1">
-                    <IconEdit className="h-4 w-4" /> Editar
-                  </Button>
-                  <Button size="sm" variant="danger" className="flex-1" onClick={() => setConfirmId(f.id)}>
-                    <IconTrash className="h-4 w-4" /> Borrar
-                  </Button>
-                </div>
-              </>
+                <Button href={`/t/rutina/?favorita=${f.id}`} size="sm" variant="outline" className="!px-3">
+                  <IconEdit className="h-4 w-4" /> Editar
+                </Button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmId(f.id)}
+                  aria-label={`Borrar ${f.name}`}
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted hover:text-neg"
+                >
+                  <IconTrash className="h-5 w-5" />
+                </button>
+              </div>
             )}
           </Card>
         ))}

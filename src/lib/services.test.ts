@@ -5,7 +5,6 @@ import { WebhookPayloadError } from "@/lib/payments/mock-gateway";
 import { processWebhookEvent } from "@/lib/payments/webhook";
 import { addDays, changePct, crDate, previousMonth } from "@/lib/domain/logic";
 import {
-  FREE_FAVORITES_LIMIT,
   MUSCLE_GROUPS,
   type RoutineExerciseInput,
   type RoutineInput,
@@ -867,9 +866,7 @@ describe("mensajes del coach", () => {
     expect(() => svc.toggleMessageLike(tokenOf("Daniel"), id)).toThrow();
   });
 
-  it("mensajes propios: solo con PRO, 5–200 caracteres, y entran a la rotación", () => {
-    expect(() => svc.addMessageTemplate(T, "felicitacion", "Muy bien, {nombre}")).toThrow("Los mensajes propios son de Flexivo PRO.");
-    svc.updateTrainerSettings(T, { proTrial: true });
+  it("mensajes propios: 5–200 caracteres, y entran a la rotación", () => {
     expect(() => svc.addMessageTemplate(T, "felicitacion", "hey")).toThrow(/5 y 200/);
     expect(() => svc.addMessageTemplate(T, "felicitacion", "x".repeat(201))).toThrow(/5 y 200/);
     const mine = svc.addMessageTemplate(T, "recordatorio", "  {nombre}, ¡te guardo el espacio de siempre!  ");
@@ -898,7 +895,7 @@ describe("notificaciones del coach", () => {
       clientName: "Esteban Rojas",
       amountCRC: 45_000,
       detail: "Venció hace 2 días. Ya recibió los avisos de cobro.",
-      whatsappText: null, // en Free no hay aviso automático por WhatsApp
+      whatsappText: "Hola Esteban, soy Andrés. Tu paquete venció; podés renovarlo desde la app cuando querás.",
     });
     const fin = byKind("por_terminar");
     expect(fin).toHaveLength(1);
@@ -963,12 +960,14 @@ describe("ajustes y paquetes del coach", () => {
       askAttendanceAfterMin: 10,
       deductOnNoShow: true,
       whatsappOnOverdue: true,
-      proTrial: false,
+      proTrial: true,
+      clientReschedulesPerMonth: 2,
+      hiddenTemplateIds: [],
       freeSlotTimes: ["06:00", "07:30", "09:00", "10:30", "16:00", "17:30"],
       workDays: [1, 2, 3, 4, 5, 6],
       sessionMinutes: 60,
     });
-    expect(svc.updateTrainerSettings(T, { askAttendanceAfterMin: 0, proTrial: true }).proTrial).toBe(true);
+    expect(svc.updateTrainerSettings(T, { askAttendanceAfterMin: 0, proTrial: false }).proTrial).toBe(true); // v8: no hay Free
     expect(() => svc.updateTrainerSettings(T, { askAttendanceAfterMin: 121 })).toThrow();
     expect(() => svc.updateTrainerSettings(T, { askAttendanceAfterMin: -1 })).toThrow();
     expect(() => svc.updateTrainerSettings(T, { askAttendanceAfterMin: 1.5 })).toThrow();
@@ -1070,7 +1069,11 @@ describe("rutinas, favoritas y biblioteca", () => {
     expect(r.exercises[1].note).toBe("Core firme"); // se recorta
     expect(svc.listClientRoutines(T, valeria().id)[0].id).toBe(r.id); // las nuevas primero
     expect(svc.listMyRoutines(tokenOf("Valeria")).map((x) => x.name)).toContain("Rutina de prueba");
-    expect(svc.getRoutineInput(T, r.id)).toEqual({ name: "Rutina de prueba", weekdays: [2], exercises: [ex("Pushups"), ex("Plank", 3, "45 s", 30, "Core firme")] });
+    expect(svc.getRoutineInput(T, r.id)).toEqual({
+      name: "Rutina de prueba",
+      weekdays: [2],
+      exercises: [ex("Pushups"), ex("Plank", 3, "45 s", 30, "Core firme")].map((e) => ({ ...e, technique: "serie", group: null })),
+    });
   });
 
   it("validaciones de rutina", () => {
@@ -1115,16 +1118,10 @@ describe("rutinas, favoritas y biblioteca", () => {
     expect(svc.getFavorite(T, fav.id)!.exercises).toHaveLength(1);
   });
 
-  it("favoritas: límite de 5 sin PRO, sin límite con PRO", () => {
-    expect(svc.listFavorites(T)).toHaveLength(4);
-    svc.createFavorite(T, routineInput({ name: "F5" }));
-    expect(svc.listFavorites(T)).toHaveLength(FREE_FAVORITES_LIMIT);
-    expect(() => svc.createFavorite(T, routineInput({ name: "F6" }))).toThrow(/PRO/);
-    expect(() => svc.assignRoutine(T, valeria().id, routineInput({ name: "F7" }), { favorite: true })).toThrow(/PRO/);
-    expect(svc.listClientRoutines(T, valeria().id).some((r) => r.name === "F7")).toBe(false); // no se asigna a medias
-    svc.updateTrainerSettings(T, { proTrial: true });
-    svc.createFavorite(T, routineInput({ name: "F6" }));
-    expect(svc.listFavorites(T)).toHaveLength(6);
+  it("favoritas: sin límite (v8)", () => {
+    for (let i = 0; i < 4; i++) svc.createFavorite(T, routineInput({ name: `F${i}` }));
+    svc.assignRoutine(T, valeria().id, routineInput({ name: "F9" }), { favorite: true });
+    expect(svc.listFavorites(T)).toHaveLength(9);
   });
 
   it("asignar una favorita copia la rutina al cliente", () => {
@@ -1285,7 +1282,7 @@ describe("semilla relativa a la fecha del dispositivo", () => {
   });
 });
 
-describe("persistencia en localStorage (flexivo-demo-v7)", () => {
+describe("persistencia en localStorage (flexivo-demo-v8)", () => {
   function fakeStorage(initial: Record<string, string> = {}) {
     const data = new Map(Object.entries(initial));
     return {
@@ -1311,24 +1308,24 @@ describe("persistencia en localStorage (flexivo-demo-v7)", () => {
     first.setDemoTime("07:10");
     const tokenDaniel = first.listClients(first.getDemoTrainerId()).find((c) => c.client.name.startsWith("Daniel"))!.client.accessToken;
     first.setActiveClientToken(tokenDaniel);
-    const saved = JSON.parse(storage.data.get("flexivo-demo-v7")!);
-    expect(saved.v).toBe(7);
+    const saved = JSON.parse(storage.data.get("flexivo-demo-v8")!);
+    expect(saved.v).toBe(8);
     expect(Array.isArray(saved.state.processedEvents)).toBe(true);
-    expect([...storage.data.keys()]).toEqual(["flexivo-demo-v7"]);
+    expect([...storage.data.keys()]).toEqual(["flexivo-demo-v8"]);
 
     const second = await loadFresh(storage);
     expect(second.today()).toBe("2026-12-24");
     expect(second.getDemoTime()).toBe("07:10");
     expect(second.getActiveClientToken()).toBe(tokenDaniel);
     second.resetDemo();
-    expect(JSON.parse(storage.data.get("flexivo-demo-v7")!).state.clockOffsetDays).toBe(0);
+    expect(JSON.parse(storage.data.get("flexivo-demo-v8")!).state.clockOffsetDays).toBe(0);
   });
 
   it("los eventos de webhook ya procesados sobreviven a la recarga (idempotencia)", async () => {
     const storage = fakeStorage();
     const first = await loadFresh(storage);
     await first.buyPackage(first.listDemoClients().find((c) => c.name.startsWith("Esteban"))!.accessToken, "offer_8", "card");
-    const saved = JSON.parse(storage.data.get("flexivo-demo-v7")!);
+    const saved = JSON.parse(storage.data.get("flexivo-demo-v8")!);
     expect(saved.state.processedEvents).toHaveLength(1);
     const second = await loadFresh(storage);
     expect(second.listPayments(second.getDemoTrainerId()).filter((p) => p.status === "paid" && p.method === "card" && p.createdAt >= NOW.toISOString())).toHaveLength(1);
@@ -1338,8 +1335,8 @@ describe("persistencia en localStorage (flexivo-demo-v7)", () => {
     const old = fakeStorage({ "paycoach-demo-v4": JSON.stringify({ v: 4, state: {} }) });
     const a = await loadFresh(old);
     expect(a.listClients(a.getDemoTrainerId())).toHaveLength(8);
-    for (const raw of ["{no es json", JSON.stringify({ v: 6, state: {} }), JSON.stringify({ v: 7, state: { clients: [] } }), "null"]) {
-      const b = await loadFresh(fakeStorage({ "flexivo-demo-v7": raw }));
+    for (const raw of ["{no es json", JSON.stringify({ v: 7, state: {} }), JSON.stringify({ v: 8, state: { clients: [] } }), "null"]) {
+      const b = await loadFresh(fakeStorage({ "flexivo-demo-v8": raw }));
       expect(b.listClients(b.getDemoTrainerId())).toHaveLength(8);
     }
   });

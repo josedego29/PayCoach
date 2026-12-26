@@ -6,13 +6,12 @@ import { BackHeader } from "@/components/BackHeader";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { IconPlus, IconStar } from "@/components/icons";
-import { ProBadge } from "@/components/Pro";
 import { tryAction } from "@/components/run-action";
 import { EmptyNote, FixedBar } from "@/components/Section";
+import { TechniqueChips } from "@/components/technique";
 import { Skeleton, useTrainerId } from "@/components/useDemo";
 import { firstName, weekdaysLabel } from "@/components/dates";
-import { FREE_FAVORITES_LIMIT } from "@/lib/domain/types";
-import { assignFavorite, getClientSummary, isPro, listFavorites } from "@/lib/services";
+import { assignFavorite, getClientSummary, listFavorites } from "@/lib/services";
 
 export function Favorites() {
   const clienteId = useSearchParams().get("cliente");
@@ -22,8 +21,6 @@ export function Favorites() {
   const client = clienteId ? getClientSummary(trainerId, clienteId)?.client ?? null : null;
   const favs = listFavorites(trainerId);
   const backHref = client ? `/t/cliente/?id=${client.id}` : "/t/rutinas/";
-  // Sin cliente, "Crear" agrega un plan propio: en Free tiene límite.
-  const atLimit = !client && !isPro(trainerId) && favs.length >= FREE_FAVORITES_LIMIT;
 
   return (
     <>
@@ -33,7 +30,7 @@ export function Favorites() {
       <div className="mt-4 flex flex-col gap-3">
         {favs.length === 0 && <EmptyNote>Todavía no tenés favoritas. Creá un plan en Rutinas o marcá una rutina con la estrella.</EmptyNote>}
         {favs.map((f) => (
-          <Card key={f.id} className="!p-3.5">
+          <Card key={f.id} className="!rounded-3xl !p-4">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <p className="truncate text-base font-semibold">{f.name}</p>
@@ -44,6 +41,7 @@ export function Favorites() {
               </div>
               <IconStar className="h-5 w-5 shrink-0 fill-warn text-warn" />
             </div>
+            <TechniqueChips exercises={f.exercises} className="mt-2" />
             <div className="mt-2.5 flex gap-2">
               {client && (
                 <Button
@@ -71,15 +69,9 @@ export function Favorites() {
       </div>
       <div className="h-24" />
       <FixedBar>
-        {atLimit ? (
-          <Button variant="outline" full disabled className="!text-muted disabled:!opacity-100">
-            <IconPlus className="h-5 w-5" /> Crear rutina nueva <ProBadge />
-          </Button>
-        ) : (
-          <Button href={client ? `/t/rutina/?cliente=${client.id}` : "/t/rutina/"} variant="outline" full className="!border-accent !text-accent-ink">
-            <IconPlus className="h-5 w-5" /> Crear rutina nueva
-          </Button>
-        )}
+        <Button href={client ? `/t/rutina/?cliente=${client.id}` : "/t/rutina/"} variant="outline" full className="!border-accent !text-accent-ink">
+          <IconPlus className="h-5 w-5" /> Crear rutina nueva
+        </Button>
       </FixedBar>
     </>
   );

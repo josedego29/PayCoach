@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   title: { default: "Flexivo", template: "%s · Flexivo" },
   description: "Cobrá tus paquetes de sesiones, validá asistencias y mantené motivados a tus clientes (demo).",
   applicationName: "Flexivo",
-  appleWebApp: { capable: true, title: "Flexivo", statusBarStyle: "black-translucent" },
+  appleWebApp: { capable: true, title: "Flexivo", statusBarStyle: "default" },
   formatDetection: { telephone: false },
   icons: {
     icon: [{ url: `${BASE_PATH}/icons/icon-192.png`, sizes: "192x192", type: "image/png" }],
@@ -21,7 +21,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#07151C",
+  themeColor: "#FFFFFF",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",

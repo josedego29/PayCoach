@@ -41,20 +41,47 @@ export function AgendaRow({
 }) {
   const { session, timing } = entry;
   const [editing, setEditing] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const t = time12Parts(session.start);
   const marked = session.attendance !== "sin_marcar";
   const showButtons = entry.needsAttendance || (marked && editing);
   const full = Boolean(onMove || onCancel);
 
   let tag: React.ReactNode = null;
+  let nextLine: string | null = null;
   if (entry.needsAttendance) {
     tag = <span className="shrink-0 text-xs font-bold text-warn">{timing === "now" ? "Ahora · sin marcar" : "Sin marcar"}</span>;
   } else if (timing === "next") {
-    tag = <span className="shrink-0 text-xs font-bold text-accent-ink">{untilLabel(entry, nowMs)}</span>;
+    nextLine = untilLabel(entry, nowMs);
   }
+
+  // Ya pasó y está marcada: una sola línea (se expande al tocar).
+  const compactable = marked && timing === "past";
 
   function mark(a: Attendance) {
     if (tryAction(() => markAttendance(trainerId, session.id, a))) setEditing(false);
+  }
+
+  if (compactable && !expanded) {
+    return (
+      <li>
+        <button
+          type="button"
+          onClick={() => setExpanded(true)}
+          aria-expanded={false}
+          aria-label={`${t.time} ${t.ap}, ${entry.clientName}, ${STATUS[session.attendance].text}. Tocá para ver más`}
+          className="my-0.5 flex h-11 w-full items-center gap-2 rounded-xl px-3 text-left text-sm text-muted hover:bg-surface"
+        >
+          <span className="w-[74px] shrink-0 font-display font-semibold">
+            {t.time} <span className="text-[11px] font-normal">{t.ap}</span>
+          </span>
+          <span className="min-w-0 flex-1 truncate font-semibold text-ink">{entry.clientName}</span>
+          <span className={STATUS[session.attendance].color}>
+            {session.attendance === "asistio" ? <IconCheck className="h-5 w-5" /> : <IconClose className="h-5 w-5" />}
+          </span>
+        </button>
+      </li>
+    );
   }
 
   return (
@@ -71,13 +98,14 @@ export function AgendaRow({
           }`}
         />
       </div>
-      <div className="my-1.5 min-w-0 flex-1 rounded-2xl border border-line bg-surface p-3.5">
+      <div className="my-1.5 min-w-0 flex-1 rounded-2xl border border-line/70 bg-surface p-3.5 shadow-card">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <p className="truncate text-base font-semibold">{entry.clientName}</p>
-            <p className="truncate text-[13px] text-muted">
+            <p className="text-[13px] leading-[18px] text-muted">
               {session.focus} · {session.durationMin} min
             </p>
+            {!full && nextLine && !marked && <p className="text-xs font-bold text-accent-ink">{nextLine}</p>}
             {full && <p className={`text-[13px] font-semibold ${STATUS[session.attendance].color}`}>{STATUS[session.attendance].text}</p>}
           </div>
           {marked && !showButtons ? (
@@ -114,6 +142,11 @@ export function AgendaRow({
               </div>
             )}
           </>
+        )}
+        {compactable && !editing && (
+          <button type="button" onClick={() => setExpanded(false)} aria-expanded={true} className="-mb-2 h-11 text-[13px] font-semibold text-muted">
+            Compactar
+          </button>
         )}
         {full && !marked && (
           <div className="mt-2.5 flex gap-2">

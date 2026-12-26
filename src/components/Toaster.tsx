@@ -5,7 +5,7 @@ import { dismissToast, getToast, subscribeToast } from "./toast";
 
 const TONES = {
   success: "bg-accent text-on-accent",
-  info: "border border-line2 bg-surface text-ink",
+  info: "border border-line bg-bg text-ink",
 } as const;
 
 /** Aviso global liviano: se monta una vez en el layout raíz. Se usa con showToast(texto, tono). */
@@ -27,7 +27,7 @@ export function Toaster() {
       {toast && (
         <p
           key={toast.id}
-          className={`anim-fade pointer-events-auto max-w-sm rounded-2xl px-4 py-3 text-sm font-semibold shadow-[0_8px_20px_rgba(0,0,0,0.35)] ${TONES[toast.tone]}`}
+          className={`anim-fade pointer-events-auto max-w-sm rounded-2xl px-4 py-3 text-sm font-semibold shadow-float ${TONES[toast.tone]}`}
         >
           {toast.text}
         </p>

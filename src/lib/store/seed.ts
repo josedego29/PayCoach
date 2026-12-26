@@ -1,4 +1,4 @@
-// Datos de ejemplo de Flexivo (v7), relativos a la fecha del dispositivo al cargar o reiniciar.
+// Datos de ejemplo de Flexivo (v8), relativos a la fecha del dispositivo al cargar o reiniciar.
 // Los estados de los clientes NO se fijan a mano: salen de las reglas (paquete, vencimiento,
 // sesiones asistidas, SINPE por confirmar). Lo único que se fabrica son los hechos.
 
@@ -27,12 +27,13 @@ import type {
   RoutineExerciseInput,
   SentMessage,
   Session,
+  Technique,
   Trainer,
   TrainerSettings,
   HHMM,
   WeightLog,
 } from "@/lib/domain/types";
-import { EXTRA_SESSION_PRICE_DEFAULT } from "@/lib/domain/types";
+import { EXTRA_SESSION_PRICE_DEFAULT, TRIAL_MONTHS } from "@/lib/domain/types";
 import { newId, type StoreState, type StoredRoutine } from "@/lib/store/state";
 
 export const DEMO_TRAINER_ID = "trainer_andres";
@@ -40,12 +41,22 @@ export const DEMO_CLIENT_KEY = "valeria";
 
 const FREE_SLOT_TIMES: HHMM[] = ["06:00", "07:30", "09:00", "10:30", "16:00", "17:30"];
 
-const ex = (exerciseId: string, sets: number, reps: string, restSec: number | null, note: string | null = null): RoutineExerciseInput => ({
+const ex = (
+  exerciseId: string,
+  sets: number,
+  reps: string,
+  restSec: number | null,
+  note: string | null = null,
+  technique: Technique = "serie",
+  group: string | null = null,
+): RoutineExerciseInput => ({
   exerciseId,
   sets,
   reps,
   restSec,
   note,
+  technique,
+  group,
 });
 
 interface ClientSeed {
@@ -94,9 +105,10 @@ const VALERIA_MEASURES: Record<MeasureKey, number[]> = {
 };
 
 /** Registros de peso de Valeria, del más viejo al más nuevo. */
-const VALERIA_WEIGHTS: { exerciseId: string; reps: number; kg: number[] }[] = [
-  { exerciseId: "Barbell_Bench_Press_-_Medium_Grip", reps: 8, kg: [25, 27.5, 27.5] },
-  { exerciseId: "Wide-Grip_Lat_Pulldown", reps: 10, kg: [30, 32.5] },
+const VALERIA_WEIGHTS: { exerciseId: string; sets: number; reps: number; kg: number[] }[] = [
+  { exerciseId: "Barbell_Bench_Press_-_Medium_Grip", sets: 4, reps: 8, kg: [22.5, 25, 25, 27.5, 27.5] },
+  { exerciseId: "Wide-Grip_Lat_Pulldown", sets: 3, reps: 10, kg: [27.5, 30, 30, 32.5, 32.5] },
+  { exerciseId: "Barbell_Squat", sets: 4, reps: 10, kg: [30, 32.5, 35, 35, 37.5] },
 ];
 
 export function buildSeed(now: Date): StoreState {
@@ -115,8 +127,10 @@ export function buildSeed(now: Date): StoreState {
     askAttendanceAfterMin: 10,
     deductOnNoShow: true,
     whatsappOnOverdue: true,
-    proTrial: false,
-    branding: { businessName: null, accent: "turquesa", welcome: null },
+    proTrial: true,
+    branding: { logoDataUrl: null, businessName: null, accent: "turquesa", welcome: null },
+    clientReschedulesPerMonth: 2,
+    hiddenTemplateIds: [],
     freeSlotTimes: [...FREE_SLOT_TIMES],
     workDays: [1, 2, 3, 4, 5, 6],
     sessionMinutes: 60,
@@ -137,8 +151,8 @@ export function buildSeed(now: Date): StoreState {
       durationMin: 45,
       exercises: [
         ex("Barbell_Bench_Press_-_Medium_Grip", 4, "8", 90, "Bajá la barra controlado, sin rebotar."),
-        ex("Wide-Grip_Lat_Pulldown", 3, "10", 75, "Apretá los omóplatos al final."),
-        ex("Dumbbell_Shoulder_Press", 3, "12", 60, "Sin impulso con las piernas."),
+        ex("Wide-Grip_Lat_Pulldown", 3, "10", 75, "Apretá los omóplatos al final.", "superserie", "A"),
+        ex("Dumbbell_Shoulder_Press", 3, "12", 60, "Sin impulso con las piernas.", "superserie", "A"),
       ],
     },
     {
@@ -152,7 +166,7 @@ export function buildSeed(now: Date): StoreState {
         ex("Dumbbell_Lunges", 3, "12", 60),
         ex("Butt_Lift_Bridge", 3, "15", 45, "Pausa de 1 s arriba."),
         ex("Hip_Extension_with_Bands", 3, "15", 45),
-        ex("Calf_Press", 3, "15", 45),
+        ex("Calf_Press", 3, "15", 45, null, "dropset"),
       ],
     },
     {
@@ -479,11 +493,9 @@ export function buildSeed(now: Date): StoreState {
     .filter((s) => s.clientId === valeria.id && s.attendance === "asistio")
     .map((s) => s.date)
     .sort();
-  const weightLogs: WeightLog[] = VALERIA_WEIGHTS.flatMap(({ exerciseId, reps, kg }) => {
-    // Primero los lunes (día de tren superior); si no alcanzan, otras sesiones pasadas.
-    const byPreference = [...valeriaDates].sort((a, b) => Number(weekdayOf(b) === 1) - Number(weekdayOf(a) === 1) || b.localeCompare(a));
-    const dates = byPreference.slice(0, kg.length).sort();
-    return dates.map((date, i) => ({ id: newId("kg"), clientId: valeria.id, exerciseId, date, kg: kg[i], reps }));
+  const weightLogs: WeightLog[] = VALERIA_WEIGHTS.flatMap(({ exerciseId, sets, reps, kg }) => {
+    const dates = valeriaDates.slice(-kg.length);
+    return dates.map((date, i) => ({ id: newId("kg"), clientId: valeria.id, exerciseId, date, kg: kg[i], reps, sets }));
   });
 
   sessions.sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
@@ -500,6 +512,17 @@ export function buildSeed(now: Date): StoreState {
     sentMessages,
     customTemplates: [],
     suggestionPicks: {},
+    membership: {
+      trialStartedOn: today,
+      trialEndsOn: addMonths(today, TRIAL_MONTHS),
+      anchor: addMonths(today, TRIAL_MONTHS),
+      periods: 0,
+      lapsed: false,
+      cardLast4: null,
+      cancelAtPeriodEnd: false,
+      history: [],
+    },
+    reschedules: [],
     routines,
     favorites,
     customExercises: [],

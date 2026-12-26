@@ -29,7 +29,7 @@ export function ListRow({
   chevron?: boolean;
   danger?: boolean;
   first?: boolean;
-  /** Etiqueta debajo del texto (p. ej. <ProBadge />). */
+  /** Etiqueta debajo del texto (p. ej. una StatusPill). */
   badge?: ReactNode;
 }) {
   const interactive = Boolean(href || onClick);

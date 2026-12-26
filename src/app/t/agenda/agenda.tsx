@@ -2,13 +2,13 @@
 
 import { useState, type FormEvent } from "react";
 import { AgendaRow } from "@/components/AgendaRow";
-import { BackHeader } from "@/components/BackHeader";
 import { Button } from "@/components/Button";
 import { addDaysISO, longDay, mondayOf, time12, WEEKDAY_SHORT, weekdayOfDate } from "@/components/dates";
 import { Field, inputClass } from "@/components/Field";
 import { IconChevron, IconPlus } from "@/components/icons";
 import { tryAction } from "@/components/run-action";
 import { EmptyNote, FixedBar, SectionHeader } from "@/components/Section";
+import { ScreenTitle } from "@/components/ScreenTitle";
 import { Sheet } from "@/components/Sheet";
 import { Skeleton, useNow, useTrainerId } from "@/components/useDemo";
 import type { AgendaEntry, HHMM, ISODate } from "@/lib/domain/types";
@@ -44,8 +44,7 @@ function Body({ trainerId, nowMs }: { trainerId: string; nowMs: number }) {
 
   return (
     <>
-      <BackHeader href="/t/" label="Panel" />
-      <h1 className="mt-1 font-display text-[30px] font-semibold leading-9">Agenda</h1>
+      <ScreenTitle title="Agenda" />
 
       <div className="mt-3 flex items-center justify-between gap-2">
         <button type="button" aria-label="Semana anterior" className={arrow} onClick={() => setPicked(addDaysISO(selected, -7))}>
@@ -106,8 +105,8 @@ function Body({ trainerId, nowMs }: { trainerId: string; nowMs: number }) {
         </ol>
       )}
 
-      <div className="h-24" />
-      <FixedBar>
+      <div className="h-20" />
+      <FixedBar aboveNav>
         <Button full onClick={() => setOpen({ kind: "add" })}>
           <IconPlus className="h-5 w-5" /> Agregar sesión
         </Button>

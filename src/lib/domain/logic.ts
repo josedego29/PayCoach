@@ -53,6 +53,13 @@ export function addDays(date: ISODate, days: number): ISODate {
   return toISO(Date.UTC(y, m - 1, d + days));
 }
 
+const crDayMonthFormat = new Intl.DateTimeFormat("es-CR", { day: "numeric", month: "long", timeZone: "UTC" });
+
+/** "2027-01-01" → "1 de enero". */
+export function formatDayMonth(date: ISODate): string {
+  return crDayMonthFormat.format(new Date(`${date}T00:00:00Z`));
+}
+
 /** Suma meses respetando fin de mes: 31 ene + 1 mes = 28/29 feb. */
 export function addMonths(date: ISODate, months: number): ISODate {
   const [y, m, d] = parts(date);

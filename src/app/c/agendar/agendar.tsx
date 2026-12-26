@@ -1,20 +1,94 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
-import type { FreeSlot } from "@/lib/domain/types";
-import { bookSession, getClientHome, listFreeSlots, today as serviceToday } from "@/lib/services";
+import { useRouter, useSearchParams } from "next/navigation";
+import type { AgendaEntry, FreeSlot } from "@/lib/domain/types";
+import {
+  bookSession,
+  getClientHome,
+  getRescheduleAllowance,
+  listFreeSlots,
+  rescheduleMySession,
+  today as serviceToday,
+} from "@/lib/services";
 import { BackHeader } from "@/components/BackHeader";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
+import { Skeleton } from "@/components/useDemo";
 import { IconCalendar, IconCheck } from "@/components/icons";
 import { errorMessage } from "@/components/run-action";
 import { showToast } from "@/components/toast";
 import { ClientGate, InvalidLink } from "../_components/gate";
-import { addDays, dayNumber, firstName, fmtTime, fullDay, plural, shortDay, weekdayAbbrOf } from "../dates";
+import { addDays, dayNumber, firstName, fmtTime, fullDay, plural, rescheduleBlock, shortDay, weekdayAbbrOf } from "../dates";
 
 export function Agendar() {
-  return <ClientGate>{(token) => <Body token={token} />}</ClientGate>;
+  const sessionId = useSearchParams().get("reagendar");
+  return (
+    <ClientGate>{(token) => (sessionId ? <Reschedule token={token} sessionId={sessionId} /> : <Body token={token} />)}</ClientGate>
+  );
+}
+
+/** 7 días desde mañana, o desde hoy si todavía quedan espacios hoy. */
+function weekFrom(slots: FreeSlot[], today: string): string[] {
+  const start = slots.some((s) => s.date === today) ? today : addDays(today, 1);
+  return Array.from({ length: 7 }, (_, i) => addDays(start, i));
+}
+
+function Notice({ title, heading, text, href, label }: { title: string; heading: string; text: string; href: string; label: string }) {
+  return (
+    <div className="flex flex-1 flex-col">
+      <BackHeader href="/c/" label="Inicio" />
+      <h1 className="mt-1 font-display text-[30px] font-semibold leading-9">{title}</h1>
+      <Card tone="dashed" className="mt-5 space-y-3">
+        <p className="text-base font-semibold">{heading}</p>
+        <p className="text-sm text-muted">{text}</p>
+        <Button href={href} full>
+          {label}
+        </Button>
+      </Card>
+    </div>
+  );
+}
+
+function Reschedule({ token, sessionId }: { token: string; sessionId: string }) {
+  // Al confirmar, la sesión cambia en el almacén antes de que termine la navegación.
+  const [done, setDone] = useState(false);
+  if (done) return <Skeleton />;
+  const home = getClientHome(token);
+  const allowance = getRescheduleAllowance(token);
+  if (!home || !allowance) return <InvalidLink />;
+  const coachFirst = firstName(home.coachName);
+  const title = "Reagendar sesión";
+
+  const entry = home.sessions.find(
+    (e) => e.session.id === sessionId && e.session.attendance === "sin_marcar" && (e.timing === "next" || e.timing === "later"),
+  );
+  if (!entry) {
+    return <Notice title={title} heading="Esa sesión ya no se puede cambiar" text="Revisá tus sesiones en el Inicio." href="/c/" label="Ir al Inicio" />;
+  }
+  const blocked = rescheduleBlock(allowance, coachFirst);
+  if (blocked) {
+    return (
+      <Notice
+        title={title}
+        heading={allowance.limit === 0 ? "No se puede reagendar" : "No te quedan cambios este mes"}
+        text={blocked}
+        href="/c/"
+        label="Ir al Inicio"
+      />
+    );
+  }
+  const today = serviceToday();
+  const slots = listFreeSlots(token, today, 8);
+  return (
+    <Picker
+      token={token}
+      coach={home.coachName}
+      days={weekFrom(slots, today)}
+      slots={slots}
+      mode={{ kind: "mover", entry, remaining: allowance.remaining, onDone: setDone }}
+    />
+  );
 }
 
 function Body({ token }: { token: string }) {
@@ -27,47 +101,51 @@ function Body({ token }: { token: string }) {
   const toBook = progress?.toBook ?? 0;
 
   if (status === "vencido" || !progress || toBook <= 0) {
+    const expired = status === "vencido" || !progress;
     return (
-      <div className="flex flex-1 flex-col">
-        <BackHeader href="/c/" label="Inicio" />
-        <h1 className="mt-1 font-display text-[30px] font-semibold leading-9">Agendar sesión</h1>
-        <Card tone="dashed" className="mt-5 space-y-3">
-          <p className="text-base font-semibold">
-            {status === "vencido" || !progress ? "Tu paquete está vencido" : "No te quedan sesiones por agendar"}
-          </p>
-          <p className="text-sm text-muted">
-            {status === "vencido" || !progress
-              ? "Renová tu paquete para volver a elegir espacios."
-              : "Ya agendaste todas las sesiones de tu paquete. Si querés más, mirá tu paquete."}
-          </p>
-          <Button href="/c/paquete/" full>
-            Ir a Tu paquete
-          </Button>
-        </Card>
-      </div>
+      <Notice
+        title="Agendar sesión"
+        heading={expired ? "Tu paquete está vencido" : "No te quedan sesiones por agendar"}
+        text={
+          expired
+            ? "Renová tu paquete para volver a elegir espacios."
+            : "Ya agendaste todas las sesiones de tu paquete. Si querés más, mirá tu paquete."
+        }
+        href="/c/paquete/"
+        label="Ir a Tu paquete"
+      />
     );
   }
 
-  // 7 días desde mañana, o desde hoy si todavía quedan espacios hoy.
-  const start = slots.some((s) => s.date === today) ? today : addDays(today, 1);
-  const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
-  return <Picker token={token} coach={home.coachName} toBook={toBook} total={progress.total} days={days} slots={slots} />;
+  return (
+    <Picker
+      token={token}
+      coach={home.coachName}
+      days={weekFrom(slots, today)}
+      slots={slots}
+      mode={{ kind: "nueva", toBook, total: progress.total }}
+    />
+  );
 }
+
+type Mode =
+  | { kind: "nueva"; toBook: number; total: number }
+  | { kind: "mover"; entry: AgendaEntry; remaining: number; onDone: (done: boolean) => void };
+
+const when = (date: string, start: string) => `${shortDay(date).toLowerCase()}, ${fmtTime(start)}`;
 
 function Picker({
   token,
   coach,
-  toBook,
-  total,
   days,
   slots,
+  mode,
 }: {
   token: string;
   coach: string;
-  toBook: number;
-  total: number;
   days: string[];
   slots: FreeSlot[];
+  mode: Mode;
 }) {
   const router = useRouter();
   const coachFirst = firstName(coach);
@@ -83,10 +161,17 @@ function Picker({
     if (!slot || busy) return;
     setBusy(true);
     try {
-      bookSession(token, slot.date, slot.start);
-      showToast("Sesión agendada.");
+      if (mode.kind === "mover") {
+        mode.onDone(true);
+        rescheduleMySession(token, mode.entry.session.id, slot.date, slot.start);
+        showToast("Sesión reagendada.");
+      } else {
+        bookSession(token, slot.date, slot.start);
+        showToast("Sesión agendada.");
+      }
       router.push("/c/");
     } catch (e) {
+      if (mode.kind === "mover") mode.onDone(false);
       showToast(errorMessage(e), "info");
       setBusy(false);
     }
@@ -95,10 +180,23 @@ function Picker({
   return (
     <div className="flex flex-1 flex-col pb-24">
       <BackHeader href="/c/" label="Inicio" />
-      <h1 className="mt-1 font-display text-[30px] font-semibold leading-9">Agendar sesión</h1>
-      <p className="mt-1 text-sm leading-5 text-muted">
-        Elegí un espacio libre de {coachFirst}. Te falta agendar {plural(toBook, "sesión", "sesiones")}.
-      </p>
+      <h1 className="mt-1 font-display text-[30px] font-semibold leading-9">{mode.kind === "mover" ? "Reagendar sesión" : "Agendar sesión"}</h1>
+      {mode.kind === "mover" ? (
+        <>
+          <p className="mt-1 text-sm leading-5 text-muted">Elegí otro espacio libre de {coachFirst}.</p>
+          <p className="mt-3 rounded-2xl bg-surface2 px-4 py-3 text-[15px] leading-5">
+            De <strong>{when(mode.entry.session.date, mode.entry.session.start)}</strong> a{" "}
+            {slot ? <strong>{when(slot.date, slot.start)}</strong> : <span className="text-muted">elegí el nuevo espacio</span>}
+            <span className="mt-1 block text-[13px] text-muted">
+              {mode.remaining === 1 ? "Te queda 1 cambio" : `Te quedan ${mode.remaining} cambios`} este mes
+            </span>
+          </p>
+        </>
+      ) : (
+        <p className="mt-1 text-sm leading-5 text-muted">
+          Elegí un espacio libre de {coachFirst}. Te falta agendar {plural(mode.toBook, "sesión", "sesiones")}.
+        </p>
+      )}
 
       <div role="radiogroup" aria-label="Día" className="mt-5 grid grid-cols-7 gap-1.5">
         {days.map((d) => {
@@ -150,7 +248,7 @@ function Picker({
         </div>
       )}
 
-      {slot && (
+      {slot && mode.kind === "nueva" && (
         <Card tone="surface" className="mt-5 flex items-center gap-3 border-0 bg-surface">
           <IconCalendar className="h-6 w-6 shrink-0 text-accent-ink" />
           <div className="min-w-0">
@@ -158,7 +256,7 @@ function Picker({
               {fullDay(slot.date)} · {fmtTime(slot.start)}
             </p>
             <p className="text-[13px] text-muted">
-              {slot.durationMin} min con {coachFirst} · usa 1 de tus {total} sesiones
+              {slot.durationMin} min con {coachFirst} · usa 1 de tus {mode.total} sesiones
             </p>
           </div>
         </Card>
@@ -168,7 +266,7 @@ function Picker({
         <div className="mx-auto w-full max-w-md px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4">
           <Button full disabled={!slot || busy} onClick={confirm}>
             <IconCheck className="h-5 w-5" />
-            Confirmar sesión
+            {mode.kind === "mover" ? "Confirmar cambio" : "Confirmar sesión"}
           </Button>
         </div>
       </div>

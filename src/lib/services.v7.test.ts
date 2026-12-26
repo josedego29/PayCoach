@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addDays } from "@/lib/domain/logic";
-import { ACCENT_PRESETS, FREE_CLIENT_LIMIT, FREE_FAVORITES_LIMIT, type NewPackageOfferInput, type RoutineInput } from "@/lib/domain/types";
+import { ACCENT_PRESETS, type NewPackageOfferInput, type RoutineInput } from "@/lib/domain/types";
 import * as svc from "@/lib/services";
 import { db } from "@/lib/store/store";
 
@@ -37,70 +37,29 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("Free y PRO", () => {
-  it("la demo arranca en Free; setPro alterna y resetDemo vuelve a Free", () => {
-    expect(svc.isPro(T)).toBe(false);
-    svc.setPro(T, true);
+describe("v8: sin Free", () => {
+  it("siempre es PRO; setPro no cambia nada", () => {
+    expect(svc.isPro(T)).toBe(true);
+    svc.setPro(T, false);
     expect(svc.isPro(T)).toBe(true);
     expect(svc.getTrainerSettings(T).proTrial).toBe(true);
-    expect(svc.isPro(FAKE)).toBe(false);
     expect(() => svc.setPro(FAKE, true)).toThrow();
     expect(() => svc.setPro(T, "si" as never)).toThrow();
-    svc.resetDemo();
-    expect(svc.isPro(T)).toBe(false);
+    expect(homeOf("Valeria").pro).toBe(true);
+    expect(svc.listProFeatures().every((f) => !/Free/.test(f.detail))).toBe(true);
   });
 
-  it("lista las 7 funciones PRO en el orden de la especificación", () => {
-    const list = svc.listProFeatures();
-    expect(list.map((f) => f.key)).toEqual([
-      "clientes_ilimitados",
-      "personalizacion",
-      "rutinas_ilimitadas",
-      "ejercicios_propios",
-      "mensajes_propios",
-      "whatsapp_automatico",
-      "historial_pesos",
-    ]);
-    expect(list.every((f) => f.title.length > 0 && f.detail.length > 0)).toBe(true);
-  });
-
-  it(`clientes: hasta ${FREE_CLIENT_LIMIT} en Free, sin límite en PRO, y pasar a Free no borra`, () => {
-    newClient(1);
-    newClient(2);
-    expect(svc.countClients(T).todos).toBe(FREE_CLIENT_LIMIT);
-    expect(() => newClient(3)).toThrow("Con Flexivo Free podés tener hasta 10 clientes. Pasate a PRO para tener ilimitados.");
-    svc.setPro(T, true);
-    newClient(3);
-    svc.setPro(T, false);
-    expect(svc.countClients(T).todos).toBe(11);
-    expect(() => newClient(4)).toThrow(/PRO/);
-  });
-
-  it(`planes: hasta ${FREE_FAVORITES_LIMIT} en Free; los ya creados se pueden editar al volver a Free`, () => {
-    svc.setPro(T, true);
-    svc.createFavorite(T, routine("P5"));
-    const sixth = svc.createFavorite(T, routine("P6"));
-    svc.setPro(T, false);
-    expect(svc.listFavorites(T)).toHaveLength(6);
-    expect(() => svc.createFavorite(T, routine("P7"))).toThrow("Con Flexivo Free podés tener hasta 5 planes.");
-    expect(svc.updateFavorite(T, sixth.id, routine("P6 editado")).name).toBe("P6 editado");
-  });
-
-  it("ejercicios y mensajes propios solo en PRO", () => {
-    const input = { nameEs: "Mío", muscle: "Pecho" as const, equipment: "Barra", instructions: ["Paso"], youtubeUrl: null };
-    expect(() => svc.createExercise(T, input)).toThrow("Crear tus propios ejercicios es de Flexivo PRO.");
-    expect(() => svc.addMessageTemplate(T, "felicitacion", "¡Muy bien, {nombre}!")).toThrow(/PRO/);
-    svc.setPro(T, true);
-    const exercise = svc.createExercise(T, input);
-    svc.addMessageTemplate(T, "felicitacion", "¡Muy bien, {nombre}!");
-    svc.setPro(T, false);
+  it("sin límite de clientes, planes, ejercicios ni mensajes propios", () => {
+    for (let i = 1; i <= 5; i++) newClient(i);
+    expect(svc.countClients(T).todos).toBe(13);
+    for (let i = 1; i <= 8; i++) svc.createFavorite(T, routine(`P${i}`));
+    expect(svc.listFavorites(T)).toHaveLength(12);
+    const exercise = svc.createExercise(T, { nameEs: "Mío", muscle: "Pecho", equipment: "Barra", instructions: ["Paso"], youtubeUrl: null });
     expect(svc.getLibraryExercise(T, exercise.id)).not.toBeNull();
+    expect(svc.addMessageTemplate(T, "felicitacion", "¡Muy bien, {nombre}!").trainerId).toBe(T);
   });
 
-  it("el aviso por WhatsApp de la deuda es PRO, en primera persona", () => {
-    expect(svc.getTrainerSettings(T).whatsappOnOverdue).toBe(true);
-    expect(debt()!.whatsappText).toBeNull();
-    svc.setPro(T, true);
+  it("el aviso por WhatsApp de la deuda depende solo del interruptor, en primera persona", () => {
     expect(debt()!.whatsappText).toBe("Hola Esteban, soy Andrés. Tu paquete venció; podés renovarlo desde la app cuando querás.");
     svc.updateTrainerSettings(T, { whatsappOnOverdue: false });
     expect(debt()!.whatsappText).toBeNull();
@@ -108,17 +67,10 @@ describe("Free y PRO", () => {
 });
 
 describe("personalización", () => {
-  const defaults = { businessName: null, accent: "turquesa", welcome: null };
-
-  it("por defecto y solo editable con PRO", () => {
-    expect(svc.getBranding(T)).toEqual(defaults);
-    expect(() => svc.updateBranding(T, { accent: "coral" })).toThrow("La personalización es de Flexivo PRO.");
-    expect(() => svc.updateTrainerSettings(T, { branding: { ...defaults, accent: "coral" } })).toThrow("La personalización es de Flexivo PRO.");
-    expect(svc.getBranding(T)).toEqual(defaults);
-  });
+  const defaults = { logoDataUrl: null, businessName: null, accent: "turquesa", welcome: null };
 
   it("valida largos y color, y convierte vacío en null", () => {
-    svc.setPro(T, true);
+    expect(svc.getBranding(T)).toEqual(defaults);
     expect(() => svc.updateBranding(T, { businessName: "A" })).toThrow(/2 y 30/);
     expect(() => svc.updateBranding(T, { businessName: "x".repeat(31) })).toThrow(/2 y 30/);
     expect(() => svc.updateBranding(T, { welcome: "x".repeat(81) })).toThrow(/80/);
@@ -126,23 +78,19 @@ describe("personalización", () => {
     expect(() => svc.updateBranding(T, { accent: "toString" as never })).toThrow(/colores/);
     for (const accent of Object.keys(ACCENT_PRESETS)) expect(() => svc.updateBranding(T, { accent: accent as never })).not.toThrow();
     expect(svc.updateBranding(T, { businessName: " Andrés Fit ", welcome: "x".repeat(80), accent: "coral" })).toEqual({
+      ...defaults,
       businessName: "Andrés Fit",
       welcome: "x".repeat(80),
       accent: "coral",
     });
-    expect(svc.updateBranding(T, { businessName: "  ", welcome: "" })).toEqual({ businessName: null, welcome: null, accent: "coral" });
+    expect(svc.updateBranding(T, { businessName: "  ", welcome: "" })).toEqual({ ...defaults, accent: "coral" });
   });
 
-  it("el cliente ve la del coach con PRO y la de Flexivo sin PRO (sin borrar lo guardado)", () => {
-    svc.setPro(T, true);
+  it("el cliente siempre ve la del coach", () => {
     svc.updateBranding(T, { businessName: "Andrés Fit", accent: "violeta", welcome: "¡Vamos con todo!" });
-    const mine = { businessName: "Andrés Fit", accent: "violeta", welcome: "¡Vamos con todo!" };
+    const mine = { ...defaults, businessName: "Andrés Fit", accent: "violeta", welcome: "¡Vamos con todo!" };
     expect(svc.getBrandingForClient(tokenOf("Valeria"))).toEqual(mine);
-    expect(homeOf("Valeria")).toMatchObject({ branding: mine, pro: true, coachName: "Andrés Mora" });
-    svc.setPro(T, false);
-    expect(svc.getBrandingForClient(tokenOf("Valeria"))).toEqual(defaults);
-    expect(homeOf("Valeria")).toMatchObject({ branding: defaults, pro: false });
-    expect(svc.getBranding(T)).toEqual(mine);
+    expect(homeOf("Valeria")).toMatchObject({ branding: mine, coachName: "Andrés Mora" });
     expect(svc.getBrandingForClient("token-malo")).toBeNull();
   });
 });
@@ -329,37 +277,37 @@ describe("mensajes en primera persona y voseo", () => {
 describe("pesos por ejercicio", () => {
   const valeria = () => tokenOf("Valeria");
 
-  it("la semilla trae 3 de press de banca y 2 de jalón, en sesiones pasadas, visibles en Free", () => {
-    const bench = svc.listExerciseWeights(valeria(), BENCH);
-    expect(bench.map((l) => l.kg)).toEqual([27.5, 27.5, 25]);
-    expect(svc.listExerciseWeights(valeria(), PULLDOWN)).toHaveLength(2);
+  it("la semilla trae registros con series en 3 ejercicios, en sesiones pasadas", () => {
     const attended = db().sessions.filter((s) => s.clientId === idOf("Valeria") && s.attendance === "asistio").map((s) => s.date);
-    expect(bench.every((l) => attended.includes(l.date))).toBe(true);
+    for (const id of [BENCH, PULLDOWN, "Barbell_Squat"]) {
+      const logs = svc.listExerciseWeights(valeria(), id);
+      expect(logs).toHaveLength(5);
+      expect(logs.every((l) => attended.includes(l.date) && l.sets !== null)).toBe(true);
+      expect(logs.map((l) => l.kg)).toEqual([...logs.map((l) => l.kg)].sort((a, b) => b - a));
+    }
+    expect(svc.listExerciseWeights(valeria(), BENCH)[0].kg).toBe(27.5);
     expect(svc.listExerciseWeights(tokenOf("Daniel"), BENCH)).toEqual([]);
     expect(() => svc.listExerciseWeights("token-malo", BENCH)).toThrow();
   });
 
-  it("registrar es PRO y valida peso, repeticiones y ejercicio", () => {
-    expect(() => svc.logExerciseWeight(valeria(), BENCH, 30, 8)).toThrow("Registrar pesos es de Flexivo PRO.");
-    svc.setPro(T, true);
+  it("registrar valida peso, repeticiones, series y ejercicio", () => {
     for (const kg of [0, 0.4, 500.1, Number.NaN]) expect(() => svc.logExerciseWeight(valeria(), BENCH, kg, 8)).toThrow(/peso/);
     for (const reps of [0, 101, 2.5]) expect(() => svc.logExerciseWeight(valeria(), BENCH, 30, reps)).toThrow(/repeticiones/);
+    for (const sets of [0, 21, 2.5]) expect(() => svc.logExerciseWeight(valeria(), BENCH, 30, 8, sets)).toThrow(/series/);
     expect(() => svc.logExerciseWeight(valeria(), "Plank", 30, 8)).toThrow(/rutinas/);
     expect(() => svc.logExerciseWeight("token-malo", BENCH, 30, 8)).toThrow();
-    expect(svc.logExerciseWeight(valeria(), PULLDOWN, 0.5, null)).toMatchObject({ kg: 0.5, reps: null, date: "2026-12-21" });
-    expect(svc.logExerciseWeight(valeria(), BENCH, 500, 100).kg).toBe(500);
+    expect(svc.logExerciseWeight(valeria(), PULLDOWN, 0.5, null)).toMatchObject({ kg: 0.5, reps: null, sets: null, date: "2026-12-21" });
+    expect(svc.logExerciseWeight(valeria(), BENCH, 500, 100, 20)).toMatchObject({ kg: 500, sets: 20 });
   });
 
   it("un registro por ejercicio y día: el segundo reemplaza; 1 decimal; el más nuevo primero", () => {
-    svc.setPro(T, true);
-    const first = svc.logExerciseWeight(valeria(), BENCH, 28, 8);
-    const second = svc.logExerciseWeight(valeria(), BENCH, 30.26, 6);
-    expect(second).toMatchObject({ id: first.id, kg: 30.3, reps: 6 });
-    expect(svc.listExerciseWeights(valeria(), BENCH).map((l) => l.kg)).toEqual([30.3, 27.5, 27.5, 25]);
+    const first = svc.logExerciseWeight(valeria(), BENCH, 28, 8, 3);
+    const second = svc.logExerciseWeight(valeria(), BENCH, 30.26, 6, 4);
+    expect(second).toMatchObject({ id: first.id, kg: 30.3, reps: 6, sets: 4 });
+    expect(svc.listExerciseWeights(valeria(), BENCH).map((l) => l.kg)).toEqual([30.3, 27.5, 27.5, 25, 25, 22.5]);
     svc.advanceDemoClock(1);
     svc.logExerciseWeight(valeria(), BENCH, 32, null);
-    expect(svc.listExerciseWeights(valeria(), BENCH)).toHaveLength(5);
-    svc.setPro(T, false);
+    expect(svc.listExerciseWeights(valeria(), BENCH)).toHaveLength(7);
     expect(svc.listExerciseWeights(valeria(), BENCH)[0].kg).toBe(32);
   });
 
@@ -367,7 +315,7 @@ describe("pesos por ejercicio", () => {
     const id = svc.listExerciseWeights(valeria(), BENCH)[0].id;
     expect(() => svc.deleteExerciseWeight(tokenOf("Daniel"), id)).toThrow();
     svc.deleteExerciseWeight(valeria(), id);
-    expect(svc.listExerciseWeights(valeria(), BENCH)).toHaveLength(2);
+    expect(svc.listExerciseWeights(valeria(), BENCH)).toHaveLength(4);
     expect(() => svc.deleteExerciseWeight(valeria(), id)).toThrow();
   });
 });

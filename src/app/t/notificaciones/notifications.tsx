@@ -65,10 +65,10 @@ function Group({ title, items, trainerId, now }: { title: string; items: CoachNo
 
 function Icon({ kind }: { kind: CoachNotification["kind"] }) {
   const map = {
-    asistencia: { Ic: IconClock, cls: "bg-warn/15 text-warn" },
-    pago_recibido: { Ic: IconCheck, cls: "bg-accent/15 text-accent-ink" },
-    deuda: { Ic: IconCard, cls: "bg-neg/15 text-neg" },
-    por_terminar: { Ic: IconStar, cls: "bg-warn/15 text-warn" },
+    asistencia: { Ic: IconClock, cls: "bg-warn/12 text-warn-deep" },
+    pago_recibido: { Ic: IconCheck, cls: "bg-accent/12 text-accent-deep" },
+    deuda: { Ic: IconCard, cls: "bg-neg/12 text-neg-deep" },
+    por_terminar: { Ic: IconStar, cls: "bg-warn/12 text-warn-deep" },
   } as const;
   const { Ic, cls } = map[kind];
   return (
@@ -97,7 +97,7 @@ function Item({ n, trainerId, now }: { n: CoachNotification; trainerId: string; 
   const marked = n.kind === "asistencia" ? n.session.attendance : "sin_marcar";
 
   return (
-    <article className="rounded-[20px] border border-line bg-surface p-4">
+    <article className="rounded-[20px] border border-line/70 bg-surface p-4 shadow-card">
       <div className="flex gap-3">
         <Icon kind={n.kind} />
         <div className="min-w-0 flex-1">

@@ -6,13 +6,12 @@ import { BackHeader } from "@/components/BackHeader";
 import { Button } from "@/components/Button";
 import { Field, inputClass } from "@/components/Field";
 import { FilterChip } from "@/components/FilterChip";
-import { ProLock } from "@/components/Pro";
 import { errorMessage } from "@/components/run-action";
 import { showToast } from "@/components/toast";
 import { Skeleton, useTrainerId } from "@/components/useDemo";
-import { FREE_CLIENT_LIMIT, GOALS, type Goal, type PackageOffer, type PaymentMethod } from "@/lib/domain/types";
+import { GOALS, type Goal, type PackageOffer, type PaymentMethod } from "@/lib/domain/types";
 import { formatCRC } from "@/lib/format";
-import { countClients, createClient, isPro, listPackageOffers } from "@/lib/services";
+import { createClient, listPackageOffers } from "@/lib/services";
 
 export function offerLabel(o: PackageOffer): string {
   return `${o.sessions} sesiones · ${o.perWeek ? `${o.perWeek} por semana` : "a tu ritmo"} · ${o.weeks} semanas`;
@@ -33,9 +32,6 @@ function Form({ trainerId }: { trainerId: string }) {
   const [offerId, setOfferId] = useState<string>(offers[0]?.id ?? "");
   const [method, setMethod] = useState<PaymentMethod>("card");
   const [error, setError] = useState<string | null>(null);
-  const pro = isPro(trainerId);
-  const count = countClients(trainerId).todos;
-  const atLimit = !pro && count >= FREE_CLIENT_LIMIT;
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -53,16 +49,6 @@ function Form({ trainerId }: { trainerId: string }) {
     <>
       <BackHeader href="/t/clientes/" label="Clientes" />
       <h1 className="mt-1 font-display text-[30px] font-semibold leading-9">Nuevo cliente</h1>
-      {!pro && (
-        <p className="mt-1 text-sm text-muted">
-          {count} de {FREE_CLIENT_LIMIT} clientes en Free
-        </p>
-      )}
-      {atLimit && (
-        <ProLock feature="clientes_ilimitados" className="mt-3">
-          Llegaste al límite de Free.
-        </ProLock>
-      )}
       <form onSubmit={submit} className="mt-5 flex flex-col gap-4 pb-4">
         <Field label="Nombre">
           {(id) => <input id={id} className={inputClass} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" placeholder="Nombre y apellido" />}
@@ -89,7 +75,7 @@ function Form({ trainerId }: { trainerId: string }) {
                 aria-checked={offerId === o.id}
                 onClick={() => setOfferId(o.id)}
                 className={`flex min-h-14 items-center justify-between gap-3 rounded-2xl border-[1.5px] px-4 py-2 text-left ${
-                  offerId === o.id ? "border-accent bg-accent/15" : "border-line bg-surface"
+                  offerId === o.id ? "border-accent bg-accent/12" : "border-line bg-surface"
                 }`}
               >
                 <span className="text-sm font-semibold">{offerLabel(o)}</span>
@@ -110,7 +96,7 @@ function Form({ trainerId }: { trainerId: string }) {
             {error}
           </p>
         )}
-        <Button type="submit" full disabled={atLimit}>
+        <Button type="submit" full>
           Crear cliente
         </Button>
       </form>

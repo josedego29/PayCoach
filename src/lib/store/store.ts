@@ -1,4 +1,4 @@
-// Repositorio en memoria con respaldo en localStorage (clave flexivo-demo-v7).
+// Repositorio en memoria con respaldo en localStorage (clave flexivo-demo-v8).
 // Toda lectura de datos de un entrenador filtra por trainerId (simula RLS de Supabase).
 
 import {
@@ -23,6 +23,7 @@ import type {
   Payment,
   PaymentFees,
   Routine,
+  RoutineExerciseInput,
   Session,
 } from "@/lib/domain/types";
 import { MUSCLE_GROUPS } from "@/lib/domain/types";
@@ -64,10 +65,12 @@ function deserialize(raw: string): StoreState | null {
     if (parsed?.v !== STORAGE_VERSION || !p || typeof p !== "object") return null;
     const arrays = [
       p.offers, p.clients, p.packages, p.payments, p.sessions, p.sentMessages, p.customTemplates,
-      p.routines, p.favorites, p.customExercises, p.measurements, p.weightLogs, p.processedEvents,
+      p.routines, p.favorites, p.customExercises, p.measurements, p.weightLogs, p.reschedules, p.processedEvents,
     ];
     if (!arrays.every(Array.isArray)) return null;
     if (!isObject(p.trainer) || !isObject(p.settings) || !isObject(p.settings.branding)) return null;
+    if (!Array.isArray(p.settings.hiddenTemplateIds) || !Number.isInteger(p.settings.clientReschedulesPerMonth)) return null;
+    if (!isObject(p.membership) || !Array.isArray(p.membership.history)) return null;
     if (!isObject(p.suggestionPicks) || !isObject(p.exerciseVideos) || !isObject(p.cardIntents)) return null;
     if (!Number.isInteger(p.clockOffsetDays) || typeof p.activeClientId !== "string") return null;
     if (p.frozenTime !== null && typeof p.frozenTime !== "string") return null;
@@ -105,6 +108,11 @@ export function db(): StoreState {
 function notify(): void {
   version++;
   for (const l of [...listeners]) l();
+}
+
+/** Guarda sin avisar a suscriptores: para ajustes que se calculan al leer (cobros de membresía). */
+export function persist(): void {
+  save(db());
 }
 
 /** Llamar después de CADA mutación: guarda en localStorage, sube la versión y avisa a suscriptores. */
@@ -299,6 +307,11 @@ export function equipmentOptionsOf(trainerId: string): string[] {
   return [...set].sort((a, b) => a.localeCompare(b, "es"));
 }
 
+/** Copia del ejercicio con tipo de ejecución completo (datos sin `technique` = "serie"). */
+export function withTechnique(e: RoutineExerciseInput): RoutineExerciseInput {
+  return { ...e, technique: e.technique ?? "serie", group: e.group ?? null };
+}
+
 export function toRoutine(r: StoredRoutine): Routine {
   return {
     id: r.id,
@@ -310,7 +323,7 @@ export function toRoutine(r: StoredRoutine): Routine {
     exercises: r.exercises.map((e) => {
       const lib = resolveExercise(r.trainerId, e.exerciseId);
       return {
-        ...e,
+        ...withTechnique(e),
         name: lib?.nameEs ?? e.exerciseId,
         muscle: lib?.muscle ?? null,
         equipment: lib?.equipment ?? null,

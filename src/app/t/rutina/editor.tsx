@@ -7,28 +7,28 @@ import { Card } from "@/components/Card";
 import { ExerciseLibrary } from "@/components/ExerciseLibrary";
 import { ExerciseVideoField } from "@/components/ExerciseVideoField";
 import { Field, inputClass } from "@/components/Field";
+import { FilterChip } from "@/components/FilterChip";
 import { IconArrowLeft, IconCheck, IconPlus, IconStar, IconTrash } from "@/components/icons";
 import { errorMessage } from "@/components/run-action";
 import { FixedBar, MissingState } from "@/components/Section";
+import { GROUP_LETTERS, groupColor, groupRuns, isGrouped } from "@/components/technique";
 import { showToast } from "@/components/toast";
 import { Skeleton, useTrainerId } from "@/components/useDemo";
 import { WEEK_ORDER, WEEKDAY_SHORT } from "@/components/dates";
-import { FREE_FAVORITES_LIMIT, type RoutineInput, type Weekday } from "@/lib/domain/types";
+import { TECHNIQUES, type RoutineInput, type Technique, type Weekday } from "@/lib/domain/types";
 import {
   assignRoutine,
   createFavorite,
   getFavorite,
   getLibraryExercise,
   getRoutineInput,
-  isPro,
   isRoutineFavorite,
-  listFavorites,
   updateFavorite,
   updateRoutine,
 } from "@/lib/services";
 import Link from "next/link";
 
-type Row = { exerciseId: string; sets: string; reps: string; rest: string; note: string };
+type Row = { exerciseId: string; technique: Technique; group: string; sets: string; reps: string; rest: string; note: string };
 type Draft = { name: string; weekdays: Weekday[]; rows: Row[] };
 
 function toDraft(input: RoutineInput): Draft {
@@ -37,6 +37,8 @@ function toDraft(input: RoutineInput): Draft {
     weekdays: input.weekdays,
     rows: input.exercises.map((e) => ({
       exerciseId: e.exerciseId,
+      technique: e.technique ?? "serie",
+      group: e.group ?? "A",
       sets: String(e.sets),
       reps: e.reps,
       rest: e.restSec === null ? "" : String(e.restSec),
@@ -51,6 +53,8 @@ function toInput(d: Draft): RoutineInput {
     weekdays: d.weekdays,
     exercises: d.rows.map((r) => ({
       exerciseId: r.exerciseId,
+      technique: r.technique,
+      group: isGrouped(r.technique) ? r.group : null,
       sets: Number(r.sets),
       reps: r.reps.trim(),
       restSec: r.rest.trim() === "" ? null : Number(r.rest),
@@ -59,7 +63,7 @@ function toInput(d: Draft): RoutineInput {
   };
 }
 
-const newRow = (exerciseId: string): Row => ({ exerciseId, sets: "3", reps: "10", rest: "60", note: "" });
+const newRow = (exerciseId: string): Row => ({ exerciseId, technique: "serie", group: "A", sets: "3", reps: "10", rest: "60", note: "" });
 
 export function RoutineEditorPage() {
   const sp = useSearchParams();
@@ -131,6 +135,19 @@ function EditorForm({
   const toggleDay = (day: Weekday) =>
     setDraft((d) => ({ ...d, weekdays: d.weekdays.includes(day) ? d.weekdays.filter((x) => x !== day) : [...d.weekdays, day] }));
 
+  /** Al elegir un tipo agrupado: se une al de arriba si es del mismo tipo; si no, abre la siguiente letra libre. */
+  function setTechnique(i: number, technique: Technique) {
+    setDraft((d) => {
+      let group = d.rows[i].group;
+      if (isGrouped(technique)) {
+        const above = d.rows[i - 1];
+        const used = d.rows.filter((r, j) => j !== i && isGrouped(r.technique)).map((r) => r.group);
+        group = above && above.technique === technique ? above.group : (GROUP_LETTERS.find((l) => !used.includes(l)) ?? "H");
+      }
+      return { ...d, rows: d.rows.map((r, j) => (j === i ? { ...r, technique, group } : r)) };
+    });
+  }
+
   function save() {
     try {
       const input = toInput(draft);
@@ -145,6 +162,75 @@ function EditorForm({
     }
   }
 
+  const card = (r: Row, i: number) => {
+    const ex = getLibraryExercise(trainerId, r.exerciseId);
+    const name = ex?.nameEs ?? "ejercicio";
+    return (
+      <Card key={`${r.exerciseId}-${i}`} className="!rounded-3xl !p-4">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-base font-semibold leading-5">{ex?.nameEs ?? "Ejercicio"}</p>
+            {ex && (
+              <p className="text-[13px] text-accent-ink">
+                {ex.muscle} · {ex.equipment}
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            aria-label={`Quitar ${name}`}
+            onClick={() => setDraft((d) => ({ ...d, rows: d.rows.filter((_, j) => j !== i) }))}
+            className="-mr-2 -mt-2 flex h-11 w-11 shrink-0 items-center justify-center text-muted"
+          >
+            <IconTrash className="h-5 w-5" />
+          </button>
+        </div>
+
+        <div role="group" aria-label={`Tipo de ejecución de ${name}`} className="-mx-4 mt-2 flex gap-1.5 overflow-x-auto px-4 pb-1">
+          {(Object.keys(TECHNIQUES) as Technique[]).map((t) => (
+            <FilterChip key={t} label={TECHNIQUES[t].label} selected={r.technique === t} onClick={() => setTechnique(i, t)} />
+          ))}
+        </div>
+        <p className="mt-1 text-xs text-muted">{TECHNIQUES[r.technique].detail}</p>
+        {isGrouped(r.technique) && (
+          <div role="group" aria-label={`Grupo de ${name}`} className="mt-2 flex items-center gap-1">
+            <span className="mr-1 text-[13px] font-semibold text-muted">Grupo</span>
+            {GROUP_LETTERS.map((l) => (
+              <button
+                key={l}
+                type="button"
+                aria-pressed={r.group === l}
+                onClick={() => patchRow(i, { group: l })}
+                className={`h-11 min-w-0 flex-1 rounded-lg text-sm font-bold ${r.group === l ? "bg-accent text-on-accent" : "bg-bg text-ink"}`}
+              >
+                {l}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="mt-3 grid grid-cols-3 gap-2.5">
+          <Num label="Series" value={r.sets} onChange={(v) => patchRow(i, { sets: v })} mode="numeric" />
+          <Num label="Reps" value={r.reps} onChange={(v) => patchRow(i, { reps: v })} mode="text" />
+          <Num label="Descanso (s)" value={r.rest} onChange={(v) => patchRow(i, { rest: v })} mode="numeric" />
+        </div>
+        <div className="mt-2.5">
+          <Field label="Nota">
+            {(id) => <input id={id} className={`${inputClass} h-12 bg-bg text-[15px]`} value={r.note} onChange={(e) => patchRow(i, { note: e.target.value })} />}
+          </Field>
+        </div>
+        {ex && (
+          <details className="mt-1">
+            <summary className="flex h-11 cursor-pointer items-center text-[13px] font-semibold text-muted">Video del ejercicio</summary>
+            <div className="pb-1 pt-1">
+              <ExerciseVideoField trainerId={trainerId} exerciseId={ex.id} exerciseName={ex.nameEs} />
+            </div>
+          </details>
+        )}
+      </Card>
+    );
+  };
+
   const title = favoriteMode ? (isNew ? "Nuevo plan" : "Editar plan") : isNew ? "Nueva rutina" : "Editar rutina";
 
   return (
@@ -157,14 +243,7 @@ function EditorForm({
         <button
           type="button"
           disabled={favoriteMode}
-          onClick={() => {
-            // En Free, guardar un plan más allá del límite haría fallar todo el guardado.
-            if (!star && !isPro(trainerId) && listFavorites(trainerId).length >= FREE_FAVORITES_LIMIT) {
-              showToast(`En Free podés tener hasta ${FREE_FAVORITES_LIMIT} planes. Pasate a PRO para tener más.`, "info");
-              return;
-            }
-            setStar((s) => !s);
-          }}
+          onClick={() => setStar((x) => !x)}
           aria-pressed={star}
           aria-label={star ? "Es favorita" : "Marcar como favorita"}
           className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-line bg-surface"
@@ -210,47 +289,17 @@ function EditorForm({
         <p className="rounded-2xl border border-dashed border-line2 px-4 py-4 text-sm text-muted">Todavía no hay ejercicios. Tocá Agregar para abrir la biblioteca.</p>
       )}
       <div className="mt-2 flex flex-col gap-3">
-        {draft.rows.map((r, i) => {
-          const ex = getLibraryExercise(trainerId, r.exerciseId);
+        {groupRuns(draft.rows, (r) => r).map((run) => {
+          const cards = run.items.map((r, k) => card(r, run.start + k));
+          if (run.group === null) return cards;
+          const color = groupColor(run.group);
           return (
-            <Card key={`${r.exerciseId}-${i}`} className="!p-4">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="text-base font-semibold leading-5">{ex?.nameEs ?? "Ejercicio"}</p>
-                  {ex && (
-                    <p className="text-[13px] text-accent-ink">
-                      {ex.muscle} · {ex.equipment}
-                    </p>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  aria-label={`Quitar ${ex?.nameEs ?? "ejercicio"}`}
-                  onClick={() => setDraft((d) => ({ ...d, rows: d.rows.filter((_, j) => j !== i) }))}
-                  className="-mr-2 -mt-2 flex h-11 w-11 shrink-0 items-center justify-center text-muted"
-                >
-                  <IconTrash className="h-5 w-5" />
-                </button>
-              </div>
-              <div className="mt-1 grid grid-cols-3 gap-2.5">
-                <Num label="Series" value={r.sets} onChange={(v) => patchRow(i, { sets: v })} mode="numeric" />
-                <Num label="Reps" value={r.reps} onChange={(v) => patchRow(i, { reps: v })} mode="text" />
-                <Num label="Descanso (s)" value={r.rest} onChange={(v) => patchRow(i, { rest: v })} mode="numeric" />
-              </div>
-              <div className="mt-2.5">
-                <Field label="Nota">
-                  {(id) => <input id={id} className={`${inputClass} h-12 bg-bg text-[15px]`} value={r.note} onChange={(e) => patchRow(i, { note: e.target.value })} />}
-                </Field>
-              </div>
-              {ex && (
-                <details className="mt-2.5">
-                  <summary className="flex h-11 cursor-pointer items-center text-[13px] font-semibold text-muted">Video del ejercicio</summary>
-                  <div className="pb-1 pt-1">
-                    <ExerciseVideoField trainerId={trainerId} exerciseId={ex.id} exerciseName={ex.nameEs} />
-                  </div>
-                </details>
-              )}
-            </Card>
+            <section key={`g-${run.start}`} aria-label={`${TECHNIQUES[run.technique].label} ${run.group}`} className="border-l-4 pl-3" style={{ borderColor: color }}>
+              <p className="mb-1.5 font-display text-sm font-bold" style={{ color }}>
+                {TECHNIQUES[run.technique].label} {run.group}
+              </p>
+              <div className="flex flex-col gap-2">{cards}</div>
+            </section>
           );
         })}
       </div>

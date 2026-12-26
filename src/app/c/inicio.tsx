@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import type { AgendaEntry } from "@/lib/domain/types";
 import { formatCRC } from "@/lib/format";
@@ -31,6 +32,7 @@ import {
   perWeekLabel,
   plural,
   relDayLabel,
+  rescheduleBlock,
   startMs,
 } from "./dates";
 
@@ -71,7 +73,7 @@ function InicioBody({ home, now }: { home: ClientHome; now: Date }) {
         subtitle={branding.welcome ?? undefined}
       />
 
-      <Card href="/c/paquete/" className="flex items-center gap-2.5 p-3.5">
+      <Card href="/c/paquete/" className="flex items-center gap-2.5 p-3.5 shadow-[0_4px_14px_rgba(11,58,70,0.08)]">
         <IconCard className="h-6 w-6 shrink-0 text-accent-ink" />
         <span className="min-w-0 flex-1">
           <span className="block text-[15px] font-semibold leading-5">
@@ -91,7 +93,8 @@ function InicioBody({ home, now }: { home: ClientHome; now: Date }) {
         <IconChevron className="h-5 w-5 shrink-0 text-muted" />
       </Card>
 
-      <Card className="space-y-3 p-[18px]">
+      {/* Tarjeta de meta sobre el color "hero": dentro de ella se redefinen los tonos para fondo oscuro. */}
+      <div className="space-y-3 rounded-[20px] bg-hero p-[18px] text-hero-ink shadow-[0_10px_24px_rgba(11,58,70,0.18)] [--muted:#BFD8DD] [--track:rgba(255,255,255,0.2)]">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-sm text-muted">Tu meta</p>
@@ -100,9 +103,11 @@ function InicioBody({ home, now }: { home: ClientHome; now: Date }) {
               {pkg ? `Paquete de ${plural(pkg.sessions + pkg.extraSessions, "sesión", "sesiones")} · ${perWeekLabel(pkg.perWeek, true)}` : "Todavía no tenés un paquete"}
             </p>
           </div>
-          <MoodMascot kind={mood.kind} />
+          <span className="shrink-0 rounded-full bg-white/10 p-1.5">
+            <MoodMascot kind={mood.kind} />
+          </span>
         </div>
-        <p className="rounded-2xl rounded-tr-md bg-surface2 px-3.5 py-2.5 text-[15px] font-semibold leading-5">{mood.message}</p>
+        <p className="rounded-2xl rounded-tr-md bg-white/10 px-3.5 py-2.5 text-[15px] font-semibold leading-5">{mood.message}</p>
         {progress && (
           <>
             <Segments total={progress.total} filled={progress.attended} />
@@ -110,14 +115,14 @@ function InicioBody({ home, now }: { home: ClientHome; now: Date }) {
               <span className="font-display text-base font-semibold">
                 {progress.attended} de {plural(progress.total, "sesión", "sesiones")}
               </span>
-              <span className="inline-flex items-center gap-1 font-semibold text-warn">
+              <span className="inline-flex items-center gap-1 font-semibold text-[#F6C766]">
                 <IconStar className="h-4 w-4 fill-current" />
                 Racha de {progress.streak}
               </span>
             </div>
           </>
         )}
-      </Card>
+      </div>
 
       {latestMessage && (
         <Card tone="surface2" className="flex items-center gap-3 p-3.5">
@@ -151,7 +156,14 @@ function InicioBody({ home, now }: { home: ClientHome; now: Date }) {
           <ol className="relative">
             <span aria-hidden="true" className="absolute bottom-6 left-[71px] top-6 w-0.5 bg-line2" />
             {sessions.map((e) => (
-              <SessionRow key={e.session.id} entry={e} today={today} now={now} highlighted={e === next} />
+              <SessionRow
+                key={e.session.id}
+                entry={e}
+                today={today}
+                now={now}
+                highlighted={e === next}
+                blocked={rescheduleBlock(home.reschedule, coachFirst)}
+              />
             ))}
           </ol>
         ) : (
@@ -205,8 +217,24 @@ function countdown(entry: AgendaEntry, today: string, now: Date): string {
   return `empieza en ${text}`;
 }
 
-function SessionRow({ entry, today, now, highlighted }: { entry: AgendaEntry; today: string; now: Date; highlighted: boolean }) {
+function SessionRow({
+  entry,
+  today,
+  now,
+  highlighted,
+  blocked,
+}: {
+  entry: AgendaEntry;
+  today: string;
+  now: Date;
+  highlighted: boolean;
+  /** Motivo por el que ya no se puede reagendar; null = sí se puede. */
+  blocked: string | null;
+}) {
+  const [showReason, setShowReason] = useState(false);
   const { session } = entry;
+  const movable = session.attendance === "sin_marcar" && (entry.timing === "next" || entry.timing === "later");
+  const action = "-mb-2 mt-1 inline-flex min-h-11 items-center text-sm font-semibold !text-accent-ink"; // "!": la regla global de <a> hereda el color
   let state: React.ReactNode = null;
   if (entry.timing === "now") {
     state = <span className="font-semibold text-accent-ink">Ahora · termina {fmtTime(entry.end)}</span>;
@@ -242,7 +270,7 @@ function SessionRow({ entry, today, now, highlighted }: { entry: AgendaEntry; to
       <div
         className={`ml-2.5 min-w-0 flex-1 rounded-2xl border p-3.5 ${
           highlighted ? "border-[1.5px] border-accent bg-surface2" : "border-line bg-surface"
-        } ${past ? "opacity-85" : ""}`}
+        }`}
       >
         <p className={`font-display text-[17px] font-semibold leading-6 ${past ? "text-muted" : "text-ink"}`}>
           {entry.routineName ?? "Sesión"}
@@ -251,6 +279,23 @@ function SessionRow({ entry, today, now, highlighted }: { entry: AgendaEntry; to
           {session.focus} · {session.durationMin} min
         </p>
         {state && <p className="mt-2 text-[13px] leading-[18px]">{state}</p>}
+        {movable &&
+          (blocked === null ? (
+            <Link prefetch={false} href={`/c/agendar/?reagendar=${encodeURIComponent(session.id)}`} className={action}>
+              Reagendar
+            </Link>
+          ) : (
+            <>
+              <button type="button" aria-expanded={showReason} onClick={() => setShowReason(!showReason)} className={action}>
+                Reagendar
+              </button>
+              {showReason && (
+                <p role="status" className="anim-fade mt-2 text-[13px] leading-[18px] text-warn">
+                  {blocked}
+                </p>
+              )}
+            </>
+          ))}
       </div>
     </li>
   );

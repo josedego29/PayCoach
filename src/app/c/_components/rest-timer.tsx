@@ -101,7 +101,7 @@ export function RestPanel({ rest, name }: { rest: RestTimer; name: string }) {
   const paused = !done && timer.endAt === null;
   const seconds = Math.ceil(timer.leftMs / 1000);
   return (
-    <div role="group" aria-label={`Descanso de ${name}`} className="anim-fade mt-3 flex flex-col items-center gap-3 rounded-2xl bg-surface2 p-4">
+    <div role="group" aria-label={`Descanso de ${name}`} className="anim-fade mt-3 flex flex-col items-center gap-3 rounded-2xl bg-surface p-4">
       <div className="relative h-40 w-40">
         <svg viewBox="0 0 120 120" aria-hidden="true" className="h-full w-full -rotate-90">
           <circle cx="60" cy="60" r={R} fill="none" stroke="var(--track)" strokeWidth="9" />

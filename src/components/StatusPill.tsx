@@ -12,11 +12,11 @@ const LABEL: Record<PillKind, string> = {
 };
 
 const STYLE: Record<PillKind, string> = {
-  al_dia: "bg-accent/15 text-accent-ink",
-  pendiente: "bg-warn/15 text-warn",
-  vencido: "bg-neg/15 text-neg",
-  sinpe: "bg-warn/15 text-warn",
-  pagado: "bg-accent/15 text-accent-ink font-bold",
+  al_dia: "bg-accent/12 text-accent-deep",
+  pendiente: "bg-warn/12 text-warn-deep",
+  vencido: "bg-neg/12 text-neg-deep",
+  sinpe: "bg-warn/12 text-warn-deep",
+  pagado: "bg-accent/12 text-accent-deep font-bold",
 };
 
 /** Tipo de pastilla de un cliente: "sinpe" si tiene un SINPE por confirmar, si no su estado. */

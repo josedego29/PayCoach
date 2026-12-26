@@ -1,50 +1,34 @@
 @import "tailwindcss";
 
-/* Tokens de Flexivo (v6). Dos temas por atributo: data-theme="coach" | "cliente".
-   Mismos nombres en ambos; el coach es el tema por defecto. */
+/* Tokens de Flexivo (v8, claro). Dos temas por atributo: data-theme="coach" | "cliente".
+   Mismos nombres en ambos; solo cambia la tarjeta destacada (hero). */
 :root,
-[data-theme="coach"] {
-  --bg: #07151c;
-  --surface: #0e232c;
-  --surface-2: #0b2a33;
-  --nav: #07151c;
-  --line: #1b3a46;
-  --line-2: #2c5361;
-  --ink: #eaf6f7;
-  --muted: #8fb0b8;
+[data-theme="coach"],
+[data-theme="cliente"] {
+  --bg: #ffffff;
+  --surface: #f3f8f8;
+  --surface-2: #e7f1f2;
+  --nav: #ffffff;
+  --line: #dce8ea;
+  --line-2: #c2d8dc;
+  --ink: #07151c;
+  --muted: #4f6b73;
   --accent: #1cc9c6;
-  --accent-ink: #5be6e2;
+  --accent-ink: #0b7f7d;
   --on-accent: #032a2e;
-  --avatar: #12313b;
-  --warn: #f6c766;
-  --neg: #ff9a92;
-  --chart: #1fafad;
-  --track: rgba(234, 246, 247, 0.14);
-  color-scheme: dark;
+  --avatar: #def2f2;
+  --warn: #9a6a00;
+  --neg: #c2413b;
+  --chart: #0fa3a0;
+  --track: rgba(7, 21, 28, 0.11);
+  --hero: #07151c;
+  --hero-ink: #eaf6f7;
+  color-scheme: light;
 }
 
 [data-theme="cliente"] {
-  --bg: #0b3a46;
-  --surface: #10495a;
-  --surface-2: #0d4150;
-  --nav: #082c36;
-  --line: #1d6577;
-  --line-2: #2b7183;
-  --ink: #f2fbfb;
-  --muted: #a9cbd1;
-  --accent: #4fe0dc;
-  --accent-ink: #4fe0dc;
-  --on-accent: #032a2e;
-  --avatar: #13596b;
-  --warn: #f6c766;
-  --neg: #ff9a92;
-  --chart: #1fafad;
-  --track: rgba(242, 251, 251, 0.16);
-}
-
-/* El fondo del documento sigue al tema de la pantalla (overscroll, barra del sistema). */
-html:has(body > [data-theme="cliente"]) {
-  background: #0b3a46;
+  --hero: #0b3a46;
+  --hero-ink: #f2fbfb;
 }
 
 @theme inline {
@@ -64,6 +48,14 @@ html:has(body > [data-theme="cliente"]) {
   --color-neg: var(--neg);
   --color-chart: var(--chart);
   --color-track: var(--track);
+  --color-hero: var(--hero);
+  --color-hero-ink: var(--hero-ink);
+  /* Texto de acento/alerta sobre su propio fondo tenue (contraste AA). */
+  --color-accent-deep: color-mix(in srgb, var(--accent-ink) 80%, #07151c);
+  --color-warn-deep: color-mix(in srgb, var(--warn) 85%, #07151c);
+  --color-neg-deep: color-mix(in srgb, var(--neg) 85%, #07151c);
+  --shadow-card: 0 1px 2px rgba(7, 21, 28, 0.04), 0 6px 18px rgba(7, 21, 28, 0.06);
+  --shadow-float: 0 8px 22px rgba(7, 21, 28, 0.16);
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-display: var(--font-space-grotesk), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 }
@@ -79,13 +71,16 @@ body {
   overflow-x: clip;
 }
 
-a {
-  color: inherit;
-  text-decoration: none;
+/* En la capa base para que las clases de color y subrayado ganen en los enlaces. */
+@layer base {
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-ink);
   outline-offset: 2px;
 }
 
@@ -95,7 +90,7 @@ a {
 }
 
 dialog::backdrop {
-  background: rgba(2, 8, 16, 0.7);
+  background: rgba(7, 21, 28, 0.4);
 }
 
 @keyframes sheet-up {
@@ -161,5 +156,27 @@ dialog::backdrop {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* Portada: formas onduladas que se mueven muy despacio. */
+@media (prefers-reduced-motion: no-preference) {
+  .blob-a {
+    animation: blob-a 18s ease-in-out infinite alternate;
+  }
+  .blob-b {
+    animation: blob-b 23s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes blob-a {
+  to {
+    transform: translate(-10px, 8px) scale(1.04);
+  }
+}
+
+@keyframes blob-b {
+  to {
+    transform: translate(12px, -6px) scale(0.97);
   }
 }

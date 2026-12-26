@@ -28,13 +28,13 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
   }, []);
 
   return (
-    <div className="fixed inset-0 z-40 flex flex-col justify-end bg-[rgba(2,8,16,0.7)]" onClick={onClose}>
+    <div className="fixed inset-0 z-40 flex flex-col justify-end bg-[rgba(7,21,28,0.4)]" onClick={onClose}>
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         onClick={(e) => e.stopPropagation()}
-        className="anim-sheet mx-auto flex max-h-[92dvh] w-full max-w-md flex-col overflow-y-auto rounded-t-[28px] border-t border-line bg-bg px-5 pt-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] text-ink"
+        className="anim-sheet mx-auto flex max-h-[92dvh] w-full max-w-md flex-col overflow-y-auto rounded-t-[28px] border-t border-line bg-bg shadow-float px-5 pt-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] text-ink"
       >
         <div className="flex items-center justify-between gap-3">
           <h2 id={titleId} className="min-w-0 font-display text-xl font-semibold">
