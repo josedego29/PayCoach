@@ -659,3 +659,18 @@ viene para poder reagendar.
    asistir. Pendiente (opcional): avisarle al cliente que se le quitó.
 
 `STORAGE_VERSION` 10 (`flexivo-demo-v10`), `CACHE_VERSION` `v10`.
+
+## v11 — tiempo límite para reagendar (26 dic)
+
+- El coach define en Ajustes **"Límite para reagendar"**: Sin límite / 2 / 4 / 6 / 12 / 24 / 48
+  horas antes de la sesión. Por defecto **12 horas**. Texto de ayuda: "Pasado este tiempo, tus
+  clientes no pueden mover la sesión desde la app."
+- Cliente: en cada sesión de "Tus sesiones" que todavía se puede mover, el botón "Reagendar"
+  muestra debajo "Podés moverla hasta el jue 24, 6:00 p. m.". Pasado el límite, el botón no
+  lleva a elegir horario: muestra el motivo ("Ya no podés reagendar esta sesión: Andrés pide
+  hacerlo con al menos 12 horas de anticipación.") y un botón **"Escribirle a Andrés"** que abre
+  WhatsApp (wa.me) con un mensaje armado ("Hola Andrés, tengo un imprevisto con mi sesión del
+  jue 24 a las 6:00 a. m."). En la demo el enlace se abre igual (no se envía nada solo).
+- El límite no gasta cupo de reagendados. El coach puede mover sesiones sin límite.
+- Si la sesión cuenta como falta o no lo decide el coach al marcar asistencia (no cambia).
+- Semilla: límite 12 h. `STORAGE_VERSION` 11, `CACHE_VERSION` `v11`.

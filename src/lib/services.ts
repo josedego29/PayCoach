@@ -2271,3 +2271,27 @@ export function removeRecurringSlot(trainerId: string, recurringSlotId: string):
 export function getMyRecurringSlots(accessToken: string): RecurringSlot[] {
   return recurringOf(requireClientByToken(accessToken).id);
 }
+
+// =====================================================================================
+// v11: tiempo límite para reagendar. Contrato fijado por el agente de decisiones.
+// rescheduleMySession falla si faltan menos de rescheduleCutoffHours para el inicio:
+// "Ya no podés reagendar esta sesión: Andrés pide hacerlo con al menos 12 horas de anticipación.
+//  Escribile si tenés un imprevisto." (con 0 solo falla si ya empezó). No gasta cupo.
+// El coach (rescheduleSession) no tiene este límite.
+// =====================================================================================
+
+/** Coach: fija el límite (uno de RESCHEDULE_CUTOFF_OPTIONS). */
+export function setRescheduleCutoffHours(trainerId: string, hours: number): TrainerSettings {
+  void trainerId; void hours; throw new Error("Pendiente (v11).");
+}
+/**
+ * Cliente: si puede reagendar esa sesión ahora y, si no, por qué (mismo texto del error), y hasta
+ * cuándo podía (ISO date-time del cierre). Considera el límite de horas, el cupo mensual, que sea
+ * suya, futura y sin marcar.
+ */
+export function canRescheduleMySession(
+  accessToken: string,
+  sessionId: string,
+): { ok: true; closesAt: string } | { ok: false; reason: string; coachWhatsappUrl: string | null } {
+  void accessToken; void sessionId; throw new Error("Pendiente (v11).");
+}

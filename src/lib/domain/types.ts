@@ -55,6 +55,11 @@ export interface TrainerSettings {
   branding: Branding;
   /** v8: cuántas sesiones puede reagendar cada cliente por mes calendario (0–10; por defecto 2). */
   clientReschedulesPerMonth: number;
+  /**
+   * v11: horas antes del inicio de la sesión en que el cliente ya no puede reagendarla desde la
+   * app. Valores permitidos: RESCHEDULE_CUTOFF_OPTIONS. Por defecto 12.
+   */
+  rescheduleCutoffHours: number;
   /** v8: banco de mensajes: ids de plantillas que el coach quitó de la rotación de "Otro mensaje". */
   hiddenTemplateIds: string[];
   /** Horario fijo de espacios libres para que los clientes agenden. Diseño: 06:00, 07:30, 09:00, 10:30, 16:00, 17:30. */
@@ -643,6 +648,8 @@ export interface RescheduleAllowance {
   remaining: number;
   /** Primer día del mes siguiente (cuando se renueva el cupo). */
   resetsOn: ISODate;
+  /** v11: horas antes del inicio en que se cierra el reagendado (0 = hasta que empiece). */
+  cutoffHours: number;
 }
 
 /** Progreso de un cliente en un ejercicio (lo que registró), para gráficos del coach. */
@@ -681,3 +688,9 @@ export interface RecurringSlot {
   /** Debe ser uno de los freeSlotTimes del coach. */
   start: HHMM;
 }
+
+// ---------- v11: tiempo límite para reagendar ----------
+
+/** Opciones del límite para reagendar, en horas (0 = sin límite, hasta que empiece). */
+export const RESCHEDULE_CUTOFF_OPTIONS = [0, 2, 4, 6, 12, 24, 48] as const;
+export const RESCHEDULE_CUTOFF_DEFAULT = 12;
