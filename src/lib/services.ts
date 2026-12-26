@@ -1,4 +1,4 @@
-// Fachada de servicios de Flexivo (v9): lo ÚNICO que la UI importa de src/lib (junto con
+// Fachada de servicios de Flexivo (v10): lo ÚNICO que la UI importa de src/lib (junto con
 // domain/types y format). Contrato fijado por el agente de decisiones: el backend implementa
 // los cuerpos, la UI programa contra estas firmas. No cambiar firmas sin acordarlo.
 //
@@ -11,7 +11,7 @@
 
 import {
   ACCENT_PRESETS,
-  MEMBERSHIP_PRICE_CRC_EXAMPLE,
+  MEMBERSHIP_PRICE_USD,
   MUSCLE_GROUPS,
   TECHNIQUES,
   type AgendaEntry,
@@ -110,6 +110,7 @@ import type { ChargeInput } from "@/lib/payments/types";
 import { processWebhookEvent } from "@/lib/payments/webhook";
 import { parseYouTubeId } from "@/lib/format";
 import {
+  addStoredSession,
   allExercises,
   blockedDayOn,
   clientByToken,
@@ -142,7 +143,7 @@ import {
   withTechnique,
 } from "@/lib/store/store";
 import { DEMO_TRAINER_ID } from "@/lib/store/seed";
-import type { StoredMembership, StoredRoutine } from "@/lib/store/state";
+import type { StoredMembership, StoredRoutine, StoredSession } from "@/lib/store/state";
 import { normalizeText } from "@/lib/exercises/library";
 
 function fail(message: string): never {
@@ -387,14 +388,18 @@ function agendaEntries(sessions: Session[], timingPool: Session[] = sessions): A
   const at = nowDate();
   const timings = timingsFor(timingPool, at);
   const names = new Map(db().clients.map((c) => [c.id, c.name]));
-  return sessions.map((session) => ({
-    session: { ...session },
-    clientName: names.get(session.clientId) ?? "",
-    routineName: routineName(session.routineId),
-    end: sessionEnd(session.start, session.durationMin),
-    timing: timings.get(session.id) ?? "later",
-    needsAttendance: session.attendance === "sin_marcar" && hasStarted(session, at),
-  }));
+  return sessions.map((stored) => {
+    const { fromRecurring, ...session } = stored as StoredSession;
+    return {
+      session,
+      clientName: names.get(session.clientId) ?? "",
+      routineName: routineName(session.routineId),
+      end: sessionEnd(session.start, session.durationMin),
+      timing: timings.get(session.id) ?? "later",
+      needsAttendance: session.attendance === "sin_marcar" && hasStarted(session, at),
+      ...(fromRecurring ? { recurring: true } : {}),
+    };
+  });
 }
 
 const bySessionTime = (a: Session, b: Session) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start);
@@ -823,6 +828,22 @@ export function listNotifications(trainerId: string): CoachNotification[] {
     });
   }
 
+  // Faltas seguidas al horario fijo.
+  for (const client of clientsOf(trainerId)) {
+    const { misses, latest } = missStreak(client.id);
+    if (misses < MISSES_TO_SUGGEST || !latest) continue;
+    const when = recurringOf(client.id).map((r) => `${weekdayShort(r.weekday)} ${formatTime12(r.start)}`);
+    out.push({
+      kind: "horario_fijo",
+      id: `fijo:${client.id}:${sessionKey(latest)}`,
+      at: new Date(Math.min(sessionWindow(latest).end.getTime(), nowMs)).toISOString(),
+      clientId: client.id,
+      clientName: client.name,
+      misses,
+      detail: `${firstName(client.name)} faltó ${misses} veces seguidas a su horario fijo (${joinList(when)}). ¿Le quitás el horario fijo para que busque su espacio?`,
+    });
+  }
+
   // Deudas y paquetes por terminar.
   const t = todayCR();
   for (const client of clientsOf(trainerId)) {
@@ -1196,7 +1217,23 @@ export function toggleMessageLike(accessToken: string, messageId: string): void 
   commit();
 }
 
-function freeSlotsFor(trainerId: string, from: ISODate, days: number): FreeSlot[] {
+/** Horario fijo que se cruza con ese día de la semana y hora, filtrado por quién lo tiene. */
+function recurringAt(trainerId: string, weekday: Weekday, start: HHMM, matches: (r: RecurringSlot) => boolean): RecurringSlot | undefined {
+  const durationMin = db().settings.sessionMinutes;
+  return db().recurringSlots.find(
+    (r) => r.trainerId === trainerId && r.weekday === weekday && matches(r) && overlaps({ start: r.start, durationMin }, { start, durationMin }),
+  );
+}
+
+/** Para el cliente: falla si ese espacio es el horario fijo de otro. */
+function assertNotReservedForOthers(client: Client, date: ISODate, start: HHMM): void {
+  if (recurringAt(client.trainerId, weekdayOf(date), start, (r) => r.clientId !== client.id)) {
+    fail("Ese horario está reservado para otro cliente.");
+  }
+}
+
+/** Espacios libres que se le ofrecen a `clientId`: sin los fijos de otros y con los suyos marcados. */
+function freeSlotsFor(trainerId: string, from: ISODate, days: number, clientId: string): FreeSlot[] {
   const settings = db().settings;
   const nowMs = nowDate().getTime();
   const taken = sessionsOf(trainerId);
@@ -1209,7 +1246,10 @@ function freeSlotsFor(trainerId: string, from: ISODate, days: number): FreeSlot[
       const slot = { start, durationMin: settings.sessionMinutes };
       if (crInstant(date, start).getTime() <= nowMs) continue;
       if (taken.some((x) => x.date === date && overlaps(x, slot))) continue;
-      out.push({ date, start, durationMin: settings.sessionMinutes });
+      const weekday = weekdayOf(date);
+      if (recurringAt(trainerId, weekday, start, (r) => r.clientId !== clientId)) continue;
+      const mine = db().recurringSlots.some((r) => r.clientId === clientId && r.weekday === weekday && r.start === start);
+      out.push({ date, start, durationMin: settings.sessionMinutes, ...(mine ? { reservedForYou: true } : {}) });
     }
   }
   return out;
@@ -1228,28 +1268,8 @@ export function listFreeSlots(accessToken: string, from: ISODate, days: number):
   const client = requireClientByToken(accessToken);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from)) fail("La fecha no es válida.");
   if (!Number.isInteger(days) || days < 1 || days > 90) fail("Los días a mostrar deben ser de 1 a 90.");
-  return freeSlotsFor(client.trainerId, from, days);
+  return freeSlotsFor(client.trainerId, from, days, client.id);
 }
-/** Crea (sin guardar) la sesión nueva, con la rutina del día si tiene una. */
-function newSession(client: Client, pkg: ClientPackage, date: ISODate, start: HHMM, durationMin: number): Session {
-  const routine = db().routines.find((r) => r.clientId === client.id && r.weekdays.includes(weekdayOf(date))) ?? null;
-  const session: Session = {
-    id: newId("ses"),
-    trainerId: client.trainerId,
-    clientId: client.id,
-    packageId: pkg.id,
-    date,
-    start,
-    durationMin,
-    routineId: routine?.id ?? null,
-    focus: routine?.name ?? "Entrenamiento",
-    attendance: "sin_marcar",
-    deducted: false,
-  };
-  db().sessions.push(session);
-  return session;
-}
-
 /** Agenda una sesión. Error si no le quedan sesiones por agendar, si el espacio no está libre o ya pasó, o si el paquete no está pagado. */
 export function bookSession(accessToken: string, date: ISODate, start: HHMM): AgendaEntry {
   const client = requireClientByToken(accessToken);
@@ -1261,9 +1281,10 @@ export function bookSession(accessToken: string, date: ISODate, start: HHMM): Ag
   if (progress.toBook <= 0) fail("Ya agendaste todas las sesiones de tu paquete.");
   if (crInstant(date, start).getTime() <= nowDate().getTime()) fail("Ese horario ya pasó. Elegí otro.");
   assertNotBlockedForClient(client.trainerId, date);
-  const free = freeSlotsFor(client.trainerId, date, 1).find((slot) => slot.start === start);
+  assertNotReservedForOthers(client, date, start);
+  const free = freeSlotsFor(client.trainerId, date, 1, client.id).find((slot) => slot.start === start);
   if (!free) fail("Ese espacio ya no está disponible. Elegí otro.");
-  const session = newSession(client, pkg, date, start, free.durationMin);
+  const session = addStoredSession(client, pkg, date, start, free.durationMin);
   commit();
   const mine = db().sessions.filter((x) => x.clientId === client.id);
   return agendaEntries([session], mine)[0];
@@ -1601,6 +1622,21 @@ function assertCoachSlot(trainerId: string, date: ISODate, start: HHMM, duration
   }
 }
 
+/**
+ * Antes de cancelar o mover una sesión: su fecha no se vuelve a agendar sola. La sesión deja
+ * de ser automática (quitar el horario fijo ya no la borra).
+ */
+function releaseFromRecurring(session: StoredSession): void {
+  const s = db();
+  const weekday = weekdayOf(session.date);
+  const slotIds = s.recurringSlots
+    .filter((r) => r.clientId === session.clientId && r.weekday === weekday && r.start === session.start)
+    .map((r) => r.id);
+  if (session.fromRecurring) slotIds.push(session.fromRecurring);
+  for (const slotId of new Set(slotIds)) s.recurringSkips.push({ slotId, date: session.date });
+  delete session.fromRecurring;
+}
+
 function unmarkedSession(trainerId: string, sessionId: string): Session {
   requireTrainer(trainerId);
   const session = sessionOf(trainerId, sessionId) ?? fail("Sesión no encontrada.");
@@ -1620,6 +1656,7 @@ export function rescheduleSession(trainerId: string, sessionId: string, date: IS
   const pkg = db().packages.find((p) => p.id === session.packageId);
   // No se puede correr más allá del vencimiento (una que ya estaba después puede adelantarse).
   if (pkg && date > pkg.expiresOn && date > session.date) fail("Esa fecha es después del vencimiento de su paquete.");
+  if (date !== session.date || start !== session.start) releaseFromRecurring(session);
   session.date = date;
   session.start = start;
   commit();
@@ -1628,6 +1665,7 @@ export function rescheduleSession(trainerId: string, sessionId: string, date: IS
 /** Cancelar una sesión sin marcar (no descuenta: el cliente vuelve a tenerla por agendar). */
 export function cancelSession(trainerId: string, sessionId: string): void {
   const session = unmarkedSession(trainerId, sessionId);
+  releaseFromRecurring(session);
   const s = db();
   s.sessions = s.sessions.filter((x) => x.id !== session.id);
   commit();
@@ -1643,7 +1681,7 @@ export function addSessionForClient(trainerId: string, clientId: string, date: I
   const { sessionMinutes } = db().settings;
   assertCoachSlot(trainerId, date, start, sessionMinutes, null);
   if (date > pkg.expiresOn) fail("Esa fecha es después del vencimiento de su paquete.");
-  const session = newSession(client, pkg, date, start, sessionMinutes);
+  const session = addStoredSession(client, pkg, date, start, sessionMinutes);
   commit();
   return coachEntry(trainerId, session);
 }
@@ -1709,7 +1747,7 @@ function settledMembership(trainerId: string): StoredMembership {
   let changed = false;
   while (!m.lapsed && t >= addMonths(m.anchor, m.periods)) {
     if (m.cardLast4 && !m.cancelAtPeriodEnd) {
-      m.history.unshift({ date: addMonths(m.anchor, m.periods), amountCRC: MEMBERSHIP_PRICE_CRC_EXAMPLE, status: "pagado" });
+      m.history.unshift({ date: addMonths(m.anchor, m.periods), amountUSD: MEMBERSHIP_PRICE_USD, status: "pagado" });
       m.periods += 1;
     } else {
       m.lapsed = true;
@@ -1730,7 +1768,7 @@ function membershipView(m: StoredMembership): Membership {
     trialStartedOn: m.trialStartedOn,
     trialEndsOn: m.trialEndsOn,
     trialDaysLeft: status === "prueba" ? diffDays(m.trialEndsOn, t) : 0,
-    priceCRC: MEMBERSHIP_PRICE_CRC_EXAMPLE,
+    priceUSD: MEMBERSHIP_PRICE_USD,
     cardLast4: m.cardLast4,
     nextChargeOn: willCharge ? end : null,
     cancelAtPeriodEnd: m.cancelAtPeriodEnd,
@@ -1762,7 +1800,7 @@ export function payMembershipNow(trainerId: string): Membership {
   m.periods = 1;
   m.lapsed = false;
   m.cancelAtPeriodEnd = false;
-  m.history.unshift({ date: t, amountCRC: MEMBERSHIP_PRICE_CRC_EXAMPLE, status: "pagado" });
+  m.history.unshift({ date: t, amountUSD: MEMBERSHIP_PRICE_USD, status: "pagado" });
   commit();
   return membershipView(m);
 }
@@ -1903,11 +1941,13 @@ export function rescheduleMySession(accessToken: string, sessionId: string, date
   const pkg = db().packages.find((p) => p.id === session.packageId);
   if (pkg && date > pkg.expiresOn) fail("Esa fecha es después del vencimiento de tu paquete.");
   assertNotBlockedForClient(client.trainerId, date);
-  const free = freeSlotsFor(client.trainerId, date, 1).some((slot) => slot.start === start);
+  assertNotReservedForOthers(client, date, start);
+  const free = freeSlotsFor(client.trainerId, date, 1, client.id).some((slot) => slot.start === start);
   const clash = sessionsOf(client.trainerId).some(
     (x) => x.id !== session.id && x.date === date && overlaps(x, { start, durationMin: session.durationMin }),
   );
   if (!free || clash) fail("Ese espacio ya no está disponible. Elegí otro.");
+  if (date !== session.date || start !== session.start) releaseFromRecurring(session);
   session.date = date;
   session.start = start;
   db().reschedules.push({ id: newId("rea"), clientId: client.id, sessionId: session.id, date: todayCR() });
@@ -2115,30 +2155,119 @@ export function listBlockedDaysForClient(accessToken: string, from: ISODate, day
 // =====================================================================================
 // v10: horarios fijos. Contrato fijado por el agente de decisiones.
 // Reglas: listFreeSlots NO ofrece a otros clientes los espacios reservados como horario fijo
-// de alguien (día de la semana + hora). Al dueño se le ofrecen con reservedForYou: true (si
+// de alguien (día de la semana + hora) y agenda solas sus sesiones (materializeRecurring). Al dueño se le ofrecen con reservedForYou: true (si
 // están libres). bookSession/rescheduleMySession de otro cliente en ese espacio fallan con
 // "Ese horario está reservado para otro cliente.". El coach SÍ puede mover/agregar ahí.
 // =====================================================================================
 
 export interface RecurringSlotView extends RecurringSlot { clientName: string }
 
+/** Tope de horarios fijos para paquetes "a tu ritmo" (o sin paquete). */
+const MAX_RECURRING_OPEN_PACKAGE = 3;
+
+/** Lunes primero, domingo al final; dentro del día, por hora. */
+const byWeekdayTime = (a: RecurringSlot, b: RecurringSlot) =>
+  ((a.weekday + 6) % 7) - ((b.weekday + 6) % 7) || a.start.localeCompare(b.start);
+
+const recurringOf = (clientId: string): RecurringSlot[] =>
+  db()
+    .recurringSlots.filter((r) => r.clientId === clientId)
+    .map((r) => ({ ...r }))
+    .sort(byWeekdayTime);
+
 /** Horarios fijos del coach, por día de la semana y hora. */
-export function listRecurringSlots(trainerId: string): RecurringSlotView[] { void trainerId; throw new Error("Pendiente (v10)."); }
+export function listRecurringSlots(trainerId: string): RecurringSlotView[] {
+  if (!owns(trainerId)) return [];
+  const names = new Map(clientsOf(trainerId).map((c) => [c.id, c.name]));
+  return db()
+    .recurringSlots.filter((r) => r.trainerId === trainerId)
+    .map((r) => ({ ...r, clientName: names.get(r.clientId) ?? "" }))
+    .sort((a, b) => byWeekdayTime(a, b) || a.clientName.localeCompare(b.clientName, "es"));
+}
 /** Horarios fijos de un cliente. */
 export function listClientRecurringSlots(trainerId: string, clientId: string): RecurringSlot[] {
-  void trainerId; void clientId; throw new Error("Pendiente (v10).");
+  return clientOf(trainerId, clientId) ? recurringOf(clientId) : [];
 }
 /**
- * Reserva un horario fijo. Error si la hora no es de freeSlotTimes, si el día no está en workDays,
- * si ya está reservado para otro cliente ("Ese horario ya es fijo de Daniel.") o si el cliente
- * ya tiene ese mismo horario. Máximo tantos horarios por cliente como su paquete tenga por semana
- * (sin límite si es "a tu ritmo" → máx. 3).
+ * Reserva un horario fijo (y agenda solas sus sesiones). Error si la hora no es de freeSlotTimes,
+ * si el día no está en workDays, si ya está reservado para otro cliente ("Ese horario ya es fijo
+ * de Daniel.") o si el cliente ya tiene ese mismo horario. Máximo tantos horarios por cliente
+ * como su paquete tenga por semana (si es "a tu ritmo" o no tiene paquete → 3).
  */
 export function addRecurringSlot(trainerId: string, clientId: string, weekday: Weekday, start: HHMM): RecurringSlot {
-  void trainerId; void clientId; void weekday; void start; throw new Error("Pendiente (v10).");
+  const client = requireClient(trainerId, clientId);
+  const { workDays, freeSlotTimes } = db().settings;
+  if (!workDays.includes(weekday)) fail("Ese día no atendés. Elegí uno de tus días de trabajo.");
+  if (!freeSlotTimes.includes(start)) fail("Elegí una de las horas de tus espacios.");
+  const name = firstName(client.name);
+  if (recurringAt(trainerId, weekday, start, (r) => r.clientId === client.id)) fail(`${name} ya tiene ese horario.`);
+  const other = recurringAt(trainerId, weekday, start, (r) => r.clientId !== client.id);
+  if (other) fail(`Ese horario ya es fijo de ${firstName(clientOf(trainerId, other.clientId)?.name ?? "otro cliente")}.`);
+  const max = currentPackage(client.id)?.perWeek ?? MAX_RECURRING_OPEN_PACKAGE;
+  if (recurringOf(client.id).length >= max) {
+    fail(`${name} puede tener hasta ${max} ${max === 1 ? "horario fijo" : "horarios fijos"} por semana. Quitá uno para cambiarlo.`);
+  }
+  const slot: RecurringSlot = { id: newId("fix"), trainerId, clientId: client.id, weekday, start };
+  db().recurringSlots.push(slot);
+  commit();
+  return { ...slot };
 }
+// ---------- v10: faltas seguidas al horario fijo ----------
+
+/** Faltas seguidas a partir de las que se le sugiere al coach quitar el horario fijo. */
+const MISSES_TO_SUGGEST = 2;
+
+const sessionKey = (s: Pick<Session, "date" | "start">) => `${s.date} ${s.start}`;
+
+/** Sesiones ya marcadas del horario fijo actual del cliente, la más nueva primero. */
+function fixedHistory(clientId: string): StoredSession[] {
+  const slots = recurringOf(clientId);
+  return db()
+    .sessions.filter(
+      (x) =>
+        x.clientId === clientId &&
+        x.attendance !== "sin_marcar" &&
+        slots.some((r) => r.id === x.fromRecurring || (r.weekday === weekdayOf(x.date) && r.start === x.start)),
+    )
+    .sort((a, b) => bySessionTime(b, a));
+}
+
+/** Faltas seguidas más recientes desde el último "Mantener horario". */
+function missStreak(clientId: string): { misses: number; latest: StoredSession | null } {
+  const history = fixedHistory(clientId);
+  const since = db().recurringDismissed[clientId] ?? "";
+  let misses = 0;
+  while (misses < history.length && history[misses].attendance === "no_asistio" && sessionKey(history[misses]) > since) misses++;
+  return { misses, latest: history[0] ?? null };
+}
+
+/** "Mantener horario": la sugerencia vuelve solo si falta otras 2 veces seguidas. */
+export function dismissRecurringSuggestion(trainerId: string, clientId: string): void {
+  const client = requireClient(trainerId, clientId);
+  const { latest } = missStreak(client.id);
+  if (!latest) return;
+  db().recurringDismissed[client.id] = sessionKey(latest);
+  commit();
+}
+
+/** Quita el horario fijo y cancela las sesiones futuras sin marcar que agendó solo. */
 export function removeRecurringSlot(trainerId: string, recurringSlotId: string): void {
-  void trainerId; void recurringSlotId; throw new Error("Pendiente (v10).");
+  requireTrainer(trainerId);
+  const s = db();
+  if (!s.recurringSlots.some((r) => r.id === recurringSlotId && r.trainerId === trainerId)) fail("Ese horario fijo ya no existe.");
+  const at = nowDate();
+  const { clientId } = s.recurringSlots.find((r) => r.id === recurringSlotId)!;
+  // Sin más horarios fijos, las faltas anteriores no cuentan si después se le reserva otro.
+  const { latest } = missStreak(clientId);
+  if (latest && recurringOf(clientId).length === 1) s.recurringDismissed[clientId] = sessionKey(latest);
+  s.sessions = s.sessions.filter(
+    (x) => !(x.fromRecurring === recurringSlotId && x.attendance === "sin_marcar" && !hasStarted(x, at)),
+  );
+  s.recurringSlots = s.recurringSlots.filter((r) => r.id !== recurringSlotId);
+  s.recurringSkips = s.recurringSkips.filter((k) => k.slotId !== recurringSlotId);
+  commit();
 }
 /** Horarios fijos del cliente (para mostrarle "Tu horario fijo: Lun y Vie · 6:00 a. m."). */
-export function getMyRecurringSlots(accessToken: string): RecurringSlot[] { void accessToken; throw new Error("Pendiente (v10)."); }
+export function getMyRecurringSlots(accessToken: string): RecurringSlot[] {
+  return recurringOf(requireClientByToken(accessToken).id);
+}

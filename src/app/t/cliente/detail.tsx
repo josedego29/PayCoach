@@ -8,6 +8,7 @@ import { Card } from "@/components/Card";
 import { CopyButton } from "@/components/CopyButton";
 import { IconCheck, IconPlus, IconRuler, IconStar } from "@/components/icons";
 import { ClientMeasures } from "./measures";
+import { ClientRecurring } from "./recurring";
 import { ListRow } from "@/components/ListRow";
 import { CoachRoutine } from "@/components/routine/coach";
 import { tryAction } from "@/components/run-action";
@@ -150,6 +151,8 @@ function Detail({ trainerId, summary }: { trainerId: string; summary: ClientSumm
           </Button>
         </div>
       </Card>
+
+      <ClientRecurring trainerId={trainerId} clientId={client.id} />
 
       <SectionHeader
         title="Rutinas"

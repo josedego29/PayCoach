@@ -5,7 +5,7 @@ import { useState, type FormEvent } from "react";
 import { AgendaRow } from "@/components/AgendaRow";
 import { BlockDaysSheet, blockedLabel } from "@/components/BlockDaysSheet";
 import { Button } from "@/components/Button";
-import { addDaysISO, longDay, mondayOf, time12, WEEKDAY_SHORT, weekdayOfDate } from "@/components/dates";
+import { addDaysISO, firstName, longDay, mondayOf, time12, time12Parts, WEEKDAY_SHORT, weekdayOfDate } from "@/components/dates";
 import { Field, inputClass } from "@/components/Field";
 import { IconChevron, IconLock, IconPlus } from "@/components/icons";
 import { tryAction } from "@/components/run-action";
@@ -14,7 +14,18 @@ import { ScreenTitle } from "@/components/ScreenTitle";
 import { Sheet } from "@/components/Sheet";
 import { Skeleton, useNow, useTrainerId } from "@/components/useDemo";
 import type { AgendaEntry, HHMM, ISODate } from "@/lib/domain/types";
-import { addSessionForClient, cancelSession, listAgenda, listBlockedDays, listClients, rescheduleSession, today, unblockDay } from "@/lib/services";
+import {
+  addSessionForClient,
+  cancelSession,
+  getTrainerSettings,
+  listAgenda,
+  listBlockedDays,
+  listClients,
+  listRecurringSlots,
+  rescheduleSession,
+  today,
+  unblockDay,
+} from "@/lib/services";
 
 /** 05:00 a 21:00 cada 15 minutos. */
 const TIMES: HHMM[] = Array.from({ length: 65 }, (_, i) => {
@@ -43,6 +54,17 @@ function Body({ trainerId, nowMs }: { trainerId: string; nowMs: number }) {
   const list = week.filter((e) => e.session.date === selected);
   const blocked = new Map(listBlockedDays(trainerId, monday).map((b) => [b.date, b]));
   const selectedBlock = blocked.get(selected);
+  // Horarios fijos de ese día que se quedaron sin sesión (p. ej. sin paquete).
+  const { workDays } = getTrainerSettings(trainerId);
+  const weekday = weekdayOfDate(selected);
+  const emptyFixed =
+    selected >= todayDate && !selectedBlock && workDays.includes(weekday)
+      ? listRecurringSlots(trainerId).filter((r) => r.weekday === weekday && !list.some((e) => e.session.start <= r.start && r.start < e.end))
+      : [];
+  const rows = [
+    ...list.map((entry) => ({ start: entry.session.start, entry, fixed: null })),
+    ...emptyFixed.map((fixed) => ({ start: fixed.start, entry: null, fixed })),
+  ].sort((a, b) => a.start.localeCompare(b.start));
   const close = () => setOpen(null);
 
   const arrow = "flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-line bg-surface";
@@ -113,21 +135,24 @@ function Body({ trainerId, nowMs }: { trainerId: string; nowMs: number }) {
           </Button>
         </div>
       )}
-      {list.length === 0 ? (
-        <EmptyNote>No tenés sesiones este día.</EmptyNote>
-      ) : (
+      {list.length === 0 && <EmptyNote>No tenés sesiones este día.</EmptyNote>}
+      {rows.length > 0 && (
         <ol>
-          {list.map((e, i) => (
-            <AgendaRow
-              key={e.session.id}
-              entry={e}
-              trainerId={trainerId}
-              nowMs={nowMs}
-              last={i === list.length - 1}
-              onMove={() => setOpen({ kind: "move", entry: e })}
-              onCancel={() => setOpen({ kind: "cancel", entry: e })}
-            />
-          ))}
+          {rows.map(({ entry: e, fixed }, i) =>
+            e ? (
+              <AgendaRow
+                key={e.session.id}
+                entry={e}
+                trainerId={trainerId}
+                nowMs={nowMs}
+                last={i === rows.length - 1}
+                onMove={() => setOpen({ kind: "move", entry: e })}
+                onCancel={() => setOpen({ kind: "cancel", entry: e })}
+              />
+            ) : (
+              <FixedRow key={fixed.id} start={fixed.start} name={firstName(fixed.clientName)} />
+            ),
+          )}
         </ol>
       )}
 
@@ -168,6 +193,23 @@ function Body({ trainerId, nowMs }: { trainerId: string; nowMs: number }) {
         </Sheet>
       )}
     </>
+  );
+}
+
+/** Espacio guardado para un horario fijo que no tiene sesión: solo informa. */
+function FixedRow({ start, name }: { start: HHMM; name: string }) {
+  const t = time12Parts(start);
+  return (
+    <li data-fixed className="flex items-center">
+      <p className="w-[60px] flex-none pr-1 text-right text-[13px] leading-4 text-muted">
+        {t.time}
+        <span className="block text-xs">{t.ap}</span>
+      </p>
+      <div className="relative w-6 flex-none self-stretch" aria-hidden="true">
+        <div className="absolute inset-y-0 left-[11px] w-0.5 bg-line" />
+      </div>
+      <p className="my-1 min-w-0 flex-1 truncate rounded-2xl border border-dashed border-line2 px-3.5 py-2.5 text-sm text-muted">Fijo · {name}</p>
+    </li>
   );
 }
 

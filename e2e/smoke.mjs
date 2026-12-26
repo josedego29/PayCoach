@@ -1,4 +1,4 @@
-// E2E de Flexivo (v6 + v7 + v8 + v9): recorre los flujos de las secciones "v6 — Flexivo", "v7 — cambios pedidos por Bryan",
+// E2E de Flexivo (v6 + v7 + v8 + v9 + v10): recorre los flujos de las secciones "v6 — Flexivo", "v7 — cambios pedidos por Bryan",
 // "v8 — reunión de Diego con Bryan" y "v9 — ronda corta de Diego" de docs/DEMO_SPEC.md contra el sitio estático.
 // Uso: BASE_URL=http://localhost:3400/PayCoach node e2e/smoke.mjs
 // Cada caso usa un contexto nuevo (localStorage limpio) y imprime PASS/FAIL. Exit 1 si algo falla.
@@ -261,7 +261,7 @@ const ALL_ROUTES = [
   "/t/favoritas/", "/t/ajustes/", "/t/ajustes/membresia/", "/t/ajustes/paquetes/", "/t/ajustes/mensajes/",
   "/t/ajustes/personalizacion/", "/t/reporte/", "/c/", "/c/rutinas/", "/c/medidas/", "/c/ajustes/", "/c/agendar/", "/c/paquete/",
   // v9: días bloqueados, rutinas favoritas y detalle con medidas
-  "/t/ajustes/bloqueos/", "/t/favoritas/", `/t/favoritas/?cliente=${VALERIA}`,
+  "/t/ajustes/bloqueos/", "/t/ajustes/horarios-fijos/", "/t/favoritas/", `/t/favoritas/?cliente=${VALERIA}`,
 ];
 
 /**
@@ -374,12 +374,12 @@ try {
     await page.getByText("Cobrado en").first().waitFor();
   });
 
-  // v8-P. Portada nueva: logo arriba a la izquierda, slogan, tarjetas con los textos de la spec y fondo blanco
+  // v8-P. Portada: logo, slogan, tarjetas con los textos de la spec y fondo blanco
   await caseSteps(browser, IPHONE, "v8p", [
-    ["v8-p1. portada: logo arriba a la izquierda, slogan 'Entrená, gestioná y crecé' y 'MOVE. MANAGE. EVOLVE.'", async (page) => {
+    ["v8-p1. portada: logo (v10: centrado, ya no en la esquina), slogan 'Entrená, gestioná y crecé' y 'MOVE. MANAGE. EVOLVE.'", async (page) => {
       await goto(page, "/");
       const logo = await page.getByRole("img", { name: "Flexivo" }).first().boundingBox();
-      assert(logo && logo.x < 60 && logo.y < 80, `logo en x=${logo?.x}, y=${logo?.y}`);
+      assert(logo && logo.x > 40 && logo.y > 80, `logo en x=${logo?.x}, y=${logo?.y}`);
       await page.getByRole("heading", { name: "Entrená, gestioná y crecé" }).waitFor();
       const t = await page.locator("body").innerText();
       assert(/MOVE\.\s*MANAGE\.\s*EVOLVE/.test(t), "falta 'MOVE. MANAGE. EVOLVE.'");
@@ -419,7 +419,7 @@ try {
         assert(/₡\d{1,3}(\.\d{3})+/.test(txt), `cifra sin formato ₡ y miles: ${txt.replace(/\n/g, " | ")}`);
       }],
       ["b2. agenda de hoy: 4 sesiones (Valeria, Daniel, Mariana, Esteban)", async (page) => {
-        const rows = page.locator("ol > li");
+        const rows = page.locator("ol > li:not([data-fixed])");
         assert((await rows.count()) === 4, `agenda tiene ${await rows.count()} filas`);
         const txt = await rows.allInnerTexts();
         for (const n of ["Valeria", "Daniel", "Mariana", "Esteban"]) assert(txt.some((t) => t.includes(n)), `falta ${n} en la agenda`);
@@ -433,7 +433,7 @@ try {
       }],
       ["b4. 'Asistió' en Valeria → se compacta en una línea que dice 'Asistió' (v8)", async (page) => {
         await goto(page, "/t/");
-        const row = page.locator("ol > li", { hasText: "Valeria" });
+        const row = page.locator("ol > li:not([data-fixed])", { hasText: "Valeria" });
         await row.getByRole("button", { name: /^Asistió$/ }).click();
         await row.getByRole("button", { name: /Asistió\. Tocá para ver más/ }).waitFor();
         const h = (await row.boundingBox())?.height ?? 999;
@@ -450,7 +450,7 @@ try {
       }],
       ["b6. tocar la fila compactada la expande; 'Tocá para corregir' + 'Deshacer marca' vuelve a 5 de 8", async (page) => {
         await goto(page, "/t/");
-        const row = page.locator("ol > li", { hasText: "Valeria" });
+        const row = page.locator("ol > li:not([data-fixed])", { hasText: "Valeria" });
         await row.getByRole("button", { name: /Tocá para ver más/ }).click();
         await row.getByRole("button", { name: /Tocá para corregir/ }).click();
         await row.getByRole("button", { name: "Deshacer marca" }).click();
@@ -693,14 +693,14 @@ try {
     ["l1. agendar: elegir día y hora, 'Confirmar sesión' → vuelve a Inicio con la sesión", async (page) => {
       await goto(page, "/c/");
       await page.getByText("Hola, Valeria").first().waitFor();
-      const sessionsBefore = await page.locator("ol > li").count();
+      const sessionsBefore = await page.locator("ol > li:not([data-fixed])").count();
       await page.getByRole("link", { name: /Agendar/ }).first().click();
       await page.waitForURL(/\/c\/agendar\/$/);
       await page.getByRole("radiogroup", { name: "Espacios libres" }).getByRole("radio").first().click();
       await page.getByRole("button", { name: "Confirmar sesión" }).click();
       await page.waitForURL(/\/c\/$/);
       await page.getByText("Hola, Valeria").first().waitFor();
-      const sessionsAfter = await page.locator("ol > li").count();
+      const sessionsAfter = await page.locator("ol > li:not([data-fixed])").count();
       assert(sessionsAfter === sessionsBefore + 1, `sesiones: antes ${sessionsBefore}, después ${sessionsAfter}`);
     }],
     ["l2. ya no dice 'Te falta agendar'", async (page) => {
@@ -944,10 +944,10 @@ try {
         assert(r.status() === 200, `ícono ${size} HTTP ${r.status()}`);
       }
     }],
-    ["t2. sw.js con CACHE_VERSION v9 y service worker registrado", async (page) => {
+    ["t2. sw.js con CACHE_VERSION v10 y service worker registrado", async (page) => {
       const sw = await page.request.get(`${BASE}/sw.js`);
       const body = await sw.text();
-      assert(/CACHE_VERSION\s*=\s*"v9"/.test(body), "sw.js no tiene CACHE_VERSION v9");
+      assert(/CACHE_VERSION\s*=\s*"v10"/.test(body), "sw.js no tiene CACHE_VERSION v10");
       await goto(page, "/t/");
       await page.getByText("Cobrado en").first().waitFor();
       const ok = await page.evaluate(async () => {
@@ -1042,7 +1042,7 @@ try {
       await dlg.getByLabel("Hora").selectOption("16:00");
       await dlg.getByRole("button", { name: "Mover sesión", exact: true }).click();
       await page.getByText("Sesión movida").first().waitFor();
-      await page.waitForFunction(() => [...document.querySelectorAll("ol > li")].some((li) => li.innerText.includes("Esteban") && /4:00\s+p\. m\./.test(li.innerText)));
+      await page.waitForFunction(() => [...document.querySelectorAll("ol > li:not([data-fixed])")].some((li) => li.innerText.includes("Esteban") && /4:00\s+p\. m\./.test(li.innerText)));
     }],
     ["v7-e3. mover a una hora ocupada (Mariana → 7:30, de Daniel) → error en el toast", async (page) => {
       await page.getByRole("button", { name: "Mover la sesión de Mariana Solís" }).click();
@@ -1056,7 +1056,7 @@ try {
       await page.getByRole("button", { name: "Cancelar la sesión de Valeria Mora" }).click();
       await page.getByRole("button", { name: "Sí, cancelar", exact: true }).click();
       await page.getByText("Sesión cancelada").first().waitFor();
-      assert((await page.locator("ol > li", { hasText: "Valeria" }).count()) === 0, "Valeria sigue en la agenda de hoy");
+      assert((await page.locator("ol > li:not([data-fixed])", { hasText: "Valeria" }).count()) === 0, "Valeria sigue en la agenda de hoy");
     }],
     ["v7-e5. tras cancelar, Valeria tiene 'Te falta agendar 2 sesiones' y sigue en 5 de 8 (no se descuenta)", async (page) => {
       await goto(page, "/c/");
@@ -1082,7 +1082,7 @@ try {
       await dlg.getByLabel("Hora").selectOption("10:00");
       await dlg.getByRole("button", { name: "Agendar sesión", exact: true }).click();
       await page.getByText("Sesión agendada").first().waitFor();
-      await page.waitForFunction(() => [...document.querySelectorAll("ol > li")].some((li) => li.innerText.includes("Valeria") && /10:00\s+a\. m\./.test(li.innerText)));
+      await page.waitForFunction(() => [...document.querySelectorAll("ol > li:not([data-fixed])")].some((li) => li.innerText.includes("Valeria") && /10:00\s+a\. m\./.test(li.innerText)));
     }],
     ["v7-e8. Valeria vuelve a 'Te falta agendar 1 sesión' tras agendar", async (page) => {
       await goto(page, "/c/");
@@ -1367,7 +1367,7 @@ try {
       await page.waitForURL(/\/t\/agenda\/$/);
     }],
     ["v8-e2. marcar 'Asistió' a una sesión pasada → queda en una línea", async (page) => {
-      const row = page.locator("ol > li", { hasText: "Valeria" }).first();
+      const row = page.locator("ol > li:not([data-fixed])", { hasText: "Valeria" }).first();
       await row.getByRole("button", { name: /^Asistió$/ }).click();
       await row.getByRole("button", { name: /Asistió\. Tocá para ver más/ }).waitFor();
       const h = (await row.boundingBox())?.height ?? 999;
@@ -1375,7 +1375,7 @@ try {
       assert(h <= 56, `la fila no se compactó (alto ${h} px)`);
     }],
     ["v8-e3. tocar la fila compactada la expande", async (page) => {
-      const row = page.locator("ol > li", { hasText: "Valeria" }).first();
+      const row = page.locator("ol > li:not([data-fixed])", { hasText: "Valeria" }).first();
       await row.getByRole("button", { name: /Tocá para ver más/ }).click();
       await row.getByRole("button", { name: "Compactar" }).waitFor();
       const h = (await row.boundingBox())?.height ?? 0;
@@ -1535,10 +1535,10 @@ try {
         await page.getByRole("button", { name: "Guardar tarjeta", exact: true }).click();
         await page.getByText("•• 4242").first().waitFor();
       }],
-      ["v8-k4. 'Pagar ahora' → activa, historial con ₡9.900", async (page) => {
+      ["v8-k4. 'Pagar ahora' → activa, historial con $19,99", async (page) => {
         await page.getByRole("button", { name: "Pagar ahora", exact: true }).click();
         await page.getByText("Activa", { exact: true }).first().waitFor();
-        await page.locator("li", { hasText: "₡9.900" }).first().waitFor();
+        await page.locator("li", { hasText: "$19,99" }).first().waitFor();
       }],
       ["v8-k5. 'No renovar' → 'No se va a renovar' y 'Volver a renovar' lo revierte", async (page) => {
         await page.getByRole("button", { name: "No renovar", exact: true }).click();
@@ -1699,7 +1699,8 @@ try {
       await dlg.getByLabel("Desde").fill(VAL_DAY);
       await dlg.getByLabel("Hasta").fill(VAL_DAY2);
       await dlg.getByLabel("Motivo (opcional)").fill("Vacaciones");
-      await dlg.getByRole("status").filter({ hasText: /Tenés (1 sesión|\d+ sesiones) esos días/ }).waitFor();
+      // v10: las de horario fijo se avisan aparte (se quitan solas).
+      await dlg.getByRole("status").filter({ hasText: /Tenés (1 sesión|\d+ sesiones) esos días|horario fijo/ }).first().waitFor();
       await dlg.getByRole("button", { name: "Bloquear días", exact: true }).click();
       await dlg.waitFor({ state: "hidden" });
     }],
@@ -1754,6 +1755,14 @@ try {
     }],
     ["v9-b8. Reagendar a un día bloqueado: no se puede elegir y 'Confirmar cambio' queda deshabilitado", async (page) => {
       await goto(page, "/c/");
+      await page.getByText("Hola, Valeria").first().waitFor();
+      // v10: la sesión automática del día bloqueado se quitó; si no queda ninguna para mover, se agenda una.
+      if ((await page.locator('a[href*="reagendar="]').count()) === 0) {
+        await goto(page, "/c/agendar/");
+        await page.getByRole("radiogroup", { name: "Espacios libres" }).getByRole("radio").first().click();
+        await page.getByRole("button", { name: "Confirmar sesión" }).click();
+        await page.waitForURL(/\/c\/$/);
+      }
       const href = await page.locator('a[href*="reagendar="]').first().getAttribute("href");
       assert(href, "no hay enlace 'Reagendar' en Inicio");
       await page.goto(absUrl(href).href, { waitUntil: "load" });
@@ -1771,7 +1780,10 @@ try {
       const t = await bodyText(page);
       assert(!/Vacaciones/.test(t), "siguen los bloqueos de Vacaciones");
       assert(/Feriado/.test(t), "se quitó también el feriado del 1 de enero");
-      await goto(page, "/c/agendar/");
+      // v10: al desbloquear vuelve la sesión automática y puede no quedar nada por agendar: se miran los días al reagendar.
+      await goto(page, "/c/");
+      const href = await page.locator('a[href*="reagendar="]').first().getAttribute("href");
+      await page.goto(absUrl(href).href, { waitUntil: "load" });
       await page.getByRole("radiogroup", { name: "Día" }).waitFor();
       const despues = await sinpeEmptyDays(page);
       assert(st.nuevos?.length && st.nuevos.every((l) => !despues.includes(l)), "tras desbloquear siguen sin espacios los días");
@@ -2019,6 +2031,172 @@ try {
     const sinRutina = (await page.getByText("Sesión", { exact: true }).count()) > 0;
     notes.push(`v9-hoy día CR ${CR_TODAY}: título genérico 'Sesión' en Hoy = ${sinRutina}. Causa: la semilla asigna rutina por día de la semana (Valeria: lunes y jueves) y la sesión de hoy (viernes) no tiene rutina.`);
   });
+
+  // ---------------------------------------------------------------------------------------------
+  // v10. Portada con logo grande, horarios fijos (agendan solos), ícono blanco
+  // ---------------------------------------------------------------------------------------------
+  for (const [w, dev] of [["360", W360], ["390", IPHONE]]) {
+    await caseRun(browser, `v10-p. portada a ${w} px: logo grande y centrado, arriba del slogan`, dev, `v10p${w}`, async (page) => {
+      await goto(page, "/");
+      const logo = await page.getByRole("img", { name: "Flexivo" }).first().boundingBox();
+      const title = await page.getByRole("heading", { name: /Entrená/ }).boundingBox();
+      const width = page.viewportSize().width;
+      const off = logo.x + logo.width / 2 - width / 2;
+      notes.push(`v10-p ${w}px: logo ${Math.round(logo.width)}×${Math.round(logo.height)} en y=${Math.round(logo.y)}, desvío ${off.toFixed(1)} px`);
+      assert(Math.abs(off) <= 20, `logo descentrado ${off} px`);
+      assert(logo.width >= 200, `logo de ${logo.width} px de ancho`);
+      assert(logo.y + logo.height <= title.y, "el logo no queda arriba del slogan");
+      assert((await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 0, "desborde horizontal");
+    });
+  }
+
+  /** Primer día laborable después de hoy (no domingo ni 1 de enero) y su nombre en la app. */
+  let fixDay = addISO(CR_TODAY, 1);
+  while (new Date(`${fixDay}T12:00:00Z`).getUTCDay() === 0 || fixDay.endsWith("-01-01")) fixDay = addISO(fixDay, 1);
+  const fixWd = new Date(`${fixDay}T12:00:00Z`).getUTCDay();
+  const fixShort = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"][fixWd];
+  const fixLong = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"][fixWd];
+  const fixLabel = `${fixLong} · 5:30 p. m.`;
+  const offers530 = async (page) => {
+    await goto(page, "/c/agendar/");
+    await page.getByRole("radiogroup", { name: "Día" }).getByRole("radio", { name: new RegExp(`^${fixShort} ${Number(fixDay.slice(8))} de `) }).click();
+    return page.getByRole("radiogroup", { name: "Espacios libres" }).getByRole("radio", { name: /5:30 p\. m\./ }).count();
+  };
+  const reserve = async (page, clientId, day, time) => {
+    await goto(page, `/t/cliente/?id=${clientId}`);
+    await page.getByRole("button", { name: "Reservar horario", exact: true }).click();
+    const dlg = page.getByRole("dialog", { name: "Reservar horario" });
+    await dlg.getByText("Se agenda solo cada semana mientras tenga paquete.", { exact: false }).waitFor();
+    await dlg.getByRole("button", { name: day, exact: true }).click();
+    await dlg.getByRole("button", { name: time, exact: true }).click();
+    await dlg.getByRole("button", { name: "Guardar", exact: true }).click();
+  };
+
+  await caseSteps(browser, IPHONE, "v10-fijo", [
+    ["v10-f1. otra clienta (Valeria) ve las 5:30 p. m. libres antes de reservar", async (page) => {
+      assert((await offers530(page)) === 1, `no ofrece 5:30 p. m. el ${fixDay}`);
+    }],
+    ["v10-f2. el coach reserva un horario fijo para Lucía y aparece en la lista", async (page) => {
+      await reserve(page, "client_lucia", fixShort, "5:30 p. m.");
+      await page.getByText("Horario fijo reservado", { exact: true }).waitFor();
+      await page.getByRole("button", { name: `Quitar ${fixLabel}`, exact: true }).waitFor();
+    }],
+    ["v10-f3. ese horario desaparece de /c/agendar/ de Valeria", async (page) => {
+      assert((await offers530(page)) === 0, "Valeria todavía ve las 5:30 p. m.");
+    }],
+    ["v10-f4. agenda: 'Fijo · Lucía' (sin paquete vigente no se agenda); Ajustes → Horarios fijos la lista", async (page) => {
+      await goto(page, `/t/agenda/?dia=${fixDay}`);
+      const row = page.locator("li[data-fixed]", { hasText: "Fijo · Lucía" });
+      await row.waitFor();
+      assert((await row.getByRole("button").count()) === 0, "la fila fija tiene acciones");
+      await goto(page, "/t/ajustes/");
+      await page.getByRole("link", { name: /Horarios fijos/ }).click();
+      await page.waitForURL(/\/t\/ajustes\/horarios-fijos\/$/);
+      for (const t of ["Lucía Campos", "Valeria Mora", "Daniel Quesada", fixLong]) await page.getByText(t, { exact: true }).first().waitFor();
+    }],
+    ["v10-f5. quitar (con confirmación) devuelve el horario a Valeria", async (page) => {
+      await goto(page, "/t/cliente/?id=client_lucia");
+      await page.getByRole("button", { name: `Quitar ${fixLabel}`, exact: true }).click();
+      await page.getByRole("dialog", { name: "Quitar horario fijo" }).getByRole("button", { name: "Sí, quitar", exact: true }).click();
+      await page.getByText("Horario fijo quitado", { exact: true }).waitFor();
+      assert((await offers530(page)) === 1, "las 5:30 p. m. no volvieron");
+    }],
+    ["v10-f6. máximo y choque: toasts 'ya es fijo de' y 'hasta 2 horarios fijos'", async (page) => {
+      await reserve(page, "client_lucia", "Mar", "7:30 a. m.");
+      await page.getByText("Ese horario ya es fijo de Daniel.", { exact: true }).waitFor();
+      await reserve(page, VALERIA, "Sáb", "4:00 p. m.");
+      await page.getByText(/Valeria puede tener hasta 2 horarios fijos/).waitFor();
+    }],
+  ]);
+
+  await caseSteps(browser, IPHONE, "v10-cli", [
+    ["v10-c1. Inicio de Valeria: 'Tu horario fijo: Lun y Jue · 6:00 a. m. (se agenda solo)' y sesión con etiqueta 'Fijo'", async (page) => {
+      await goto(page, "/c/");
+      await page.getByText("Hola, Valeria").first().waitFor();
+      const t = await bodyText(page);
+      assert(/Tu horario fijo:\s*Lun y Jue · 6:00 a\. m\.\s*\(se agenda solo\)/.test(t), "falta la línea del horario fijo");
+      assert((await page.locator("ol > li", { hasText: "Fijo" }).count()) > 0, "ninguna sesión con etiqueta 'Fijo'");
+    }],
+    ["v10-c2. Agendar: su espacio va primero con 'Tu horario fijo'", async (page) => {
+      await goto(page, "/c/agendar/");
+      const first = page.getByRole("radiogroup", { name: "Espacios libres" }).getByRole("radio").first();
+      assert(/Tu horario fijo\s*6:00 a\. m\./.test(await first.innerText()), `primer espacio: ${await first.innerText()}`);
+    }],
+    ["v10-c3. reserva para Andrea: se agenda sola y la agenda muestra la etiqueta 'Fijo'", async (page) => {
+      await reserve(page, "client_andrea", fixShort, "5:30 p. m.");
+      await page.getByText("Horario fijo reservado", { exact: true }).waitFor();
+      await goto(page, `/t/agenda/?dia=${fixDay}`);
+      const row = page.locator("ol > li:not([data-fixed])", { hasText: "Andrea" }).filter({ hasText: /5:30/ });
+      await row.first().waitFor();
+      await row.first().getByText("Fijo", { exact: true }).waitFor();
+      assert((await page.locator("li[data-fixed]", { hasText: "Andrea" }).count()) === 0, "queda la fila tenue además de la sesión");
+    }],
+  ]);
+
+  await caseSteps(browser, IPHONE, "v10-faltas", [
+    ["v10-s1. Panel y Notificaciones: 'Mariana faltó 2 veces seguidas a su horario fijo' con 'Quitar horario fijo' y 'Mantener'", async (page) => {
+      for (const path of ["/t/notificaciones/", "/t/"]) {
+        await goto(page, path);
+        await page.getByText(/Mariana faltó 2 veces seguidas a su horario fijo \(.{3} 9:00 a\. m\.\)/).first().waitFor();
+        await page.getByRole("button", { name: "Mantener", exact: true }).waitFor();
+      }
+    }],
+    ["v10-s2. 'Quitar horario fijo' (con confirmación) → toast, desaparece la tarjeta y queda sin horario fijo", async (page) => {
+      await page.getByRole("button", { name: "Quitar horario fijo", exact: true }).click();
+      await page.getByRole("dialog", { name: "Quitar horario fijo" }).getByRole("button", { name: "Sí, quitar", exact: true }).click();
+      await page.getByText("Listo. Mariana ahora agenda por su cuenta.", { exact: true }).waitFor();
+      assert((await page.getByText(/faltó 2 veces seguidas/).count()) === 0, "la tarjeta sigue en el Panel");
+      await goto(page, "/t/cliente/?id=client_mariana");
+      await page.getByText("No tiene un horario fijo", { exact: false }).waitFor();
+    }],
+  ]);
+
+  await caseRun(browser, "v10-d. sin desborde y ≥ 44 px a 360 px con la sugerencia en Panel y detalle", W360, "v10sug", async (page) => {
+    for (const path of ["/t/", "/t/cliente/?id=client_mariana", "/t/notificaciones/"]) {
+      await goto(page, path);
+      await page.getByRole("button", { name: "Mantener", exact: true }).waitFor();
+      const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      const small = await page.evaluate(measureTargets);
+      assert(over <= 0, `${path}: desborde +${over}px`);
+      assert(small.length === 0, `${path}: ${small.slice(0, 5).map((s) => `"${s.text}" (${s.h}px)`).join("; ")}`);
+    }
+  });
+
+  await caseRun(browser, "v10-m. manifest: íconos con fondo blanco (píxel (2,2) del PNG de 192)", IPHONE, "v10m", async (page) => {
+    await goto(page, "/");
+    const m = await (await page.request.get(`${BASE}/manifest.webmanifest`)).json();
+    const icon = m.icons.find((i) => i.sizes === "192x192");
+    const px = await page.evaluate(async (src) => {
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = img.width;
+      c.height = img.height;
+      const g = c.getContext("2d");
+      g.drawImage(img, 0, 0);
+      return [...g.getImageData(2, 2, 1, 1).data];
+    }, absUrl(icon.src).href);
+    assert(px.join() === "255,255,255,255", `píxel (2,2) = ${px}`);
+  });
+
+  for (const [w, dev] of [["360", W360], ["390", IPHONE]]) {
+    for (const [name, path, pre] of [
+      ["/t/ajustes/horarios-fijos/", "/t/ajustes/horarios-fijos/", null],
+      ["detalle con hoja Reservar horario", `/t/cliente/?id=${VALERIA}`, (page) => page.getByRole("button", { name: "Reservar horario", exact: true }).click()],
+      ["/c/agendar/ con horario fijo", "/c/agendar/", null],
+    ]) {
+      await caseRun(browser, `v10-d. sin desborde y ≥ 44 px a ${w} px en ${name}`, dev, `v10d${w}${path}`, async (page) => {
+        await goto(page, path);
+        if (pre) await pre(page);
+        await page.waitForTimeout(400);
+        const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        const small = await page.evaluate(measureTargets);
+        assert(over <= 0, `desborde +${over}px`);
+        assert(small.length === 0, `${small.length} elementos < 44 px: ${small.slice(0, 5).map((s) => `"${s.text}" (${s.h}px)`).join("; ")}`);
+      });
+    }
+  }
 
   // w. Consola, página y HTTP ≥ 400
   // Ruido conocido: el prefetch de Next sin red y el favicon no cuentan (el sitio no define favicon.ico).

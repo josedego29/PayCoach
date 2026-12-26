@@ -283,6 +283,8 @@ export interface AgendaEntry {
   timing: SessionTiming;
   /** true si la sesión ya empezó y no está marcada: mostrar "Asistió" / "No asistió". */
   needsAttendance: boolean;
+  /** v10: true si la agendó sola el horario fijo del cliente (se muestra "Fijo"). */
+  recurring?: boolean;
 }
 
 /** Espacio libre del coach para agendar. */
@@ -367,6 +369,17 @@ export type CoachNotification =
       detail: string;
       /** Mensaje de WhatsApp simulado que "se envió", o null si el aviso por WhatsApp está apagado. */
       whatsappText: string | null;
+    }
+  | {
+      /** v10: faltó 2 o más veces seguidas a su horario fijo; el coach decide si se lo quita. */
+      kind: "horario_fijo";
+      id: string;
+      at: ISODateTime;
+      clientId: string;
+      clientName: string;
+      misses: number;
+      /** "Mariana faltó 2 veces seguidas a su horario fijo (Vie 9:00 a. m.). ¿Le quitás…?" */
+      detail: string;
     }
   | {
       kind: "por_terminar";
@@ -590,8 +603,8 @@ export interface NewPackageOfferInput {
 
 /** v8: ya no hay Free. El coach empieza con 3 meses de prueba gratis. */
 export const TRIAL_MONTHS = 3;
-/** Precio de ejemplo de la membresía (simulado, por definir con los coaches). */
-export const MEMBERSHIP_PRICE_CRC_EXAMPLE: Colones = 9_900;
+/** Precio mensual de la membresía, en dólares (los cobros a clientes siguen en colones). */
+export const MEMBERSHIP_PRICE_USD = 19.99;
 
 export interface Membership {
   /** prueba: dentro de los 3 meses gratis. activa: pagó. vencida: terminó la prueba o se canceló sin pagar. */
@@ -600,7 +613,7 @@ export interface Membership {
   trialEndsOn: ISODate;
   /** Días de prueba que quedan (0 si no está en prueba). */
   trialDaysLeft: number;
-  priceCRC: Colones;
+  priceUSD: number;
   /** Tarjeta guardada para la membresía (últimos 4), o null. */
   cardLast4: string | null;
   /** Próximo cobro (si activa) o primer cobro al terminar la prueba (si dejó tarjeta). null si no hay. */
@@ -608,7 +621,7 @@ export interface Membership {
   /** Si el coach pidió no renovar. */
   cancelAtPeriodEnd: boolean;
   /** Cobros de la membresía, simulados, más nuevo primero. */
-  history: { date: ISODate; amountCRC: Colones; status: "pagado" }[];
+  history: { date: ISODate; amountUSD: number; status: "pagado" }[];
 }
 
 /** Resumen de cobros de un mes (panel de cobros). */

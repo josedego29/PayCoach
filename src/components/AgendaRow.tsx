@@ -7,6 +7,7 @@ import { Button } from "./Button";
 import { durationLabel, sessionInstant, time12Parts } from "./dates";
 import { IconCheck, IconClose } from "./icons";
 import { tryAction } from "./run-action";
+import { FixedTag } from "./FixedTag";
 
 function untilLabel(entry: AgendaEntry, nowMs: number): string {
   const min = Math.ceil((sessionInstant(entry.session.date, entry.session.start).getTime() - nowMs) / 60000);
@@ -76,6 +77,7 @@ export function AgendaRow({
             {t.time} <span className="text-[11px] font-normal">{t.ap}</span>
           </span>
           <span className="min-w-0 flex-1 truncate font-semibold text-ink">{entry.clientName}</span>
+          {entry.recurring && <FixedTag />}
           <span className={STATUS[session.attendance].color}>
             {session.attendance === "asistio" ? <IconCheck className="h-5 w-5" /> : <IconClose className="h-5 w-5" />}
           </span>
@@ -101,7 +103,10 @@ export function AgendaRow({
       <div className="my-1.5 min-w-0 flex-1 rounded-2xl border border-line/70 bg-surface p-3.5 shadow-card">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <p className="truncate text-base font-semibold">{entry.clientName}</p>
+            <p className="flex items-center gap-2 text-base font-semibold">
+              <span className="truncate">{entry.clientName}</span>
+              {entry.recurring && <FixedTag />}
+            </p>
             <p className="text-[13px] leading-[18px] text-muted">
               {session.focus} · {session.durationMin} min
             </p>

@@ -1,4 +1,4 @@
-// Datos de ejemplo de Flexivo (v9), relativos a la fecha del dispositivo al cargar o reiniciar.
+// Datos de ejemplo de Flexivo (v10), relativos a la fecha del dispositivo al cargar o reiniciar.
 // Los estados de los clientes NO se fijan a mano: salen de las reglas (paquete, vencimiento,
 // sesiones asistidas, SINPE por confirmar). Lo único que se fabrica son los hechos.
 
@@ -32,9 +32,11 @@ import type {
   TrainerSettings,
   HHMM,
   WeightLog,
+  RecurringSlot,
+  Weekday,
 } from "@/lib/domain/types";
 import { EXTRA_SESSION_PRICE_DEFAULT, TRIAL_MONTHS } from "@/lib/domain/types";
-import { newId, type StoreState, type StoredRoutine } from "@/lib/store/state";
+import { newId, type RecurringSkip, type StoreState, type StoredRoutine, type StoredSession } from "@/lib/store/state";
 
 export const DEMO_TRAINER_ID = "trainer_andres";
 export const DEMO_CLIENT_KEY = "valeria";
@@ -259,7 +261,7 @@ export function buildSeed(now: Date): StoreState {
   const clientOfKey = (key: string) => clients.find((c) => c.id === `client_${key}`)!;
 
   // ---------- Sesiones (con control de espacios ocupados) ----------
-  const sessions: Session[] = [];
+  const sessions: StoredSession[] = [];
   const mark = (date: ISODate, start: HHMM, durationMin: number) => sessions.some((s) => s.date === date && overlaps(s, { start, durationMin }));
   const pickTime = (date: ISODate, preferred: HHMM, durationMin: number): HHMM => {
     for (const t of [preferred, ...FREE_SLOT_TIMES, ...EXTRA_TIMES]) if (!mark(date, t, durationMin)) return t;
@@ -371,8 +373,13 @@ export function buildSeed(now: Date): StoreState {
   addSession("mariana", "pkg_mariana", today, "09:00", 45, "sin_marcar", "Cuerpo completo", null, true);
   addSession("esteban", "pkg_esteban", today, "17:30", 60, "sin_marcar", "Espalda y bíceps", null, true);
 
-  // Mariana faltó ayer (no se descuenta: su ajuste propio lo desactiva).
-  addSession("mariana", "pkg_mariana", addDays(today, -1), "09:00", 45, "no_asistio", "Cuerpo completo", null, true);
+  // Mariana faltó ayer (o el sábado, si ayer fue domingo) y también la semana anterior, a su
+  // horario fijo de las 9:00: la demo abre con la sugerencia de quitárselo. No se descuenta.
+  let marianaMissed = addDays(today, -1);
+  if (weekdayOf(marianaMissed) === 0) marianaMissed = addDays(marianaMissed, -1);
+  for (const date of [addDays(marianaMissed, -7), marianaMissed]) {
+    addSession("mariana", "pkg_mariana", date, "09:00", 45, "no_asistio", "Cuerpo completo", null, true);
+  }
 
   // Próximas sesiones agendadas.
   let nextValeria = addDays(today, 1);
@@ -536,6 +543,36 @@ export function buildSeed(now: Date): StoreState {
     return dates.map((date, i) => ({ id: newId("kg"), clientId: valeria.id, exerciseId, date, kg: kg[i], reps, sets }));
   });
 
+  // ---------- Horarios fijos ----------
+  // Valeria entrena lunes y jueves (sus rutinas y sesiones); Daniel, martes y jueves; Mariana, el día de sus faltas.
+  const fixedTimes: [string, Weekday, HHMM][] = [
+    ["valeria", 1, "06:00"],
+    ["valeria", 4, "06:00"],
+    ["daniel", 2, "07:30"],
+    ["daniel", 4, "07:30"],
+    ["mariana", weekdayOf(marianaMissed), "09:00"],
+  ];
+  const recurringSlots: RecurringSlot[] = fixedTimes.map(([key, weekday, start]) => ({
+    id: `fix_${key}_${weekday}`,
+    trainerId: trainer.id,
+    clientId: `client_${key}`,
+    weekday,
+    start,
+  }));
+  const slotFor = (s: { clientId: string; date: ISODate; start: HHMM }) =>
+    recurringSlots.find((r) => r.clientId === s.clientId && r.start === s.start && r.weekday === weekdayOf(s.date));
+  for (const session of sessions) {
+    const slot = slotFor(session);
+    if (slot) session.fromRecurring = slot.id;
+  }
+  // Las demás fechas de Valeria dentro de su paquete quedan libres: le falta agendar 1 sesión.
+  const valeriaEnd = packages.find((p) => p.id === "pkg_valeria")!.expiresOn;
+  const recurringSkips: RecurringSkip[] = [];
+  for (let date = addDays(today, 1); date <= valeriaEnd; date = addDays(date, 1)) {
+    const slot = recurringSlots.find((r) => r.clientId === valeria.id && r.weekday === weekdayOf(date));
+    if (slot && date !== nextValeria) recurringSkips.push({ slotId: slot.id, date });
+  }
+
   sessions.sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
 
   return {
@@ -562,6 +599,9 @@ export function buildSeed(now: Date): StoreState {
     },
     reschedules: [],
     blockedDays: [{ id: newId("blk"), trainerId: trainer.id, date: holiday, reason: "Feriado" }],
+    recurringSlots,
+    recurringSkips,
+    recurringDismissed: {},
     routines,
     favorites,
     customExercises: [],

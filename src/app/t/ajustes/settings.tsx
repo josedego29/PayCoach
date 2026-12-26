@@ -21,6 +21,7 @@ import {
   listMessageTemplates,
   setClientReschedulesPerMonth,
   listBlockedDays,
+  listRecurringSlots,
   today,
   updateTrainerSettings,
 } from "@/lib/services";
@@ -130,6 +131,13 @@ function Body({ trainerId }: { trainerId: string }) {
           subtitle="Feriados y vacaciones"
           value={<span className="text-sm text-muted">{listBlockedDays(trainerId, today()).length}</span>}
           href="/t/ajustes/bloqueos/"
+        />
+        <ListRow
+          icon={<IconCalendar className="h-[22px] w-[22px]" />}
+          title="Horarios fijos"
+          subtitle="Quién entrena siempre a la misma hora"
+          value={<span className="text-sm text-muted">{listRecurringSlots(trainerId).length}</span>}
+          href="/t/ajustes/horarios-fijos/"
         />
         <ListRow icon={<IconCard className="h-[22px] w-[22px]" />} title="Paquetes que vendés" subtitle="Sesiones, frecuencia y precio" href="/t/ajustes/paquetes/" />
         <ListRow icon={<IconDoc className="h-[22px] w-[22px]" />} title="Reporte del mes" subtitle="Total cobrado y CSV" href="/t/reporte/" />

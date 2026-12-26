@@ -1,4 +1,4 @@
-// Repositorio en memoria con respaldo en localStorage (clave flexivo-demo-v9).
+// Repositorio en memoria con respaldo en localStorage (clave flexivo-demo-v10).
 // Toda lectura de datos de un entrenador filtra por trainerId (simula RLS de Supabase).
 
 import {
@@ -10,6 +10,8 @@ import {
   diffDays,
   evaluateStatus,
   hasStarted,
+  overlaps,
+  weekdayOf,
 } from "@/lib/domain/logic";
 import type {
   BlockedDay,
@@ -30,7 +32,7 @@ import type {
 import { MUSCLE_GROUPS } from "@/lib/domain/types";
 import { equipmentOptions as baseEquipment, findExercise, searchLibrary } from "@/lib/exercises/library";
 import { buildSeed } from "@/lib/store/seed";
-import { STORAGE_KEY, STORAGE_VERSION, newId, type StoreState, type StoredRoutine } from "@/lib/store/state";
+import { STORAGE_KEY, STORAGE_VERSION, newId, type StoreState, type StoredRoutine, type StoredSession } from "@/lib/store/state";
 
 export { newId, STORAGE_KEY };
 
@@ -66,13 +68,13 @@ function deserialize(raw: string): StoreState | null {
     if (parsed?.v !== STORAGE_VERSION || !p || typeof p !== "object") return null;
     const arrays = [
       p.offers, p.clients, p.packages, p.payments, p.sessions, p.sentMessages, p.customTemplates,
-      p.routines, p.favorites, p.customExercises, p.measurements, p.weightLogs, p.reschedules, p.blockedDays, p.processedEvents,
+      p.routines, p.favorites, p.customExercises, p.measurements, p.weightLogs, p.reschedules, p.blockedDays, p.recurringSlots, p.recurringSkips, p.processedEvents,
     ];
     if (!arrays.every(Array.isArray)) return null;
     if (!isObject(p.trainer) || !isObject(p.settings) || !isObject(p.settings.branding)) return null;
     if (!Array.isArray(p.settings.hiddenTemplateIds) || !Number.isInteger(p.settings.clientReschedulesPerMonth)) return null;
     if (!isObject(p.membership) || !Array.isArray(p.membership.history)) return null;
-    if (!isObject(p.suggestionPicks) || !isObject(p.exerciseVideos) || !isObject(p.cardIntents)) return null;
+    if (!isObject(p.suggestionPicks) || !isObject(p.exerciseVideos) || !isObject(p.cardIntents) || !isObject(p.recurringDismissed)) return null;
     if (!Number.isInteger(p.clockOffsetDays) || typeof p.activeClientId !== "string") return null;
     if (p.frozenTime !== null && typeof p.frozenTime !== "string") return null;
     if (typeof p.extraSessionPriceCRC !== "number") return null;
@@ -110,10 +112,13 @@ export function db(): StoreState {
   if (loaded) {
     state = loaded;
     lastSaved = raw ?? null;
+    // Pasó el tiempo desde la última vez: el horario fijo puede tener fechas nuevas.
+    if (materializeRecurring()) save(state);
   } else {
     // Semilla nueva: se guarda de una vez para que ids y tokens (link del cliente, rutinas)
     // sigan siendo los mismos al recargar.
     state = buildSeed(new Date());
+    materializeRecurring();
     save(state);
   }
   return state;
@@ -135,6 +140,7 @@ export function persist(): void {
  * guardar nada, el demo sigue en memoria.
  */
 export function commit(): void {
+  materializeRecurring();
   if (!save(db()) && lastSaved !== null) {
     state = deserialize(lastSaved);
     throw new Error(QUOTA_MESSAGE);
@@ -373,3 +379,68 @@ export function toRoutine(r: StoredRoutine): Routine {
 }
 
 export const isMuscle = (m: unknown): boolean => (MUSCLE_GROUPS as readonly unknown[]).includes(m);
+
+// ---------- Sesiones y horario fijo ----------
+
+/** Crea (sin guardar) la sesión nueva, con la rutina del día si tiene una. */
+export function addStoredSession(client: Client, pkg: ClientPackage, date: ISODate, start: string, durationMin: number): StoredSession {
+  const routine = db().routines.find((r) => r.clientId === client.id && r.weekdays.includes(weekdayOf(date))) ?? null;
+  const session: StoredSession = {
+    id: newId("ses"),
+    trainerId: client.trainerId,
+    clientId: client.id,
+    packageId: pkg.id,
+    date,
+    start,
+    durationMin,
+    routineId: routine?.id ?? null,
+    focus: routine?.name ?? "Entrenamiento",
+    attendance: "sin_marcar",
+    deducted: false,
+  };
+  db().sessions.push(session);
+  return session;
+}
+
+/** Cuántos días hacia adelante (contando hoy) agenda el horario fijo. */
+const RECURRING_DAYS_AHEAD = 28;
+
+/**
+ * Agenda solas las sesiones de los horarios fijos: desde hoy (si la hora no pasó) hasta el
+ * vencimiento del paquete pagado y a lo sumo 4 semanas, sin pasar las que quedan por agendar.
+ * Salta días bloqueados (y quita las automáticas que quedaron en uno), días no laborables,
+ * fechas canceladas o movidas y horas ocupadas. Es idempotente. Devuelve si cambió algo.
+ */
+export function materializeRecurring(): boolean {
+  const s = db();
+  const at = nowDate();
+  const before = s.sessions.length;
+  s.sessions = s.sessions.filter(
+    (x) => !(x.fromRecurring && x.attendance === "sin_marcar" && !hasStarted(x, at) && blockedDayOn(x.trainerId, x.date)),
+  );
+  let changed = s.sessions.length !== before;
+  const today = todayCR();
+  const { workDays, sessionMinutes: durationMin } = s.settings;
+  for (const client of s.clients) {
+    const slots = s.recurringSlots.filter((r) => r.clientId === client.id).sort((a, b) => a.start.localeCompare(b.start));
+    const pkg = slots.length ? currentPackage(client.id) : null;
+    if (!pkg || pkg.state !== "pagado") continue;
+    let toBook = progressOf(pkg).toBook;
+    for (let i = 0; i < RECURRING_DAYS_AHEAD && toBook > 0; i++) {
+      const date = addDays(today, i);
+      if (date > pkg.expiresOn) break;
+      const weekday = weekdayOf(date);
+      if (!workDays.includes(weekday) || blockedDayOn(client.trainerId, date)) continue;
+      for (const slot of slots) {
+        if (toBook <= 0 || slot.weekday !== weekday || crInstant(date, slot.start).getTime() <= at.getTime()) continue;
+        if (s.recurringSkips.some((k) => k.slotId === slot.id && k.date === date)) continue;
+        const busy = { start: slot.start, durationMin };
+        if (s.sessions.some((x) => x.trainerId === client.trainerId && x.date === date && overlaps(x, busy))) continue;
+        addStoredSession(client, pkg, date, slot.start, durationMin).fromRecurring = slot.id;
+        toBook--;
+        changed = true;
+      }
+    }
+  }
+  return changed;
+}

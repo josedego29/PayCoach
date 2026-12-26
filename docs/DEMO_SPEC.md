@@ -505,7 +505,7 @@ original no llegó a esta sesión; se trabajó con la transcripción).
   mensajes propios, WhatsApp, pesos) y todas las etiquetas "Disponible en Pro".
 - **3 meses gratis** para que el coach se acostumbre: Ajustes y el Panel muestran "Prueba gratis:
   quedan N días". **Administrar membresía** (Ajustes): estado (prueba/activa/vencida), días que
-  quedan, precio de ejemplo **₡9.900/mes** (marcado "precio de ejemplo"; por definir con coaches),
+  quedan, precio **$19,99/mes** (en dólares, definido por Diego en v10; los cobros a clientes siguen en colones),
   guardar tarjeta (solo últimos 4, simulado), "Pagar ahora", "No renovar", historial. El modo Demo
   puede pasar el tiempo para ver la prueba terminar.
 - **Límite de reagendados por cliente**: configurable en Ajustes (0–10 por mes, por defecto 2).
@@ -635,7 +635,27 @@ viene para poder reagendar.
    agregar sesiones ahí igual. En Inicio del cliente: "Tu horario fijo: Lun y Vie · 6:00 a. m.".
    Ajustes del coach: "Horarios fijos" con la lista de todos. Semilla: Valeria Lun y Vie 6:00,
    Daniel Mar y Jue 7:30.
-   No se agendan sesiones automáticamente (decisión: el cliente sigue confirmando cada sesión
-   para no descontar sesiones que no va a usar); el espacio queda guardado para él.
+   **El horario fijo agenda solo** (decisión de Diego):
+   - Crea sesiones sin marcar en cada fecha que coincida, desde hoy (si la hora no pasó) hasta el
+     vencimiento del paquete pagado y como máximo 4 semanas, sin pasar las que quedan por
+     agendar. Nunca dos el mismo día y hora para el mismo cliente.
+   - Los días bloqueados se saltan sin gastar sesión (si se bloquea un día ya agendado, la
+     sesión automática se quita; al desbloquear vuelve).
+   - Una falta se marca como cualquier sesión (descuenta según el ajuste) y el horario sigue.
+   - Sin paquete pagado, vencido o agotado deja de agendar; al renovar retoma solo.
+   - Si se cancela o se reagenda una sesión, esa fecha no se vuelve a crear.
+   - Quitar el horario fijo cancela sus sesiones automáticas futuras sin marcar.
+   - Se muestran con la etiqueta "Fijo". La fila tenue "Fijo · Nombre" de la agenda queda solo
+     cuando ese día no hay sesión en el espacio.
+   - Semilla: Valeria va lunes y jueves (los días de sus sesiones y rutinas, no viernes); sus
+     fechas posteriores a la próxima quedan libres para que le falte agendar 1 sesión.
+
+4. **Sugerencia de quitar el horario fijo**: con 2 faltas seguidas ("No asistió") en sesiones de
+   su horario fijo (una asistencia reinicia la cuenta), el Panel, Notificaciones y el detalle del
+   cliente muestran "Mariana faltó 2 veces seguidas a su horario fijo (Vie 9:00 a. m.). ¿Le quitás
+   el horario fijo para que busque su espacio?" con **Quitar horario fijo** (quita todos, con
+   confirmación) y **Mantener** (se oculta hasta otras 2 faltas seguidas). No se quita solo.
+   Semilla: Mariana con horario fijo a las 9:00 y sus 2 últimas sesiones de ese horario sin
+   asistir. Pendiente (opcional): avisarle al cliente que se le quitó.
 
 `STORAGE_VERSION` 10 (`flexivo-demo-v10`), `CACHE_VERSION` `v10`.

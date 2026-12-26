@@ -11,7 +11,7 @@ type Which = "coach" | "cliente";
 const LEAVE_MS = 300;
 const RESET_MS = 1500;
 
-/** Portada v8: fondo blanco, formas onduladas, slogan y las dos tarjetas de perfil. */
+/** Portada v10: fondo blanco, formas onduladas, logo grande centrado, slogan y las dos tarjetas de perfil. */
 export default function Home() {
   const router = useRouter();
   const [open, setOpen] = useState<Which | null>(null);
@@ -79,10 +79,9 @@ export default function Home() {
       <div className="relative mx-auto flex min-h-dvh w-full max-w-md flex-col overflow-hidden">
         <Blobs />
         <div className={`flex flex-1 flex-col px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1.5rem,env(safe-area-inset-top))] transition-opacity duration-300 ${open ? "opacity-90" : ""}`}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={`${BASE_PATH}/brand/flexivo-logo-dark.png`} alt="Flexivo" width={150} height={32} className="relative block h-auto w-[150px]" />
-
-          <div className="relative flex flex-1 flex-col items-center justify-end pb-8 pt-[168px] text-center">
+          <div className="relative flex flex-1 flex-col items-center justify-end pb-6 pt-[min(150px,22dvh)] text-center">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={`${BASE_PATH}/brand/flexivo-logo-dark.png`} alt="Flexivo" width={240} height={51} className="mb-6 block h-auto w-[240px]" />
             <h1 className="m-0 font-display text-balance text-[34px] font-bold leading-10 tracking-[-0.02em]">Entrená, gestioná y crecé</h1>
             <p className="mt-3 text-xs font-bold tracking-[0.28em] text-muted">
               MOVE<span className="text-accent-ink">.</span> MANAGE<span className="text-accent-ink">.</span> EVOLVE
@@ -100,10 +99,16 @@ export default function Home() {
   );
 }
 
-/** Formas decorativas: cuelgan de arriba a la derecha y dejan libre la esquina del logo. */
+/** Formas decorativas: cuelgan de arriba a la derecha; en pantallas bajas se encogen para no tocar el logo. */
 function Blobs() {
   return (
-    <svg viewBox="0 0 400 320" aria-hidden="true" focusable="false" className="pointer-events-none absolute inset-x-0 top-0 h-auto w-full">
+    <svg
+      viewBox="0 0 400 320"
+      preserveAspectRatio="xMaxYMin meet"
+      aria-hidden="true"
+      focusable="false"
+      className="pointer-events-none absolute inset-x-0 top-0 h-auto max-h-[36dvh] w-full"
+    >
       <defs>
         <linearGradient id="blob-teal" x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor="#1CC9C6" />
@@ -121,7 +126,7 @@ function Blobs() {
         <path fill="url(#blob-teal)" d="M204 -20C186 26 204 62 176 96C148 130 92 134 100 176C110 222 178 208 224 178C268 150 300 152 320 190C340 228 388 232 420 206V-20Z" />
         <path fill="url(#blob-deep)" d="M262 -20C250 24 278 40 290 70C304 106 334 132 372 126C398 122 410 108 420 100V-20Z" />
       </g>
-      <circle className="blob-a" cx="54" cy="262" r="13" fill="url(#blob-teal)" style={{ transformOrigin: "54px 262px" }} />
+      <circle className="blob-a [@media(max-height:720px)]:hidden" cx="54" cy="262" r="13" fill="url(#blob-teal)" style={{ transformOrigin: "54px 262px" }} />
     </svg>
   );
 }

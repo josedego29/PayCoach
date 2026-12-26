@@ -154,10 +154,13 @@ function Picker({
   const [pickedStart, setPickedStart] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const day = pickedDay ?? days.find((d) => slots.some((s) => s.date === d)) ?? days[0];
+  // Arranca en el primer día con su horario fijo libre, o en el primero con espacios.
+  const day =
+    pickedDay ?? days.find((d) => slots.some((s) => s.date === d && s.reservedForYou)) ?? days.find((d) => slots.some((s) => s.date === d)) ?? days[0];
   const blockedDays = listBlockedDaysForClient(token, days[0], days.length);
   const blockedDay = blockedDays.find((b) => b.date === day);
-  const daySlots = slots.filter((s) => s.date === day);
+  // El horario fijo va primero.
+  const daySlots = slots.filter((s) => s.date === day).sort((a, b) => Number(b.reservedForYou ?? false) - Number(a.reservedForYou ?? false));
   const slot = daySlots.find((s) => s.start === pickedStart) ?? null;
 
   function confirm() {
@@ -258,10 +261,11 @@ function Picker({
                 role="radio"
                 aria-checked={on}
                 onClick={() => setPickedStart(s.start)}
-                className={`h-12 rounded-xl border-[1.5px] text-sm font-bold ${
-                  on ? "border-accent bg-accent text-on-accent" : "border-line2 text-ink"
+                className={`rounded-xl border-[1.5px] text-sm font-bold ${s.reservedForYou ? "col-span-3 flex h-14 flex-col items-center justify-center" : "h-12"} ${
+                  on ? "border-accent bg-accent text-on-accent" : s.reservedForYou ? "border-accent bg-accent/12 text-ink" : "border-line2 text-ink"
                 }`}
               >
+                {s.reservedForYou && <span className="text-[11px] leading-4">Tu horario fijo</span>}
                 {fmtTime(s.start)}
               </button>
             );

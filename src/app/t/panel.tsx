@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { RecurringSuggestion } from "@/components/RecurringSuggestion";
 import { AgendaRow } from "@/components/AgendaRow";
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
@@ -24,6 +25,7 @@ import {
   getBranding,
   getDashboard,
   getMembership,
+  listNotifications,
   getTrainer,
   listMonthCollections,
   listSuggestionOptions,
@@ -110,6 +112,14 @@ function PanelBody({ trainerId, nowMs }: { trainerId: string; nowMs: number }) {
       <Button href="/t/agenda/" variant="outline" size="sm" full className="mt-2">
         <IconCalendar className="h-4 w-4" /> Ver agenda completa
       </Button>
+
+      {listNotifications(trainerId).map((n) =>
+        n.kind === "horario_fijo" ? (
+          <div key={n.id} className="mt-4">
+            <RecurringSuggestion trainerId={trainerId} clientId={n.clientId} clientName={n.clientName} detail={n.detail} />
+          </div>
+        ) : null,
+      )}
 
       <SectionHeader title="Mensajes para tus clientes" count={d.suggestions.filter((s) => !s.sent).length} />
       {d.suggestions.length === 0 ? (

@@ -9,7 +9,7 @@ import { MembershipSummary } from "@/components/membership";
 import { tryAction } from "@/components/run-action";
 import { EmptyNote, SampleNote, SectionHeader } from "@/components/Section";
 import { Skeleton, useTrainerId } from "@/components/useDemo";
-import { formatCRC, formatDate } from "@/lib/format";
+import { formatDate, formatUSD } from "@/lib/format";
 import { getMembership, payMembershipNow, setMembershipCancelAtPeriodEnd, setMembershipCard } from "@/lib/services";
 
 export function MembershipScreen() {
@@ -102,7 +102,7 @@ function Body({ trainerId }: { trainerId: string }) {
           {m.history.map((h, i) => (
             <li key={`${h.date}-${i}`} className={`flex min-h-14 items-center justify-between gap-3 ${i === 0 ? "" : "border-t border-line"}`}>
               <span className="text-sm">{formatDate(h.date)}</span>
-              <span className="font-display text-base font-semibold">{formatCRC(h.amountCRC)}</span>
+              <span className="font-display text-base font-semibold">{formatUSD(h.amountUSD)}</span>
             </li>
           ))}
         </ul>

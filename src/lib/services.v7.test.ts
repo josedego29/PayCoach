@@ -138,7 +138,7 @@ describe("agenda del coach", () => {
     const keys = week.map((e) => `${e.session.date} ${e.session.start}`);
     expect(keys).toEqual([...keys].sort());
     expect(week.every((e) => e.session.date >= "2026-12-20" && e.session.date <= "2026-12-26")).toBe(true);
-    expect(week.some((e) => e.session.attendance === "no_asistio")).toBe(true);
+    expect(svc.listAgenda(T, "2026-12-19", 1).some((e) => e.session.attendance === "no_asistio")).toBe(true);
     expect(week.filter((e) => e.timing === "next")).toHaveLength(1);
     expect(svc.listAgenda(T, "2026-12-21", 1)).toHaveLength(4);
     expect(svc.listAgenda(FAKE, "2026-12-21", 1)).toEqual([]);
@@ -147,6 +147,9 @@ describe("agenda del coach", () => {
   });
 
   it("mover una sesión y los espacios libres respetan lo movido", () => {
+    // Sin horarios fijos (ni lo que agendaron solos el día destino).
+    db().recurringSlots = [];
+    db().sessions = db().sessions.filter((s) => !(s.clientId === idOf("Daniel") && s.date === "2026-12-22"));
     const session = sessionOn("Valeria", "2026-12-24");
     expect(freeStarts("2026-12-24")).not.toContain("06:00");
     const entry = svc.rescheduleSession(T, session.id, "2026-12-22", "08:00");
@@ -175,7 +178,7 @@ describe("agenda del coach", () => {
     expect(move("2026-12-22", "21:00")).not.toThrow();
     expect(() => svc.rescheduleSession(FAKE, id, "2026-12-22", "08:00")).toThrow();
     expect(() => svc.rescheduleSession(T, "ses_nada", "2026-12-22", "08:00")).toThrow();
-    const marked = sessionOn("Mariana", "2026-12-20").id;
+    const marked = sessionOn("Mariana", "2026-12-19").id;
     expect(() => svc.rescheduleSession(T, marked, "2026-12-22", "08:00")).toThrow(/asistencia marcada/);
   });
 
@@ -186,7 +189,7 @@ describe("agenda del coach", () => {
     expect(svc.getClientSummary(T, idOf("Valeria"))!.progress).toMatchObject({ used: 5, remaining: 3 });
     svc.cancelSession(T, sessionOn("Valeria", "2026-12-21").id); // ya pasó pero sin marcar
     expect(toBook("Valeria")).toBe(3);
-    expect(() => svc.cancelSession(T, sessionOn("Mariana", "2026-12-20").id)).toThrow(/asistencia marcada/);
+    expect(() => svc.cancelSession(T, sessionOn("Mariana", "2026-12-19").id)).toThrow(/asistencia marcada/);
     expect(() => svc.cancelSession(FAKE, sessionOn("Mariana", "2026-12-21").id)).toThrow();
     expect(() => svc.cancelSession(T, "ses_nada")).toThrow();
   });
@@ -232,7 +235,7 @@ describe("ánimo de la mascota y próximo pago", () => {
   });
 
   it("después de más de 7 días vuelve a tranquilo", () => {
-    svc.advanceDemoClock(6); // 7 días desde la falta de Mariana
+    svc.advanceDemoClock(5); // 7 días desde la falta de Mariana (sábado)
     expect(homeOf("Mariana").mood.kind).toBe("triste");
     svc.advanceDemoClock(1);
     expect(homeOf("Mariana").mood.kind).toBe("tranquilo");

@@ -22,6 +22,24 @@ export function weekdaysLabel(days: Weekday[]): string {
   return `${names.slice(0, -1).join(", ")} y ${names[names.length - 1]}`;
 }
 
+/** "Lunes · 6:00 a. m." */
+export function recurringLabel(weekday: Weekday, start: HHMM): string {
+  return `${WEEKDAY_LONG[weekday]} · ${time12(start)}`;
+}
+
+/** Junta los días que comparten hora: "Lun y Jue · 6:00 a. m." (varias horas, separadas por "; "). */
+export function recurringSummary(slots: { weekday: Weekday; start: HHMM }[]): string {
+  const byTime = new Map<HHMM, Weekday[]>();
+  for (const s of slots) byTime.set(s.start, [...(byTime.get(s.start) ?? []), s.weekday]);
+  return [...byTime]
+    .map(([start, days]) => {
+      const names = WEEK_ORDER.filter((d) => days.includes(d)).map((d) => WEEKDAY_SHORT[d]);
+      const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} y ${names[names.length - 1]}` : names[0];
+      return `${list} · ${time12(start)}`;
+    })
+    .join("; ");
+}
+
 /** "06:00" → { time: "6:00", ap: "a. m." } */
 export function time12Parts(hhmm: HHMM): { time: string; ap: string } {
   const [h, m] = hhmm.split(":").map(Number);

@@ -8,6 +8,7 @@ import { formatCRC } from "@/lib/format";
 import {
   getActiveClientToken,
   getClientHome,
+  getMyRecurringSlots,
   setActiveClientToken,
   toggleMessageLike,
   today as serviceToday,
@@ -16,6 +17,8 @@ import {
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
+import { recurringSummary } from "@/components/dates";
+import { FixedTag } from "@/components/FixedTag";
 import { IconCalendar, IconCard, IconCheck, IconChevron, IconHeart, IconStar } from "@/components/icons";
 import { Segments } from "@/components/Segments";
 import { ScreenTitle } from "@/components/ScreenTitle";
@@ -64,6 +67,7 @@ function InicioBody({ home, now }: { home: ClientHome; now: Date }) {
   const sinpePending = pkg?.state === "pendiente_sinpe";
   const expired = status === "vencido" || !pkg || !progress;
   const next = sessions.find((e) => e.timing === "now" || e.timing === "next");
+  const fixed = getMyRecurringSlots(client.accessToken);
 
   return (
     <div className="space-y-3 pb-2">
@@ -150,8 +154,13 @@ function InicioBody({ home, now }: { home: ClientHome; now: Date }) {
       <section className="pt-5">
         <div className="mb-3 flex items-baseline justify-between gap-3">
           <h2 className="font-display text-[22px] font-semibold">Tus sesiones</h2>
-          {scheduleLabel && <span className="text-[13px] text-muted">{scheduleLabel}</span>}
+          {scheduleLabel && fixed.length === 0 && <span className="text-[13px] text-muted">{scheduleLabel}</span>}
         </div>
+        {fixed.length > 0 && (
+          <p className="-mt-1 mb-2 text-sm leading-5">
+            <strong>Tu horario fijo:</strong> {recurringSummary(fixed)} <span className="text-muted">(se agenda solo)</span>
+          </p>
+        )}
         {sessions.length > 0 ? (
           <ol className="relative">
             <span aria-hidden="true" className="absolute bottom-6 left-[71px] top-6 w-0.5 bg-line2" />
@@ -274,6 +283,11 @@ function SessionRow({
       >
         <p className={`font-display text-[17px] font-semibold leading-6 ${past ? "text-muted" : "text-ink"}`}>
           {entry.routineName ?? "Sesión"}
+          {entry.recurring && (
+            <span className="ml-2 align-middle">
+              <FixedTag />
+            </span>
+          )}
         </p>
         <p className="text-sm leading-5 text-muted">
           {session.focus} · {session.durationMin} min

@@ -120,10 +120,10 @@ describe("días bloqueados", () => {
   });
 
   it("el coach no puede mover ni agregar en un día bloqueado", () => {
-    const session = futureOf("Daniel")[0];
-    expect(() => svc.rescheduleSession(T, session.id, "2027-01-01", "07:30")).toThrow("Ese día está bloqueado.");
-    expect(() => svc.addSessionForClient(T, idOf("Daniel"), "2027-01-01", "07:30")).toThrow("Ese día está bloqueado.");
-    expect(svc.addSessionForClient(T, idOf("Daniel"), "2026-12-29", "07:30").session.date).toBe("2026-12-29");
+    const session = futureOf("Andrea")[0];
+    expect(() => svc.rescheduleSession(T, session.id, "2027-01-01", "12:00")).toThrow("Ese día está bloqueado.");
+    expect(() => svc.addSessionForClient(T, idOf("Andrea"), "2027-01-01", "12:00")).toThrow("Ese día está bloqueado.");
+    expect(svc.addSessionForClient(T, idOf("Andrea"), "2026-12-29", "12:00").session.date).toBe("2026-12-29");
   });
 });
 

@@ -1,4 +1,4 @@
-// Forma del estado de la demo (v9) que se guarda en localStorage.
+// Forma del estado de la demo (v10) que se guarda en localStorage.
 
 import type {
   Client,
@@ -22,6 +22,7 @@ import type {
   WeightLog,
   ISODate,
   BlockedDay,
+  RecurringSlot,
 } from "@/lib/domain/types";
 
 /** Rutina guardada: solo los RoutineExerciseInput; nombre, pasos y video se resuelven al leer. */
@@ -33,6 +34,15 @@ export interface StoredRoutine {
   weekdays: Weekday[];
   exercises: RoutineExerciseInput[];
   fromFavoriteId: string | null;
+}
+
+/** Sesión guardada. `fromRecurring`: id del horario fijo que la agendó sola. */
+export type StoredSession = Session & { fromRecurring?: string };
+
+/** Fecha que el horario fijo ya no debe volver a agendar (se canceló o se movió). */
+export interface RecurringSkip {
+  slotId: string;
+  date: ISODate;
 }
 
 /** Qué compra liquida un cobro con tarjeta (se aplica cuando llega el webhook). */
@@ -56,7 +66,7 @@ export interface StoredMembership {
   cardLast4: string | null;
   cancelAtPeriodEnd: boolean;
   /** Más nuevo primero. */
-  history: { date: ISODate; amountCRC: Colones; status: "pagado" }[];
+  history: { date: ISODate; amountUSD: number; status: "pagado" }[];
 }
 
 /** Un reagendado hecho por el cliente; `date` es el día en que hizo el cambio. */
@@ -75,7 +85,7 @@ export interface StoreState {
   clients: Client[];
   packages: ClientPackage[];
   payments: Payment[];
-  sessions: Session[];
+  sessions: StoredSession[];
   sentMessages: SentMessage[];
   /** Mensajes propios del coach (PRO). */
   customTemplates: MessageTemplate[];
@@ -84,6 +94,10 @@ export interface StoreState {
   membership: StoredMembership;
   reschedules: RescheduleRecord[];
   blockedDays: BlockedDay[];
+  recurringSlots: RecurringSlot[];
+  recurringSkips: RecurringSkip[];
+  /** "Mantener horario": por cliente, "fecha hora" de la última sesión fija vista; las faltas se cuentan después. */
+  recurringDismissed: Record<string, string>;
   routines: StoredRoutine[];
   favorites: FavoriteRoutine[];
   customExercises: LibraryExercise[];
@@ -98,8 +112,8 @@ export interface StoreState {
   cardIntents: Record<string, CardIntent>;
 }
 
-export const STORAGE_KEY = "flexivo-demo-v9";
-export const STORAGE_VERSION = 9;
+export const STORAGE_KEY = "flexivo-demo-v10";
+export const STORAGE_VERSION = 10;
 
 export function newId(prefix: string): string {
   return `${prefix}_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;

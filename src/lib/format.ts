@@ -7,6 +7,12 @@ export function formatCRC(amount: Colones): string {
   return `${n < 0 ? "-" : ""}₡${digits}`;
 }
 
+/** 19.99 → "$19,99" (punto de miles y coma decimal, como el resto de la app). */
+export function formatUSD(amount: number): string {
+  const [int, dec] = Math.abs(amount).toFixed(2).split(".");
+  return `${amount < 0 ? "-" : ""}$${int.replace(/\B(?=(\d{3})+(?!\d))/g, ".")},${dec}`;
+}
+
 /** "2026-12-21" → "21/12/2026" */
 export function formatDate(date: ISODate): string {
   const [y, m, d] = date.split("-");

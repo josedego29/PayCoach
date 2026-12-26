@@ -139,9 +139,10 @@ describe("semilla (relativa a hoy, estados que salen de las reglas)", () => {
     expect(home.summary.progress?.toBook).toBe(1);
   });
 
-  it("Mariana faltó ayer y no se descontó (ajuste propio)", () => {
+  it("Mariana faltó el sábado (ayer fue domingo) y no se descontó (ajuste propio)", () => {
     const missed = db().sessions.find((s) => s.clientId === named("Mariana").client.id && s.attendance === "no_asistio")!;
-    expect(missed.date).toBe("2026-12-20");
+    expect(missed.date).toBe("2026-12-12"); // la primera de sus dos faltas
+    expect(db().sessions.some((s) => s.clientId === named("Mar").client.id && s.date === "2026-12-19" && s.attendance === "no_asistio")).toBe(true);
     expect(missed.deducted).toBe(false);
     expect(progressOf("Mariana").used).toBe(2);
   });
@@ -410,11 +411,11 @@ describe("espacios libres y agendar", () => {
   });
 
   it("espacio ocupado, horario inexistente y horario pasado → Error", () => {
-    expect(() => svc.bookSession(tokenOf("Daniel"), "2026-12-24", "06:00")).toThrow(/no está disponible/); // ocupado por Valeria
-    expect(() => svc.bookSession(tokenOf("Daniel"), "2026-12-22", "06:15")).toThrow(/no está disponible/);
-    expect(() => svc.bookSession(tokenOf("Daniel"), "2026-12-27", "06:00")).toThrow(/no está disponible/); // domingo
-    expect(() => svc.bookSession(tokenOf("Daniel"), "2026-12-21", "10:30")).toThrow(/ya pasó/); // son las 12:00
-    expect(() => svc.bookSession(tokenOf("Daniel"), "2026-12-18", "10:30")).toThrow(/ya pasó/);
+    expect(() => svc.bookSession(tokenOf("Andrea"), "2026-12-24", "06:00")).toThrow(/reservado para otro cliente/); // horario fijo de Valeria
+    expect(() => svc.bookSession(tokenOf("Andrea"), "2026-12-22", "06:15")).toThrow(/no está disponible/);
+    expect(() => svc.bookSession(tokenOf("Andrea"), "2026-12-27", "06:00")).toThrow(/no está disponible/); // domingo
+    expect(() => svc.bookSession(tokenOf("Andrea"), "2026-12-21", "10:30")).toThrow(/ya pasó/); // son las 12:00
+    expect(() => svc.bookSession(tokenOf("Andrea"), "2026-12-18", "10:30")).toThrow(/ya pasó/);
   });
 
   it("no se agenda después del vencimiento ni con el paquete sin pagar", () => {
@@ -465,13 +466,14 @@ describe("compra con tarjeta (pasarela simulada y webhook firmado)", () => {
   });
 
   it("si el paquete anterior seguía vigente, las sesiones sin usar se suman como extras", async () => {
-    const before = progressOf("Daniel"); // 12, 7 usadas, 5 por usar, 3 agendadas
-    expect(before).toMatchObject({ remaining: 5, booked: 3 });
+    db().recurringSlots = []; // sin horario fijo que agende más en el paquete nuevo
+    const before = progressOf("Daniel"); // 12, 7 usadas, 5 por usar, 5 agendadas (2 las puso el horario fijo)
+    expect(before).toMatchObject({ remaining: 5, booked: 5 });
     await svc.buyPackage(tokenOf("Daniel"), "offer_12", "card");
     const s = statusOf("Daniel");
     expect(s.pkg).toMatchObject({ sessions: 12, extraSessions: 5, startDate: "2026-12-21" });
     expect(s.progress).toMatchObject({ total: 17, attended: 0, remaining: 17 });
-    expect(s.progress!.booked).toBe(2); // las agendadas a futuro pasan al paquete nuevo; la de hoy (ya empezó) queda en el anterior
+    expect(s.progress!.booked).toBe(4); // las agendadas a futuro pasan al paquete nuevo; la de hoy (ya empezó) queda en el anterior
   });
 
   it("paquete vencido no suma sesiones", async () => {
@@ -779,11 +781,11 @@ describe("mensajes del coach", () => {
     expect(s.map((x) => [x.clientName, x.kind, x.reason])).toEqual([
       ["José Pablo Vargas", "felicitacion", "Completó 12 de 12 sesiones"],
       ["Lucía Campos", "felicitacion", "Completó 8 de 8 sesiones"],
-      ["Mariana Solís", "recordatorio", "Faltó a su sesión de ayer"],
+      ["Mariana Solís", "recordatorio", "Faltó el sábado"],
     ]);
     const mariana = s[2];
-    expect(mariana.text).toBe("Te extrañé ayer, Mariana. ¿Agendamos otra sesión esta semana?");
-    expect(mariana.id).toBe(`${named("Mariana").client.id}:Faltó a su sesión de ayer`);
+    expect(mariana.text).toBe("Hola Mariana, ¿todo bien? Cuando podás, agendá otra sesión y retomamos.");
+    expect(mariana.id).toBe(`${named("Mariana").client.id}:Faltó el sábado`);
     expect(s.every((x) => x.sent === null && !x.text.includes("{nombre}"))).toBe(true);
   });
 
@@ -824,7 +826,7 @@ describe("mensajes del coach", () => {
       seen.push(current.templateId);
     }
     expect(seen[1]).not.toBe(seen[0]);
-    expect(new Set(seen).size).toBe(seen.length - 2); // da la vuelta y repite
+    expect(new Set(seen).size).toBe(seen.length - 3); // da la vuelta y repite
     expect(svc.listMessageSuggestions(T).find((x) => x.id === first.id)!.templateId).toBe(current.templateId);
     // La plantilla de "ayer" solo sirve para faltas de ayer; con 'Faltó el sábado' no aparece.
     const eligible = bankTemplates("recordatorio").filter((t) => !t.fit);
@@ -1281,7 +1283,7 @@ describe("semilla relativa a la fecha del dispositivo", () => {
   });
 });
 
-describe("persistencia en localStorage (flexivo-demo-v9)", () => {
+describe("persistencia en localStorage (flexivo-demo-v10)", () => {
   function fakeStorage(initial: Record<string, string> = {}) {
     const data = new Map(Object.entries(initial));
     return {
@@ -1307,24 +1309,24 @@ describe("persistencia en localStorage (flexivo-demo-v9)", () => {
     first.setDemoTime("07:10");
     const tokenDaniel = first.listClients(first.getDemoTrainerId()).find((c) => c.client.name.startsWith("Daniel"))!.client.accessToken;
     first.setActiveClientToken(tokenDaniel);
-    const saved = JSON.parse(storage.data.get("flexivo-demo-v9")!);
-    expect(saved.v).toBe(9);
+    const saved = JSON.parse(storage.data.get("flexivo-demo-v10")!);
+    expect(saved.v).toBe(10);
     expect(Array.isArray(saved.state.processedEvents)).toBe(true);
-    expect([...storage.data.keys()]).toEqual(["flexivo-demo-v9"]);
+    expect([...storage.data.keys()]).toEqual(["flexivo-demo-v10"]);
 
     const second = await loadFresh(storage);
     expect(second.today()).toBe("2026-12-24");
     expect(second.getDemoTime()).toBe("07:10");
     expect(second.getActiveClientToken()).toBe(tokenDaniel);
     second.resetDemo();
-    expect(JSON.parse(storage.data.get("flexivo-demo-v9")!).state.clockOffsetDays).toBe(0);
+    expect(JSON.parse(storage.data.get("flexivo-demo-v10")!).state.clockOffsetDays).toBe(0);
   });
 
   it("los eventos de webhook ya procesados sobreviven a la recarga (idempotencia)", async () => {
     const storage = fakeStorage();
     const first = await loadFresh(storage);
     await first.buyPackage(first.listDemoClients().find((c) => c.name.startsWith("Esteban"))!.accessToken, "offer_8", "card");
-    const saved = JSON.parse(storage.data.get("flexivo-demo-v9")!);
+    const saved = JSON.parse(storage.data.get("flexivo-demo-v10")!);
     expect(saved.state.processedEvents).toHaveLength(1);
     const second = await loadFresh(storage);
     expect(second.listPayments(second.getDemoTrainerId()).filter((p) => p.status === "paid" && p.method === "card" && p.createdAt >= NOW.toISOString())).toHaveLength(1);
@@ -1335,7 +1337,7 @@ describe("persistencia en localStorage (flexivo-demo-v9)", () => {
     const a = await loadFresh(old);
     expect(a.listClients(a.getDemoTrainerId())).toHaveLength(8);
     for (const raw of ["{no es json", JSON.stringify({ v: 8, state: {} }), JSON.stringify({ v: 9, state: { clients: [] } }), "null"]) {
-      const b = await loadFresh(fakeStorage({ "flexivo-demo-v9": raw }));
+      const b = await loadFresh(fakeStorage({ "flexivo-demo-v10": raw }));
       expect(b.listClients(b.getDemoTrainerId())).toHaveLength(8);
     }
   });

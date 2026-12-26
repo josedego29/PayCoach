@@ -32,7 +32,7 @@ describe("membresía", () => {
       trialStartedOn: "2026-12-21",
       trialEndsOn: "2027-03-21",
       trialDaysLeft: 90,
-      priceCRC: 9_900,
+      priceUSD: 19.99,
       cardLast4: null,
       nextChargeOn: null,
       cancelAtPeriodEnd: false,
@@ -48,7 +48,7 @@ describe("membresía", () => {
     expect(svc.getMembership(T)).toMatchObject({ status: "vencida", trialDaysLeft: 0, nextChargeOn: null, history: [] });
     expect(svc.setMembershipCard(T, "1234")).toMatchObject({ status: "vencida", cardLast4: "1234", nextChargeOn: null, history: [] });
     expect(svc.payMembershipNow(T)).toMatchObject({ status: "activa", nextChargeOn: "2027-04-21" });
-    expect(svc.getMembership(T).history).toEqual([{ date: "2027-03-21", amountCRC: 9_900, status: "pagado" }]);
+    expect(svc.getMembership(T).history).toEqual([{ date: "2027-03-21", amountUSD: 19.99, status: "pagado" }]);
   });
 
   it("la tarjeta son exactamente 4 dígitos y es obligatoria para pagar", () => {
@@ -132,7 +132,7 @@ describe("banco de mensajes", () => {
   it("lista las plantillas del tipo, marca la elegida y permite elegir otra", () => {
     const list = options();
     expect(list.map((o) => o.template.id).sort()).toEqual(svc.listMessageTemplates(T, "recordatorio").map((t) => t.id).sort());
-    expect(list.filter((o) => o.selected).map((o) => o.template.id)).toEqual(["bank_rec_extranamos"]);
+    expect(list.filter((o) => o.selected).map((o) => o.template.id)).toEqual(["bank_rec_todo_bien"]);
     expect(list.every((o) => !o.hidden && !o.text.includes("{nombre}"))).toBe(true);
     expect(svc.chooseSuggestionTemplate(T, sug().id, "bank_rec_ritmo")).toMatchObject({ templateId: "bank_rec_ritmo" });
     expect(sug().text).toMatch(/^Mariana, no perdás el ritmo/);

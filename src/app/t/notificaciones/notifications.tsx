@@ -3,6 +3,7 @@
 import { BackHeader } from "@/components/BackHeader";
 import { Button } from "@/components/Button";
 import { IconCard, IconCheck, IconClock, IconMessage, IconStar } from "@/components/icons";
+import { RecurringSuggestion } from "@/components/RecurringSuggestion";
 import { tryAction } from "@/components/run-action";
 import { EmptyNote, SampleNote } from "@/components/Section";
 import { Skeleton, useNow, useTrainerId } from "@/components/useDemo";
@@ -56,14 +57,20 @@ function Group({ title, items, trainerId, now }: { title: string; items: CoachNo
       <h2 className="mb-2 text-[13px] font-bold uppercase tracking-[0.06em] text-muted">{title}</h2>
       <div className="flex flex-col gap-3">
         {items.map((n) => (
-          <Item key={n.id} n={n} trainerId={trainerId} now={now} />
+          n.kind === "horario_fijo" ? (
+            <RecurringSuggestion key={n.id} trainerId={trainerId} clientId={n.clientId} clientName={n.clientName} detail={n.detail} />
+          ) : (
+            <Item key={n.id} n={n} trainerId={trainerId} now={now} />
+          )
         ))}
       </div>
     </section>
   );
 }
 
-function Icon({ kind }: { kind: CoachNotification["kind"] }) {
+type ItemNotification = Exclude<CoachNotification, { kind: "horario_fijo" }>;
+
+function Icon({ kind }: { kind: ItemNotification["kind"] }) {
   const map = {
     asistencia: { Ic: IconClock, cls: "bg-warn/12 text-warn-deep" },
     pago_recibido: { Ic: IconCheck, cls: "bg-accent/12 text-accent-deep" },
@@ -78,7 +85,7 @@ function Icon({ kind }: { kind: CoachNotification["kind"] }) {
   );
 }
 
-function Item({ n, trainerId, now }: { n: CoachNotification; trainerId: string; now: Date }) {
+function Item({ n, trainerId, now }: { n: ItemNotification; trainerId: string; now: Date }) {
   let title = "";
   let body = "";
   if (n.kind === "asistencia") {

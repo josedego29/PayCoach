@@ -33,7 +33,10 @@ export function BlockDaysSheet({
   const [from, setFrom] = useState<ISODate>(initialDate);
   const [to, setTo] = useState<ISODate>(initialDate);
   const [reason, setReason] = useState("");
-  const sessions = from && to && from <= to ? sessionsOnDays(trainerId, from, to) : [];
+  const all = from && to && from <= to ? sessionsOnDays(trainerId, from, to) : [];
+  // Las del horario fijo se quitan solas al bloquear; solo hay que atender las demás.
+  const sessions = all.filter((e) => !e.recurring);
+  const automatic = all.length - sessions.length;
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -103,6 +106,13 @@ export function BlockDaysSheet({
               ))}
             </ul>
           </div>
+        )}
+        {automatic > 0 && (
+          <p role="status" className="text-sm text-muted">
+            {automatic === 1
+              ? "1 sesión de horario fijo de esos días se quita sola y no se descuenta."
+              : `${automatic} sesiones de horario fijo de esos días se quitan solas y no se descuentan.`}
+          </p>
         )}
         <Button type="submit" full className="mt-1">
           {from === to ? "Bloquear día" : "Bloquear días"}
