@@ -1,4 +1,4 @@
-// E2E de Flexivo (v6 + v7 + v8 + v9 + v10): recorre los flujos de las secciones "v6 — Flexivo", "v7 — cambios pedidos por Bryan",
+// E2E de Flexivo (v6 + v7 + v8 + v9 + v10 + v11): recorre los flujos de las secciones "v6 — Flexivo", "v7 — cambios pedidos por Bryan",
 // "v8 — reunión de Diego con Bryan" y "v9 — ronda corta de Diego" de docs/DEMO_SPEC.md contra el sitio estático.
 // Uso: BASE_URL=http://localhost:3400/PayCoach node e2e/smoke.mjs
 // Cada caso usa un contexto nuevo (localStorage limpio) y imprime PASS/FAIL. Exit 1 si algo falla.
@@ -126,6 +126,14 @@ async function openDemoSheet(page) {
 async function openPanel(page) {
   await goto(page, "/t/");
   await page.getByText("Cobrado en").first().waitFor();
+}
+
+/** v11: elige el límite para reagendar en Ajustes del coach ("Sin límite", "12 horas", …). */
+async function setCutoff(page, label) {
+  await goto(page, "/t/ajustes/");
+  await page.getByRole("button", { name: /Límite para reagendar/ }).click();
+  await page.getByRole("group", { name: "Límite para reagendar" }).getByRole("button", { name: label, exact: true }).click();
+  await page.getByText("Límite actualizado").first().waitFor();
 }
 
 /** v8: "+1 día", "+7 días" o "+30 días" desde la hoja Demo. */
@@ -944,10 +952,10 @@ try {
         assert(r.status() === 200, `ícono ${size} HTTP ${r.status()}`);
       }
     }],
-    ["t2. sw.js con CACHE_VERSION v10 y service worker registrado", async (page) => {
+    ["t2. sw.js con CACHE_VERSION v11 y service worker registrado", async (page) => {
       const sw = await page.request.get(`${BASE}/sw.js`);
       const body = await sw.text();
-      assert(/CACHE_VERSION\s*=\s*"v10"/.test(body), "sw.js no tiene CACHE_VERSION v10");
+      assert(/CACHE_VERSION\s*=\s*"v11"/.test(body), "sw.js no tiene CACHE_VERSION v11");
       await goto(page, "/t/");
       await page.getByText("Cobrado en").first().waitFor();
       const ok = await page.evaluate(async () => {
@@ -1563,6 +1571,7 @@ try {
   // v8-L. Reagendar (cliente) con límite mensual, y cambio del límite en Ajustes del coach
   await caseSteps(browser, IPHONE, "v8l", [
     ["v8-l1. en /c/ Valeria ve 'Reagendar' en una sesión futura; en el formulario 'Te quedan 2 cambios este mes'", async (page) => {
+      await setCutoff(page, "Sin límite"); // v11: que no dependa de la hora de la corrida
       await goto(page, "/c/");
       await page.getByText("Hola, Valeria").first().waitFor();
       await page.getByRole("link", { name: "Reagendar", exact: true }).first().click();
@@ -1754,6 +1763,7 @@ try {
       assert(/Andrés no atiende ese día \(Vacaciones\)/.test(t), "no aparece 'Andrés no atiende ese día (Vacaciones)'");
     }],
     ["v9-b8. Reagendar a un día bloqueado: no se puede elegir y 'Confirmar cambio' queda deshabilitado", async (page) => {
+      await setCutoff(page, "Sin límite"); // v11: que no dependa de la hora de la corrida
       await goto(page, "/c/");
       await page.getByText("Hola, Valeria").first().waitFor();
       // v10: la sesión automática del día bloqueado se quitó; si no queda ninguna para mover, se agenda una.
@@ -2197,6 +2207,83 @@ try {
       });
     }
   }
+
+  // ---------------------------------------------------------------------------------------------
+  // v11. Tiempo límite para reagendar. La hora se congela a las 05:00: la sesión de hoy de Valeria
+  // (6:00) queda a 1 h y la siguiente (otro día) a 25 h o más, sin importar la hora real.
+  // ---------------------------------------------------------------------------------------------
+  const row = (page, text) => page.locator("li").filter({ hasText: text });
+  const noOverflow = async (page) => {
+    assert((await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 0, "desborde horizontal");
+    const small = await page.evaluate(measureTargets);
+    assert(small.length === 0, `elementos < 44 px: ${small.slice(0, 5).map((x) => `"${x.text}" (${x.h}px)`).join("; ")}`);
+  };
+  const checkWhatsapp = async (scope) => {
+    const link = scope.getByRole("link", { name: "Escribirle a Andrés", exact: true });
+    await link.waitFor();
+    const url = new URL(await link.getAttribute("href"));
+    assert(url.origin + url.pathname === "https://wa.me/50688880000", `enlace ${url.href}`);
+    const text = url.searchParams.get("text");
+    assert(/^Hola Andrés, tengo un imprevisto con mi sesión del \S+ \d+ a las 6:00 a\. m\.$/.test(text), `mensaje: ${text}`);
+    assert((await link.getAttribute("target")) === "_blank", "falta target _blank");
+    assert((await link.getAttribute("rel")) === "noopener", "falta rel noopener");
+  };
+  const REASON = "Ya no podés reagendar esta sesión: Andrés pide hacerlo con al menos 12 horas de anticipación.";
+
+  await caseSteps(browser, IPHONE, "v11", [
+    ["v11-1. Ajustes: 'Límite para reagendar' en 12 horas por defecto, con ayuda; se cambia y queda guardado", async (page) => {
+      await goto(page, "/t/ajustes/");
+      const item = page.getByRole("button", { name: /Límite para reagendar/ });
+      await item.getByText("12 horas", { exact: true }).waitFor();
+      await item.getByText("Pasado este tiempo, tus clientes no pueden mover la sesión desde la app.").waitFor();
+      await item.click();
+      const group = page.getByRole("group", { name: "Límite para reagendar" });
+      assert((await group.getByRole("button").allInnerTexts()).join("|") === "Sin límite|2 horas|4 horas|6 horas|12 horas|24 horas|48 horas", "opciones distintas");
+      await noOverflow(page);
+      await setCutoff(page, "24 horas");
+      await page.reload({ waitUntil: "load" });
+      await item.getByText("24 horas", { exact: true }).waitFor();
+      await setCutoff(page, "12 horas");
+      await item.getByText("12 horas", { exact: true }).waitFor();
+    }],
+    ["v11-2. a las 05:00 la sesión de hoy muestra el motivo y 'Escribirle a Andrés' (wa.me); la lejana dice 'Podés moverla hasta el…'", async (page) => {
+      await openPanel(page);
+      await freezeAt(page, "05:00");
+      await goto(page, "/c/");
+      const today = row(page, "Hoy");
+      assert((await today.getByRole("link", { name: "Reagendar", exact: true }).count()) === 0, "la sesión de hoy todavía se puede mover");
+      await today.getByRole("button", { name: "Reagendar", exact: true }).click();
+      await today.getByText(REASON, { exact: false }).waitFor();
+      await checkWhatsapp(today);
+      const far = page.locator("li").filter({ has: page.getByRole("link", { name: "Reagendar", exact: true }) }).first();
+      await far.getByText(/Podés moverla hasta el (lun|mar|mié|jue|vie|sáb|dom) \d+, 6:00 p\. m\./).waitFor();
+      await noOverflow(page);
+    }],
+    ["v11-3. /c/agendar/?reagendar= de la sesión de hoy: motivo y WhatsApp, sin horarios para elegir", async (page) => {
+      const id = await page.evaluate((date) => {
+        const { state } = JSON.parse(localStorage.getItem("flexivo-demo-v11"));
+        return state.sessions.find((x) => x.clientId === "client_valeria" && x.date === date && x.attendance === "sin_marcar").id;
+      }, CR_TODAY);
+      await goto(page, `/c/agendar/?reagendar=${id}`);
+      await page.getByText(REASON, { exact: false }).waitFor();
+      await checkWhatsapp(page);
+      assert((await page.getByRole("radiogroup").count()) === 0, "ofrece horarios");
+      await noOverflow(page);
+    }],
+    ["v11-4. 'Sin límite': la sesión de hoy (a 1 h) se puede reagendar", async (page) => {
+      await setCutoff(page, "Sin límite");
+      await goto(page, "/c/");
+      const today = row(page, "Hoy");
+      await today.getByText(/Podés moverla hasta el .*, 6:00 a\. m\./).waitFor();
+      await today.getByRole("link", { name: "Reagendar", exact: true }).click();
+      await page.waitForURL(/\/c\/agendar\/\?reagendar=/);
+      await page.getByText(/Te quedan 2 cambios este mes/).first().waitFor();
+      await page.getByRole("radiogroup", { name: "Espacios libres" }).getByRole("radio").first().click();
+      await page.getByRole("button", { name: "Confirmar cambio", exact: true }).click();
+      await page.waitForURL(/\/c\/$/);
+      await page.getByText("Sesión reagendada.").first().waitFor();
+    }],
+  ]);
 
   // w. Consola, página y HTTP ≥ 400
   // Ruido conocido: el prefetch de Next sin red y el favicon no cuentan (el sitio no define favicon.ico).

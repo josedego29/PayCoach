@@ -963,6 +963,7 @@ describe("ajustes y paquetes del coach", () => {
       whatsappOnOverdue: true,
       proTrial: true,
       clientReschedulesPerMonth: 2,
+      rescheduleCutoffHours: 12,
       hiddenTemplateIds: [],
       freeSlotTimes: ["06:00", "07:30", "09:00", "10:30", "16:00", "17:30"],
       workDays: [1, 2, 3, 4, 5, 6],
@@ -1283,7 +1284,7 @@ describe("semilla relativa a la fecha del dispositivo", () => {
   });
 });
 
-describe("persistencia en localStorage (flexivo-demo-v10)", () => {
+describe("persistencia en localStorage (flexivo-demo-v11)", () => {
   function fakeStorage(initial: Record<string, string> = {}) {
     const data = new Map(Object.entries(initial));
     return {
@@ -1309,24 +1310,24 @@ describe("persistencia en localStorage (flexivo-demo-v10)", () => {
     first.setDemoTime("07:10");
     const tokenDaniel = first.listClients(first.getDemoTrainerId()).find((c) => c.client.name.startsWith("Daniel"))!.client.accessToken;
     first.setActiveClientToken(tokenDaniel);
-    const saved = JSON.parse(storage.data.get("flexivo-demo-v10")!);
-    expect(saved.v).toBe(10);
+    const saved = JSON.parse(storage.data.get("flexivo-demo-v11")!);
+    expect(saved.v).toBe(11);
     expect(Array.isArray(saved.state.processedEvents)).toBe(true);
-    expect([...storage.data.keys()]).toEqual(["flexivo-demo-v10"]);
+    expect([...storage.data.keys()]).toEqual(["flexivo-demo-v11"]);
 
     const second = await loadFresh(storage);
     expect(second.today()).toBe("2026-12-24");
     expect(second.getDemoTime()).toBe("07:10");
     expect(second.getActiveClientToken()).toBe(tokenDaniel);
     second.resetDemo();
-    expect(JSON.parse(storage.data.get("flexivo-demo-v10")!).state.clockOffsetDays).toBe(0);
+    expect(JSON.parse(storage.data.get("flexivo-demo-v11")!).state.clockOffsetDays).toBe(0);
   });
 
   it("los eventos de webhook ya procesados sobreviven a la recarga (idempotencia)", async () => {
     const storage = fakeStorage();
     const first = await loadFresh(storage);
     await first.buyPackage(first.listDemoClients().find((c) => c.name.startsWith("Esteban"))!.accessToken, "offer_8", "card");
-    const saved = JSON.parse(storage.data.get("flexivo-demo-v10")!);
+    const saved = JSON.parse(storage.data.get("flexivo-demo-v11")!);
     expect(saved.state.processedEvents).toHaveLength(1);
     const second = await loadFresh(storage);
     expect(second.listPayments(second.getDemoTrainerId()).filter((p) => p.status === "paid" && p.method === "card" && p.createdAt >= NOW.toISOString())).toHaveLength(1);
@@ -1337,7 +1338,7 @@ describe("persistencia en localStorage (flexivo-demo-v10)", () => {
     const a = await loadFresh(old);
     expect(a.listClients(a.getDemoTrainerId())).toHaveLength(8);
     for (const raw of ["{no es json", JSON.stringify({ v: 8, state: {} }), JSON.stringify({ v: 9, state: { clients: [] } }), "null"]) {
-      const b = await loadFresh(fakeStorage({ "flexivo-demo-v10": raw }));
+      const b = await loadFresh(fakeStorage({ "flexivo-demo-v11": raw }));
       expect(b.listClients(b.getDemoTrainerId())).toHaveLength(8);
     }
   });

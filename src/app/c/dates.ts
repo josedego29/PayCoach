@@ -1,4 +1,4 @@
-import type { ISODate, ISODateTime, HHMM, RescheduleAllowance } from "@/lib/domain/types";
+import type { ISODate, ISODateTime, HHMM } from "@/lib/domain/types";
 
 const dayMonth = new Intl.DateTimeFormat("es-CR", { day: "numeric", month: "long", timeZone: "UTC" });
 const weekdayShort = new Intl.DateTimeFormat("es-CR", { weekday: "short", timeZone: "UTC" });
@@ -95,9 +95,9 @@ export function logDay(iso: ISODate): string {
   return `${weekdayAbbrOf(iso).toLowerCase()} ${dayNumber(iso)} ${month}`;
 }
 
-/** Por qué no se puede reagendar (null si todavía hay cupo). */
-export function rescheduleBlock({ limit, remaining, resetsOn }: RescheduleAllowance, coach: string): string | null {
-  if (limit === 0) return "Tu coach no permite reagendar desde la app.";
-  if (remaining > 0) return null;
-  return `Ya reagendaste ${plural(limit, "sesión", "sesiones")} este mes, el máximo que permite ${coach}. Se renueva el ${resetsOn.endsWith("-01") ? `1 de ${monthName(resetsOn.slice(0, 7))}` : longDate(resetsOn)}.`;
+/** Instante de cierre para reagendar (hora de Costa Rica) → "jue 24, 6:00 p. m." */
+export function closesLabel(iso: ISODateTime): string {
+  const date = crDateOf(iso);
+  const time = new Date(Date.parse(iso) - 6 * 3_600_000).toISOString().slice(11, 16);
+  return `${weekdayAbbrOf(date).toLowerCase()} ${dayNumber(date)}, ${fmtTime(time)}`;
 }

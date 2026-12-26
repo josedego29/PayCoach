@@ -1,4 +1,4 @@
-// Fachada de servicios de Flexivo (v10): lo ÚNICO que la UI importa de src/lib (junto con
+// Fachada de servicios de Flexivo (v11): lo ÚNICO que la UI importa de src/lib (junto con
 // domain/types y format). Contrato fijado por el agente de decisiones: el backend implementa
 // los cuerpos, la UI programa contra estas firmas. No cambiar firmas sin acordarlo.
 //
@@ -13,6 +13,7 @@ import {
   ACCENT_PRESETS,
   MEMBERSHIP_PRICE_USD,
   MUSCLE_GROUPS,
+  RESCHEDULE_CUTOFF_OPTIONS,
   TECHNIQUES,
   type AgendaEntry,
   type Attendance,
@@ -363,6 +364,7 @@ export function updateTrainerSettings(
     if (patch[key] !== undefined && typeof patch[key] !== "boolean") fail("Ajuste inválido.");
   }
   if (patch.clientReschedulesPerMonth !== undefined) validateRescheduleLimit(patch.clientReschedulesPerMonth);
+  if (patch.rescheduleCutoffHours !== undefined) validateRescheduleCutoff(patch.rescheduleCutoffHours);
   if (patch.hiddenTemplateIds !== undefined) validateHiddenTemplates(trainerId, patch.hiddenTemplateIds);
   const branding = patch.branding !== undefined ? mergeBranding(s.branding, patch.branding) : undefined;
   if (branding) s.branding = branding;
@@ -370,6 +372,7 @@ export function updateTrainerSettings(
   if (patch.deductOnNoShow !== undefined) s.deductOnNoShow = patch.deductOnNoShow;
   if (patch.whatsappOnOverdue !== undefined) s.whatsappOnOverdue = patch.whatsappOnOverdue;
   if (patch.clientReschedulesPerMonth !== undefined) s.clientReschedulesPerMonth = patch.clientReschedulesPerMonth;
+  if (patch.rescheduleCutoffHours !== undefined) s.rescheduleCutoffHours = patch.rescheduleCutoffHours;
   if (patch.hiddenTemplateIds !== undefined) s.hiddenTemplateIds = [...new Set(patch.hiddenTemplateIds)];
   if (patch.freeSlotTimes !== undefined) s.freeSlotTimes = [...new Set(patch.freeSlotTimes)].sort();
   if (patch.workDays !== undefined) s.workDays = [...patch.workDays].sort((a, b) => a - b);
@@ -1910,7 +1913,57 @@ function allowanceFor(client: Client): RescheduleAllowance {
   const month = monthOf(todayCR());
   const limit = db().settings.clientReschedulesPerMonth;
   const used = db().reschedules.filter((r) => r.clientId === client.id && monthOf(r.date) === month).length;
-  return { used, limit, remaining: Math.max(0, limit - used), resetsOn: addMonths(`${month}-01`, 1) };
+  return {
+    used,
+    limit,
+    remaining: Math.max(0, limit - used),
+    resetsOn: addMonths(`${month}-01`, 1),
+    cutoffHours: db().settings.rescheduleCutoffHours,
+  };
+}
+
+/** Cierre del plazo para que el cliente mueva la sesión: inicio − límite del coach (con 0, el inicio). */
+const rescheduleClosesAt = (session: Session): number =>
+  crInstant(session.date, session.start).getTime() - db().settings.rescheduleCutoffHours * 3_600_000;
+
+/**
+ * Por qué el cliente no puede mover esa sesión suya ahora (null = sí puede). `contact` indica si
+ * tiene sentido ofrecerle escribirle al coach.
+ */
+function rescheduleBlockFor(client: Client, session: Session): { reason: string; contact: boolean } | null {
+  const at = nowDate();
+  if (session.attendance !== "sin_marcar") return { reason: "Esa sesión ya tiene la asistencia marcada.", contact: false };
+  if (hasStarted(session, at)) return { reason: "Esa sesión ya empezó, así que no se puede cambiar.", contact: false };
+  const coach = firstName(db().trainer.name);
+  const allowance = allowanceFor(client);
+  if (allowance.remaining <= 0) {
+    if (allowance.limit === 0) {
+      return { reason: `${coach} no permite reagendar desde la app. Escribile para cambiar tu sesión.`, contact: true };
+    }
+    const times = `${allowance.limit} ${allowance.limit === 1 ? "sesión" : "sesiones"}`;
+    return {
+      reason: `Ya reagendaste ${times} este mes, el máximo que permite ${coach}. Se renueva el ${formatDayMonth(allowance.resetsOn)}.`,
+      contact: true,
+    };
+  }
+  const hours = allowance.cutoffHours;
+  if (hours > 0 && at.getTime() > rescheduleClosesAt(session)) {
+    const notice = `${hours} ${hours === 1 ? "hora" : "horas"}`;
+    return {
+      reason: `Ya no podés reagendar esta sesión: ${coach} pide hacerlo con al menos ${notice} de anticipación. Escribile si tenés un imprevisto.`,
+      contact: true,
+    };
+  }
+  return null;
+}
+
+/** wa.me del coach (su número SINPE, el único que tiene) con el mensaje armado sobre esa sesión. */
+function coachWhatsappUrl(session: Session): string {
+  const digits = db().trainer.sinpePhone.replace(/\D/g, "");
+  const phone = digits.length === 8 ? `506${digits}` : digits;
+  const day = `${weekdayShort(weekdayOf(session.date)).toLowerCase()} ${Number(session.date.slice(8))}`;
+  const text = `Hola ${firstName(db().trainer.name)}, tengo un imprevisto con mi sesión del ${day} a las ${formatTime12(session.start)}`;
+  return `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
 }
 
 export function getRescheduleAllowance(accessToken: string): RescheduleAllowance | null {
@@ -1921,20 +1974,13 @@ export function getRescheduleAllowance(accessToken: string): RescheduleAllowance
  * El cliente mueve una de sus sesiones futuras sin marcar a un espacio libre del coach.
  * Cuenta contra el cupo del mes en que se hace el cambio. Error claro si llegó al límite
  * ("Ya reagendaste 2 sesiones este mes, el máximo que permite Andrés. Se renueva el 1 de enero."),
- * si el espacio no está libre, si ya pasó o si la sesión ya empezó.
+ * si faltan menos de rescheduleCutoffHours para el inicio, si el espacio no está libre, si ya pasó o si la sesión ya empezó.
  */
 export function rescheduleMySession(accessToken: string, sessionId: string, date: ISODate, start: HHMM): AgendaEntry {
   const client = requireClientByToken(accessToken);
   const session = db().sessions.find((x) => x.id === sessionId && x.clientId === client.id) ?? fail("No encontramos esa sesión.");
-  if (session.attendance !== "sin_marcar") fail("Esa sesión ya tiene la asistencia marcada.");
-  if (hasStarted(session, nowDate())) fail("Esa sesión ya empezó, así que no se puede cambiar.");
-  const allowance = allowanceFor(client);
-  if (allowance.remaining <= 0) {
-    const coach = firstName(db().trainer.name);
-    if (allowance.limit === 0) fail(`${coach} no permite reagendar desde la app. Escribile para cambiar tu sesión.`);
-    const times = `${allowance.limit} ${allowance.limit === 1 ? "sesión" : "sesiones"}`;
-    fail(`Ya reagendaste ${times} este mes, el máximo que permite ${coach}. Se renueva el ${formatDayMonth(allowance.resetsOn)}.`);
-  }
+  const block = rescheduleBlockFor(client, session);
+  if (block) fail(block.reason);
   if (!isValidDate(date)) fail("La fecha no es válida.");
   if (!isValidTime(start)) fail("La hora debe tener el formato HH:MM, por ejemplo 07:30.");
   if (crInstant(date, start).getTime() <= nowDate().getTime()) fail("Ese horario ya pasó. Elegí otro.");
@@ -2280,9 +2326,19 @@ export function getMyRecurringSlots(accessToken: string): RecurringSlot[] {
 // El coach (rescheduleSession) no tiene este límite.
 // =====================================================================================
 
+function validateRescheduleCutoff(hours: number): void {
+  if (!(RESCHEDULE_CUTOFF_OPTIONS as readonly number[]).includes(hours)) {
+    fail("El límite para reagendar no es una de las opciones permitidas.");
+  }
+}
+
 /** Coach: fija el límite (uno de RESCHEDULE_CUTOFF_OPTIONS). */
 export function setRescheduleCutoffHours(trainerId: string, hours: number): TrainerSettings {
-  void trainerId; void hours; throw new Error("Pendiente (v11).");
+  requireTrainer(trainerId);
+  validateRescheduleCutoff(hours);
+  db().settings.rescheduleCutoffHours = hours;
+  commit();
+  return cloneSettings(db().settings);
 }
 /**
  * Cliente: si puede reagendar esa sesión ahora y, si no, por qué (mismo texto del error), y hasta
@@ -2293,5 +2349,10 @@ export function canRescheduleMySession(
   accessToken: string,
   sessionId: string,
 ): { ok: true; closesAt: string } | { ok: false; reason: string; coachWhatsappUrl: string | null } {
-  void accessToken; void sessionId; throw new Error("Pendiente (v11).");
+  const client = clientByToken(accessToken);
+  const session = client ? db().sessions.find((x) => x.id === sessionId && x.clientId === client.id) : undefined;
+  if (!client || !session) return { ok: false, reason: "No encontramos esa sesión.", coachWhatsappUrl: null };
+  const block = rescheduleBlockFor(client, session);
+  if (!block) return { ok: true, closesAt: new Date(rescheduleClosesAt(session)).toISOString() };
+  return { ok: false, reason: block.reason, coachWhatsappUrl: block.contact ? coachWhatsappUrl(session) : null };
 }

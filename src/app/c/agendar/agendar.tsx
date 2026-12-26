@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import type { AgendaEntry, FreeSlot } from "@/lib/domain/types";
 import {
   bookSession,
+  canRescheduleMySession,
   getClientHome,
   getRescheduleAllowance,
   listBlockedDaysForClient,
@@ -19,8 +20,9 @@ import { Skeleton } from "@/components/useDemo";
 import { IconCalendar, IconCheck, IconLock } from "@/components/icons";
 import { errorMessage } from "@/components/run-action";
 import { showToast } from "@/components/toast";
+import { CoachWhatsappButton } from "../_components/coach-whatsapp";
 import { ClientGate, InvalidLink } from "../_components/gate";
-import { addDays, dayNumber, firstName, fmtTime, fullDay, plural, rescheduleBlock, shortDay, weekdayAbbrOf } from "../dates";
+import { addDays, dayNumber, firstName, fmtTime, fullDay, plural, closesLabel, shortDay, weekdayAbbrOf } from "../dates";
 
 export function Agendar() {
   const sessionId = useSearchParams().get("reagendar");
@@ -35,7 +37,21 @@ function weekFrom(slots: FreeSlot[], today: string): string[] {
   return Array.from({ length: 7 }, (_, i) => addDays(start, i));
 }
 
-function Notice({ title, heading, text, href, label }: { title: string; heading: string; text: string; href: string; label: string }) {
+function Notice({
+  title,
+  heading,
+  text,
+  href,
+  label,
+  extra,
+}: {
+  title: string;
+  heading: string;
+  text: string;
+  href: string;
+  label: string;
+  extra?: React.ReactNode;
+}) {
   return (
     <div className="flex flex-1 flex-col">
       <BackHeader href="/c/" label="Inicio" />
@@ -43,6 +59,7 @@ function Notice({ title, heading, text, href, label }: { title: string; heading:
       <Card tone="dashed" className="mt-5 space-y-3">
         <p className="text-base font-semibold">{heading}</p>
         <p className="text-sm text-muted">{text}</p>
+        {extra}
         <Button href={href} full>
           {label}
         </Button>
@@ -67,15 +84,18 @@ function Reschedule({ token, sessionId }: { token: string; sessionId: string }) 
   if (!entry) {
     return <Notice title={title} heading="Esa sesión ya no se puede cambiar" text="Revisá tus sesiones en el Inicio." href="/c/" label="Ir al Inicio" />;
   }
-  const blocked = rescheduleBlock(allowance, coachFirst);
-  if (blocked) {
+  const can = canRescheduleMySession(token, sessionId);
+  if (!can.ok) {
+    const heading =
+      allowance.limit === 0 ? "No se puede reagendar" : allowance.remaining <= 0 ? "No te quedan cambios este mes" : "Ya pasó el plazo";
     return (
       <Notice
         title={title}
-        heading={allowance.limit === 0 ? "No se puede reagendar" : "No te quedan cambios este mes"}
-        text={blocked}
+        heading={heading}
+        text={can.reason}
         href="/c/"
         label="Ir al Inicio"
+        extra={can.coachWhatsappUrl && <CoachWhatsappButton url={can.coachWhatsappUrl} coach={coachFirst} />}
       />
     );
   }
@@ -87,7 +107,7 @@ function Reschedule({ token, sessionId }: { token: string; sessionId: string }) 
       coach={home.coachName}
       days={weekFrom(slots, today)}
       slots={slots}
-      mode={{ kind: "mover", entry, remaining: allowance.remaining, onDone: setDone }}
+      mode={{ kind: "mover", entry, remaining: allowance.remaining, closesAt: can.closesAt, onDone: setDone }}
     />
   );
 }
@@ -131,7 +151,7 @@ function Body({ token }: { token: string }) {
 
 type Mode =
   | { kind: "nueva"; toBook: number; total: number }
-  | { kind: "mover"; entry: AgendaEntry; remaining: number; onDone: (done: boolean) => void };
+  | { kind: "mover"; entry: AgendaEntry; remaining: number; closesAt: string; onDone: (done: boolean) => void };
 
 const when = (date: string, start: string) => `${shortDay(date).toLowerCase()}, ${fmtTime(start)}`;
 
@@ -196,6 +216,7 @@ function Picker({
             <span className="mt-1 block text-[13px] text-muted">
               {mode.remaining === 1 ? "Te queda 1 cambio" : `Te quedan ${mode.remaining} cambios`} este mes
             </span>
+            <span className="block text-[13px] text-muted">Podés moverla hasta el {closesLabel(mode.closesAt)}</span>
           </p>
         </>
       ) : (

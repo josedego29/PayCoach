@@ -183,7 +183,7 @@ describe("reagendar (cliente)", () => {
   const bookSecond = () => svc.bookSession(tokenOf("Valeria"), "2026-12-28", "06:00");
 
   it("mueve la sesión a un espacio libre y cuenta un uso", () => {
-    expect(allowance()).toEqual({ used: 0, limit: 2, remaining: 2, resetsOn: "2027-01-01" });
+    expect(allowance()).toEqual({ used: 0, limit: 2, remaining: 2, resetsOn: "2027-01-01", cutoffHours: 12 });
     const entry = move("2026-12-22", "16:00");
     expect(entry.session).toMatchObject({ date: "2026-12-22", start: "16:00", attendance: "sin_marcar" });
     expect(allowance()).toMatchObject({ used: 1, remaining: 1 });
@@ -199,7 +199,7 @@ describe("reagendar (cliente)", () => {
       "Ya reagendaste 2 sesiones este mes, el máximo que permite Andrés. Se renueva el 1 de enero.",
     );
     svc.advanceDemoClock(11); // 1 de enero
-    expect(allowance()).toEqual({ used: 0, limit: 2, remaining: 2, resetsOn: "2027-02-01" });
+    expect(allowance()).toEqual({ used: 0, limit: 2, remaining: 2, resetsOn: "2027-02-01", cutoffHours: 12 });
   });
 
   it("el coach cambia el límite (0–10)", () => {

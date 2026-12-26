@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import type { AgendaEntry } from "@/lib/domain/types";
 import { formatCRC } from "@/lib/format";
 import {
+  canRescheduleMySession,
   getActiveClientToken,
   getClientHome,
   getMyRecurringSlots,
@@ -24,9 +25,11 @@ import { Segments } from "@/components/Segments";
 import { ScreenTitle } from "@/components/ScreenTitle";
 import { StatusPill, pillKindFor } from "@/components/StatusPill";
 import { Skeleton, useNow, useStore } from "@/components/useDemo";
+import { CoachWhatsappButton } from "./_components/coach-whatsapp";
 import { ExampleNote, InvalidLink } from "./_components/gate";
 import { MoodMascot } from "./_components/MoodMascot";
 import {
+  closesLabel,
   crDateOf,
   diffDays,
   firstName,
@@ -35,7 +38,6 @@ import {
   perWeekLabel,
   plural,
   relDayLabel,
-  rescheduleBlock,
   startMs,
 } from "./dates";
 
@@ -171,7 +173,8 @@ function InicioBody({ home, now }: { home: ClientHome; now: Date }) {
                 today={today}
                 now={now}
                 highlighted={e === next}
-                blocked={rescheduleBlock(home.reschedule, coachFirst)}
+                token={client.accessToken}
+                coachFirst={coachFirst}
               />
             ))}
           </ol>
@@ -231,18 +234,20 @@ function SessionRow({
   today,
   now,
   highlighted,
-  blocked,
+  token,
+  coachFirst,
 }: {
   entry: AgendaEntry;
   today: string;
   now: Date;
   highlighted: boolean;
-  /** Motivo por el que ya no se puede reagendar; null = sí se puede. */
-  blocked: string | null;
+  token: string;
+  coachFirst: string;
 }) {
   const [showReason, setShowReason] = useState(false);
   const { session } = entry;
   const movable = session.attendance === "sin_marcar" && (entry.timing === "next" || entry.timing === "later");
+  const can = movable ? canRescheduleMySession(token, session.id) : null;
   const action = "-mb-2 mt-1 inline-flex min-h-11 items-center text-sm font-semibold !text-accent-ink"; // "!": la regla global de <a> hereda el color
   let state: React.ReactNode = null;
   if (entry.timing === "now") {
@@ -293,23 +298,31 @@ function SessionRow({
           {session.focus} · {session.durationMin} min
         </p>
         {state && <p className="mt-2 text-[13px] leading-[18px]">{state}</p>}
-        {movable &&
-          (blocked === null ? (
+        {can?.ok && (
+          <>
             <Link prefetch={false} href={`/c/agendar/?reagendar=${encodeURIComponent(session.id)}`} className={action}>
               Reagendar
             </Link>
-          ) : (
-            <>
-              <button type="button" aria-expanded={showReason} onClick={() => setShowReason(!showReason)} className={action}>
-                Reagendar
-              </button>
-              {showReason && (
-                <p role="status" className="anim-fade mt-2 text-[13px] leading-[18px] text-warn">
-                  {blocked}
+            <p className="mt-2 text-[13px] leading-[18px] text-muted">
+              Podés moverla hasta el <span className="whitespace-nowrap">{closesLabel(can.closesAt)}</span>
+            </p>
+          </>
+        )}
+        {can && !can.ok && (
+          <>
+            <button type="button" aria-expanded={showReason} onClick={() => setShowReason(!showReason)} className={action}>
+              Reagendar
+            </button>
+            {showReason && (
+              <div className="anim-fade mt-2 space-y-2">
+                <p role="status" className="text-[13px] leading-[18px] text-warn">
+                  {can.reason}
                 </p>
-              )}
-            </>
-          ))}
+                {can.coachWhatsappUrl && <CoachWhatsappButton url={can.coachWhatsappUrl} coach={coachFirst} />}
+              </div>
+            )}
+          </>
+        )}
       </div>
     </li>
   );

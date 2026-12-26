@@ -1,4 +1,4 @@
-// Datos de ejemplo de Flexivo (v10), relativos a la fecha del dispositivo al cargar o reiniciar.
+// Datos de ejemplo de Flexivo (v11), relativos a la fecha del dispositivo al cargar o reiniciar.
 // Los estados de los clientes NO se fijan a mano: salen de las reglas (paquete, vencimiento,
 // sesiones asistidas, SINPE por confirmar). Lo único que se fabrica son los hechos.
 
@@ -35,7 +35,7 @@ import type {
   RecurringSlot,
   Weekday,
 } from "@/lib/domain/types";
-import { EXTRA_SESSION_PRICE_DEFAULT, TRIAL_MONTHS } from "@/lib/domain/types";
+import { EXTRA_SESSION_PRICE_DEFAULT, RESCHEDULE_CUTOFF_DEFAULT, TRIAL_MONTHS } from "@/lib/domain/types";
 import { newId, type RecurringSkip, type StoreState, type StoredRoutine, type StoredSession } from "@/lib/store/state";
 
 export const DEMO_TRAINER_ID = "trainer_andres";
@@ -156,6 +156,7 @@ export function buildSeed(now: Date): StoreState {
     proTrial: true,
     branding: { logoDataUrl: null, businessName: null, accent: "turquesa", welcome: null },
     clientReschedulesPerMonth: 2,
+    rescheduleCutoffHours: RESCHEDULE_CUTOFF_DEFAULT,
     hiddenTemplateIds: [],
     freeSlotTimes: [...FREE_SLOT_TIMES],
     workDays: [1, 2, 3, 4, 5, 6],

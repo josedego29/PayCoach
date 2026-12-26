@@ -1,4 +1,4 @@
-// Forma del estado de la demo (v10) que se guarda en localStorage.
+// Forma del estado de la demo (v11) que se guarda en localStorage.
 
 import type {
   Client,
@@ -112,8 +112,8 @@ export interface StoreState {
   cardIntents: Record<string, CardIntent>;
 }
 
-export const STORAGE_KEY = "flexivo-demo-v10";
-export const STORAGE_VERSION = 10;
+export const STORAGE_KEY = "flexivo-demo-v11";
+export const STORAGE_VERSION = 11;
 
 export function newId(prefix: string): string {
   return `${prefix}_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;

@@ -20,13 +20,17 @@ import {
   getMembership,
   listMessageTemplates,
   setClientReschedulesPerMonth,
+  setRescheduleCutoffHours,
   listBlockedDays,
   listRecurringSlots,
   today,
   updateTrainerSettings,
 } from "@/lib/services";
+import { RESCHEDULE_CUTOFF_OPTIONS } from "@/lib/domain/types";
 
 const ASK_OPTIONS = [0, 5, 10, 15, 30];
+
+const cutoffLabel = (hours: number) => (hours === 0 ? "Sin límite" : `${hours} horas`);
 
 export function Settings() {
   const { mounted, trainerId } = useTrainerId();
@@ -37,6 +41,7 @@ export function Settings() {
 function Body({ trainerId }: { trainerId: string }) {
   const router = useRouter();
   const [askOpen, setAskOpen] = useState(false);
+  const [cutoffOpen, setCutoffOpen] = useState(false);
   const trainer = getTrainer(trainerId);
   const s = getTrainerSettings(trainerId);
   const clients = countClients(trainerId).todos;
@@ -125,6 +130,27 @@ function Body({ trainerId }: { trainerId: string }) {
             ))}
           </select>
         </div>
+        <ListRow
+          icon={<IconClock className="h-[22px] w-[22px]" />}
+          title="Límite para reagendar"
+          subtitle="Pasado este tiempo, tus clientes no pueden mover la sesión desde la app."
+          value={<span className="text-sm text-muted">{cutoffLabel(s.rescheduleCutoffHours)}</span>}
+          onClick={() => setCutoffOpen((o) => !o)}
+        />
+        {cutoffOpen && (
+          <div role="group" aria-label="Límite para reagendar" className="flex flex-wrap gap-1.5 pb-3">
+            {RESCHEDULE_CUTOFF_OPTIONS.map((h) => (
+              <FilterChip
+                key={h}
+                label={cutoffLabel(h)}
+                selected={s.rescheduleCutoffHours === h}
+                onClick={() => {
+                  if (tryAction(() => setRescheduleCutoffHours(trainerId, h), "Límite actualizado")) setCutoffOpen(false);
+                }}
+              />
+            ))}
+          </div>
+        )}
         <ListRow
           icon={<IconLock className="h-[22px] w-[22px]" />}
           title="Días bloqueados"

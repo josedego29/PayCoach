@@ -22,6 +22,7 @@ describe("la semilla es coherente cualquier día y hora en que se abra la demo",
         const clients = svc.listClients(T);
         const val = clients.find((c) => c.client.name.startsWith("Valeria"))!;
         const home = svc.getClientHome(val.client.accessToken)!;
+        expect(svc.getRescheduleAllowance(val.client.accessToken)!.cutoffHours).toBe(12);
         for (const s of home.sessions) expect(s.routineName ?? "", `sesión ${s.session.date}`).not.toBe("");
         expect(svc.listNotifications(T).some((n) => n.kind === "horario_fijo")).toBe(true);
         for (const c of clients) {
