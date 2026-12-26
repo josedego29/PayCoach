@@ -58,6 +58,7 @@ import {
   type MonthCollections,
   type RescheduleAllowance,
   type ExerciseProgress,
+  type BlockedDay,
 } from "@/lib/domain/types";
 import {
   AGENDA_FIRST_START,
@@ -1376,6 +1377,8 @@ export async function buyPackage(
   offerId: string,
   method: PaymentMethod,
   sinpeReference?: string,
+  /** v9: comprobante (data URL de imagen). Con SINPE se exige comprobante O referencia. */
+  receiptDataUrl?: string | null,
 ): Promise<Payment> {
   const client = requireClientByToken(accessToken);
   const offer = db().offers.find((o) => o.id === offerId && o.trainerId === client.trainerId) ?? fail("El paquete elegido no existe.");
@@ -1419,7 +1422,7 @@ export function listMeasureSeries(accessToken: string): MeasureSeries[] {
 export interface ClientSettingsPatch {
   paymentReminders?: boolean;
   preferredMethod?: PaymentMethod;
-  /** "8888-0000" */
+  /** v9: obsoleto. El cliente ya no edita números SINPE en la app; si viene, se ignora. */
   sinpePhone?: string;
 }
 export function updateClientSettings(accessToken: string, patch: ClientSettingsPatch): Client {
@@ -1905,4 +1908,39 @@ export function setCoachLogo(trainerId: string, dataUrl: string | null): Brandin
   db().settings.branding.logoDataUrl = validateLogo(dataUrl);
   commit();
   return cloneBranding();
+}
+
+// =====================================================================================
+// v9 (Diego). Contrato fijado por el agente de decisiones.
+// =====================================================================================
+
+/** Días bloqueados desde `from` (incluido), por fecha ascendente. */
+export function listBlockedDays(trainerId: string, from: ISODate): BlockedDay[] { void trainerId; void from; return pending(); }
+/**
+ * Bloquea un rango de días (from..to incluidos, máximo 60 días; no en el pasado). Ya bloqueados se
+ * ignoran. Devuelve los días creados. NO cancela sesiones ya agendadas en esos días: la UI
+ * avisa cuántas hay (sessionsOnDays) para que el coach las mueva o cancele.
+ */
+export function blockDays(trainerId: string, from: ISODate, to: ISODate, reason: string | null): BlockedDay[] {
+  void trainerId; void from; void to; void reason; return pending();
+}
+export function unblockDay(trainerId: string, blockedDayId: string): void { void trainerId; void blockedDayId; return pending(); }
+/** Sesiones sin marcar del coach en esas fechas (para avisar al bloquear). */
+export function sessionsOnDays(trainerId: string, from: ISODate, to: ISODate): AgendaEntry[] {
+  void trainerId; void from; void to; return pending();
+}
+/**
+ * Reglas v9 que aplican las funciones existentes: listFreeSlots no ofrece días bloqueados;
+ * bookSession, rescheduleMySession, rescheduleSession y addSessionForClient fallan en días
+ * bloqueados ("Andrés bloqueó el 1 de enero (Feriado)." / para el coach: "Ese día está bloqueado.").
+ * listAgenda incluye los días bloqueados (ver listBlockedDays) y la UI los marca.
+ */
+
+/** Número SINPE del coach para que el cliente lo copie (solo lectura). */
+export function getCoachSinpeForClient(accessToken: string): { phone: string; coachName: string } {
+  void accessToken; return pending();
+}
+/** El cliente reporta un SINPE ya hecho para una sesión extra (antes solo con tarjeta). */
+export async function buyExtraSessionSinpe(accessToken: string, sinpeReference: string | null, receiptDataUrl: string | null): Promise<Payment> {
+  void accessToken; void sinpeReference; void receiptDataUrl; return pending();
 }

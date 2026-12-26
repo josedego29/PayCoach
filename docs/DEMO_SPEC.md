@@ -583,3 +583,32 @@ personalización del coach se aplican como acento del cliente, verificando contr
 día que se siembra (quedan 90 días aprox.). Valeria con registros de peso con series en 3
 ejercicios (para que el progreso del coach tenga datos). Nueva sesión de Valeria la semana que
 viene para poder reagendar.
+
+## v9 — ronda corta de Diego (26 dic)
+
+1. **Bloquear días** (coach): en `/t/agenda/` botón "Bloquear días" → hoja con rango Desde/Hasta
+   (o un solo día) y motivo opcional con atajos "Feriado" / "Vacaciones". Los días bloqueados se
+   ven en la tira de la semana (rayado/atenuado con candado) y al abrir el día: "Bloqueado ·
+   Feriado" con "Desbloquear". Si hay sesiones agendadas en esos días, la hoja avisa "Tenés 2
+   sesiones esos días; movelas o cancelalas" con enlace a cada una (no se cancelan solas).
+   Clientes: esos días no ofrecen espacios en Agendar ni Reagendar (el día aparece atenuado con
+   "Sin espacios: Andrés no atiende"). Lista de días bloqueados próximos también en Ajustes >
+   "Días bloqueados". Semilla: 1 de enero bloqueado como "Feriado".
+2. **Rutinas del coach como las del cliente**: `/t/rutinas/`, favoritas y detalle de rutinas del
+   cliente usan el mismo lenguaje visual que `/c/rutinas/` (tarjetas numeradas, chips de tipo de
+   ejecución, grupos con barra lateral, "4 × 8 · 90 s", acciones en una fila de íconos con
+   texto: Editar, Asignar, Borrar). El editor mantiene sus controles pero con ese estilo.
+   Componentes compartidos en `src/components/routine/` usados por ambos lados.
+3. **SINPE de solo lectura**: el cliente ya no edita números SINPE (se quita la fila editable de
+   Ajustes). En Pagar con SINPE se muestra el número del coach grande, con nombre y monto, y
+   botón **"Copiar número"** (portapapeles; toast "Número copiado"; sin portapapeles, el número
+   queda seleccionable). También "Copiar monto".
+4. **Comprobante de SINPE**: después de hacer el SINPE, el cliente **sube la foto del
+   comprobante** (input file image/*, con cámara en el teléfono) → vista previa → "Enviar
+   comprobante". La referencia pasa a opcional. Se reduce en el navegador a ≤ 1280 px y
+   ≤ 400 KB. Sirve para paquetes y para la sesión extra. El coach ve una miniatura en "SINPE por
+   confirmar" (Panel y cliente); al tocarla se abre a pantalla completa para comparar antes de
+   Confirmar / No llegó. Semilla: un SINPE pendiente con comprobante de ejemplo generado (imagen
+   de muestra hecha en SVG/canvas que diga "Comprobante de ejemplo", nunca un comprobante real).
+
+`STORAGE_VERSION` 9 (`flexivo-demo-v9`), `CACHE_VERSION` `v9`.

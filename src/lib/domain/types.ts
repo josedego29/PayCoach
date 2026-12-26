@@ -227,6 +227,12 @@ export interface Payment {
   status: PaymentStatus;
   /** Referencia SINPE o ID de cargo de la pasarela. */
   reference: string;
+  /**
+   * v9: comprobante del SINPE que subió el cliente, como data URL (image/png, image/jpeg o
+   * image/webp), reducido en el navegador a ≤ 1280 px de lado y ≤ 400 KB. null si no subió.
+   * Opcional para datos viejos.
+   */
+  receiptDataUrl?: string | null;
   /** Desglose simulado del cargo con tarjeta; null en SINPE. */
   fees: PaymentFees | null;
   createdAt: ISODateTime;
@@ -633,4 +639,15 @@ export interface ExerciseProgress {
   logs: WeightLog[];
   /** Mejor peso y su fecha, o null. */
   best: { kg: number; date: ISODate } | null;
+}
+
+// ---------- v9: días bloqueados ----------
+
+/** Día bloqueado por el coach (feriado, vacaciones…). No se ofrecen espacios ese día. */
+export interface BlockedDay {
+  id: string;
+  trainerId: string;
+  date: ISODate;
+  /** "Feriado", "Vacaciones"… 0–40 caracteres; null = sin motivo. */
+  reason: string | null;
 }
