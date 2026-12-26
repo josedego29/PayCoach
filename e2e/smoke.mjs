@@ -1,11 +1,12 @@
-// E2E de Flexivo (v6 + v7 + v8): recorre los flujos de las secciones "v6 — Flexivo", "v7 — cambios pedidos por Bryan"
-// y "v8 — reunión de Diego con Bryan" de docs/DEMO_SPEC.md contra el sitio estático.
+// E2E de Flexivo (v6 + v7 + v8 + v9): recorre los flujos de las secciones "v6 — Flexivo", "v7 — cambios pedidos por Bryan",
+// "v8 — reunión de Diego con Bryan" y "v9 — ronda corta de Diego" de docs/DEMO_SPEC.md contra el sitio estático.
 // Uso: BASE_URL=http://localhost:3400/PayCoach node e2e/smoke.mjs
 // Cada caso usa un contexto nuevo (localStorage limpio) y imprime PASS/FAIL. Exit 1 si algo falla.
 // La hora del panel se congela con el modo Demo (píldora "Demo" → Hora → Congelar → 07:30) para que la
 // prueba no dependa de la hora real. Los hosts de YouTube nunca salen a red: se responde vacío y se registran.
 import { createRequire } from "node:module";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { deflateSync } from "node:zlib";
 
 const require = createRequire(import.meta.url);
 const { chromium, devices } = require("/opt/node-tools/node_modules/playwright");
@@ -80,8 +81,9 @@ async function caseRun(browser, name, device, label, fn) {
 }
 
 /** Varios pasos en un mismo contexto (estado compartido); cada paso es un check aparte. */
-async function caseSteps(browser, device, label, steps) {
-  const ctx = await browser.newContext({ ...device, acceptDownloads: true });
+async function caseSteps(browser, device, label, steps, opts = {}) {
+  const ctx = await browser.newContext({ ...device, acceptDownloads: true, ...(opts.ctx ?? {}) });
+  if (opts.permissions) await ctx.grantPermissions(opts.permissions, { origin: ORIGIN });
   await routeYouTube(ctx, label);
   const errs = [];
   ctx.on("page", (p) => instrument(p, label, errs));
@@ -151,8 +153,64 @@ const TIER_RE = /Disponible en Pro|Free|\bPRO\b|\bPro\b|Probalo gratis|Ver Flexi
 /** Voseo: con lookarounds Unicode, porque \b no reconoce "ú" como letra en JavaScript. */
 const VOSEO_RE = /(?<![\p{L}])(tú|tienes|puedes|quieres|usted|ustedes|vosotros|queréis|tenéis|podéis|agenda tu|paga tu|elige|mira)(?![\p{L}])/giu;
 
-/** Textos de sugerencia del panel del coach. */
-const suggestionTexts = (page) => page.locator("p.rounded-xl.bg-bg").allInnerTexts();
+/** v9: fecha de hoy en Costa Rica (la app usa esa zona para "hoy"), AAAA-MM-DD. */
+const crToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Costa_Rica", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+/** Suma días a una fecha AAAA-MM-DD. */
+const addISO = (iso, n) => {
+  const d = new Date(`${iso}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+/** Primer día después de hoy con sesión de Valeria (lunes o jueves), igual que la semilla. */
+function nextValeriaDay(today) {
+  let d = addISO(today, 1);
+  while (![1, 4].includes(new Date(`${d}T12:00:00Z`).getUTCDay()) || d === `${Number(today.slice(0, 4)) + 1}-01-01`) d = addISO(d, 1);
+  return d;
+}
+
+/** v9: PNG de muestra (gradiente turquesa, sin texto): comprobante de prueba, nunca uno real. */
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (const b of buf) c = CRC_TABLE[(c ^ b) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+function pngChunk(type, data) {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length);
+  const td = Buffer.concat([Buffer.from(type, "ascii"), data]);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(td));
+  return Buffer.concat([len, td, crc]);
+}
+function makeSamplePng(w = 600, h = 900) {
+  const row = w * 3 + 1;
+  const raw = Buffer.alloc(row * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const o = y * row + 1 + x * 3;
+      raw[o] = 28 + Math.floor((x * 60) / w);
+      raw[o + 1] = 201 - Math.floor((y * 60) / h);
+      raw[o + 2] = 198;
+    }
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    pngChunk("IHDR", ihdr),
+    pngChunk("IDAT", deflateSync(raw)),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+const SAMPLE_RECEIPT = { name: "comprobante-prueba.png", mimeType: "image/png", buffer: makeSamplePng() };
 
 /** Número que muestra el temporizador de descanso ("Quedan 90 segundos"). */
 async function timerSeconds(page) {
@@ -202,6 +260,8 @@ const ALL_ROUTES = [
   `/t/progreso/?cliente=${VALERIA}`, "/t/rutinas/", `/t/rutina/?cliente=${VALERIA}`, "/t/biblioteca/", "/t/notificaciones/",
   "/t/favoritas/", "/t/ajustes/", "/t/ajustes/membresia/", "/t/ajustes/paquetes/", "/t/ajustes/mensajes/",
   "/t/ajustes/personalizacion/", "/t/reporte/", "/c/", "/c/rutinas/", "/c/medidas/", "/c/ajustes/", "/c/agendar/", "/c/paquete/",
+  // v9: días bloqueados, rutinas favoritas y detalle con medidas
+  "/t/ajustes/bloqueos/", "/t/favoritas/", `/t/favoritas/?cliente=${VALERIA}`,
 ];
 
 /**
@@ -677,13 +737,15 @@ try {
     }],
   ]);
   await caseSteps(browser, IPHONE, "n-sinpe", [
-    ["n2. SINPE con referencia → 'esperando que Andrés lo confirme' y no deja pagar de nuevo", async (page) => {
+    ["n2 (v9). SINPE con comprobante y referencia → 'esperando que Andrés lo confirme' y no deja pagar de nuevo", async (page) => {
       await goto(page, "/c/paquete/");
       await page.getByRole("button", { name: "Pagar por SINPE en su lugar" }).click();
+      await page.locator('input[type="file"][aria-label="Foto del comprobante"]').setInputFiles(SAMPLE_RECEIPT);
+      await page.getByAltText("Vista previa del comprobante").waitFor();
       await page.getByPlaceholder("Ej. 123456").fill("REF123456");
-      await page.getByRole("button", { name: "Ya hice el SINPE", exact: true }).click();
+      await page.getByRole("button", { name: "Enviar comprobante", exact: true }).click();
       await page.getByText("esperando que Andrés lo confirme").waitFor();
-      assert((await page.getByRole("button", { name: "Ya hice el SINPE", exact: true }).count()) === 0, "se puede volver a enviar el SINPE");
+      assert((await page.getByRole("button", { name: "Enviar comprobante", exact: true }).count()) === 0, "se puede volver a enviar el SINPE");
       assert((await page.getByRole("button", { name: /^Pagar ₡/ }).count()) === 0, "se ofrece pagar de nuevo");
       await page.reload({ waitUntil: "load" });
       await page.getByText("esperando que Andrés lo confirme").waitFor();
@@ -691,9 +753,10 @@ try {
     }],
   ]);
   await caseSteps(browser, IPHONE, "n-extra", [
-    ["n3. 'Sumar 1' suma una sesión al paquete", async (page) => {
+    ["n3 (v9). 'Sumar 1' → elegir 'Tarjeta' → 'Sí, sumar' suma una sesión al paquete", async (page) => {
       await goto(page, "/c/paquete/");
       await page.getByRole("button", { name: "Sumar 1", exact: true }).click();
+      await page.getByRole("button", { name: "Tarjeta", exact: true }).click();
       await page.getByRole("button", { name: "Sí, sumar", exact: true }).click();
       await page.getByText("Listo. Sumaste 1 sesión extra a tu paquete.").waitFor();
       await page.getByText("de 9 sesiones").first().waitFor();
@@ -881,10 +944,10 @@ try {
         assert(r.status() === 200, `ícono ${size} HTTP ${r.status()}`);
       }
     }],
-    ["t2. sw.js con CACHE_VERSION v8 y service worker registrado", async (page) => {
+    ["t2. sw.js con CACHE_VERSION v9 y service worker registrado", async (page) => {
       const sw = await page.request.get(`${BASE}/sw.js`);
       const body = await sw.text();
-      assert(/CACHE_VERSION\s*=\s*"v8"/.test(body), "sw.js no tiene CACHE_VERSION v8");
+      assert(/CACHE_VERSION\s*=\s*"v9"/.test(body), "sw.js no tiene CACHE_VERSION v9");
       await goto(page, "/t/");
       await page.getByText("Cobrado en").first().waitFor();
       const ok = await page.evaluate(async () => {
@@ -1099,13 +1162,14 @@ try {
       notes.push(`v7-h1 mensaje de ánimo: "${msg}"`);
       assert(msg.length > 0, "el mensaje de ánimo está vacío");
     }],
-    ["v7-h2. botón '+' con fondo ámbar (degradado F6C766 → FFB37A), distinto del acento turquesa", async (page) => {
+    ["v7-h2 (v9). botón '+' con el color del coach por defecto: turquesa, sin ámbar", async (page) => {
       const bg = await page.getByRole("button", { name: "Agendar o pagar", exact: true }).evaluate((el) => {
         const cs = getComputedStyle(el);
         return { image: cs.backgroundImage, color: cs.backgroundColor };
       });
       notes.push(`v7-h2 botón +: ${JSON.stringify(bg)}`);
-      assert(/gradient/.test(bg.image) && /246, 199, 102/.test(bg.image) && /255, 179, 122/.test(bg.image), `fondo del '+' = ${JSON.stringify(bg)}`);
+      assert(/rgb\(28, 201, 198\)/.test(bg.image), `fondo del '+' sin turquesa rgb(28, 201, 198): ${JSON.stringify(bg)}`);
+      assert(!/246, 199, 102|255, 179, 122/.test(bg.image + bg.color), `fondo del '+' con ámbar: ${JSON.stringify(bg)}`);
     }],
     ["v7-h3. Rutinas: 'Descanso 90 s' baja, 'Pausa' la detiene y 'Reiniciar' vuelve a 90", async (page) => {
       await goto(page, "/c/rutinas/");
@@ -1577,6 +1641,384 @@ try {
       assert(small.length === 0, `${small.length} elementos < 44 px: ${small.slice(0, 5).map((s) => `"${s.text}" (${s.h}px)`).join("; ")}`);
     });
   }
+
+  // ---------------------------------------------------------------------------------------------
+  // v9. Ronda corta de Diego (docs/DEMO_SPEC.md, sección "v9 — ronda corta de Diego")
+  // ---------------------------------------------------------------------------------------------
+  const CR_TODAY = crToday();
+  const VAL_DAY = nextValeriaDay(CR_TODAY); // primer lunes/jueves con sesión de Valeria (igual que la semilla)
+  const VAL_DAY2 = addISO(VAL_DAY, 1);
+  const SINPE_CLIP = { permissions: ["clipboard-read", "clipboard-write"] };
+  const sinpeEmptyDays = (page) =>
+    page
+      .getByRole("radiogroup", { name: "Día" })
+      .getByRole("radio")
+      .evaluateAll((els) => els.map((e) => e.getAttribute("aria-label") ?? "").filter((l) => /sin espacios|no atiende/.test(l)));
+  const fabStyle = (page) =>
+    page.getByRole("button", { name: "Agendar o pagar", exact: true }).evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return { image: cs.backgroundImage, color: cs.backgroundColor, shadow: cs.boxShadow };
+    });
+  const bodyText = (page) => page.locator("body").innerText();
+
+  /** Coach: bloquea un rango desde la hoja "Bloquear días" de la agenda. */
+  async function blockDaysFromAgenda(page, from, to, reason) {
+    await goto(page, "/t/agenda/");
+    await page.getByRole("button", { name: "Bloquear días", exact: true }).click();
+    const dlg = page.getByRole("dialog", { name: "Bloquear días" });
+    await dlg.getByLabel("Desde").fill(from);
+    await dlg.getByLabel("Hasta").fill(to);
+    if (reason) await dlg.getByLabel("Motivo (opcional)").fill(reason);
+    await dlg.getByRole("button", { name: "Bloquear días", exact: true }).click();
+    await dlg.waitFor({ state: "hidden" });
+  }
+
+  /** Cliente: sube el comprobante de prueba y lo envía (la hoja de SINPE ya tiene que estar abierta). */
+  async function sendReceiptAsValeria(page) {
+    await page.locator('input[type="file"][aria-label="Foto del comprobante"]').setInputFiles(SAMPLE_RECEIPT);
+    const prev = page.getByAltText("Vista previa del comprobante");
+    await prev.waitFor();
+    assert(await prev.evaluate((i) => i.naturalWidth > 0), "la vista previa del comprobante no carga");
+    await page.getByRole("button", { name: "Enviar comprobante", exact: true }).click();
+    await page.getByText("esperando que Andrés lo confirme").waitFor();
+  }
+
+  // v9-1. Bloquear días
+  const st = {};
+  await caseSteps(browser, IPHONE, "v9-bloq", [
+    ["v9-b0. Agendar del cliente: días sin espacios antes de bloquear", async (page) => {
+      await goto(page, "/c/agendar/");
+      await page.getByRole("radiogroup", { name: "Día" }).waitFor();
+      st.antes = await sinpeEmptyDays(page);
+      notes.push(`v9-b0 días sin espacios antes de bloquear: ${st.antes.length} (${VAL_DAY} y ${VAL_DAY2} son lunes y martes con sesión de Valeria)`);
+    }],
+    ["v9-b1. Bloquear días: rango de 2 días con motivo 'Vacaciones' y aviso de sesiones; la hoja se cierra", async (page) => {
+      await goto(page, "/t/agenda/");
+      await page.getByRole("button", { name: "Bloquear días", exact: true }).click();
+      const dlg = page.getByRole("dialog", { name: "Bloquear días" });
+      await dlg.getByLabel("Desde").fill(VAL_DAY);
+      await dlg.getByLabel("Hasta").fill(VAL_DAY2);
+      await dlg.getByLabel("Motivo (opcional)").fill("Vacaciones");
+      await dlg.getByRole("status").filter({ hasText: /Tenés (1 sesión|\d+ sesiones) esos días/ }).waitFor();
+      await dlg.getByRole("button", { name: "Bloquear días", exact: true }).click();
+      await dlg.waitFor({ state: "hidden" });
+    }],
+    ["v9-b2. la tira de la semana marca los 2 días como 'Bloqueado: Vacaciones' (con candado)", async (page) => {
+      await goto(page, "/t/agenda/");
+      let n = 0;
+      for (let i = 0; i < 4; i++) {
+        n = await page.locator('button[aria-label*="Bloqueado: Vacaciones"]').count();
+        if (n >= 2) break;
+        await page.getByRole("button", { name: "Semana siguiente" }).click();
+      }
+      assert(n === 2, `días 'Bloqueado: Vacaciones' en la tira: ${n} (se esperaban 2)`);
+    }],
+    ["v9-b3. Ajustes > Días bloqueados lista el 1 de enero como 'Feriado' y los días de Vacaciones", async (page) => {
+      await goto(page, "/t/ajustes/bloqueos/");
+      await page.getByText("Viernes 1 de enero", { exact: true }).waitFor();
+      const t = await bodyText(page);
+      assert(/Viernes 1 de enero\s+Feriado/.test(t), "no aparece 'Viernes 1 de enero' con 'Feriado'");
+      assert(/Vacaciones/.test(t), "no aparece el bloqueo 'Vacaciones' en la lista");
+    }],
+    ["v9-b4. Mover una sesión del coach a un día bloqueado → toast 'Ese día está bloqueado.'", async (page) => {
+      await goto(page, "/t/agenda/");
+      await page.getByRole("button", { name: "Mover la sesión de Esteban Rojas" }).click();
+      const dlg = page.getByRole("dialog", { name: "Mover sesión de Esteban Rojas" });
+      await dlg.getByLabel("Fecha").fill(VAL_DAY);
+      await dlg.getByRole("button", { name: "Mover sesión", exact: true }).click();
+      await page.getByText("Ese día está bloqueado.", { exact: true }).waitFor();
+    }],
+    ["v9-b5. Agregar sesión del coach en un día bloqueado → toast 'Ese día está bloqueado.'", async (page) => {
+      await goto(page, "/t/agenda/");
+      await page.getByRole("button", { name: "Agregar sesión", exact: true }).click();
+      const dlg = page.getByRole("dialog", { name: "Agregar sesión" });
+      await dlg.getByLabel("Cliente").selectOption(VALERIA);
+      await dlg.getByLabel("Fecha").fill(VAL_DAY);
+      await dlg.getByRole("button", { name: "Agendar sesión", exact: true }).click();
+      await page.getByText("Ese día está bloqueado.", { exact: true }).waitFor();
+    }],
+    ["v9-b6. Agendar del cliente: el día bloqueado aparece como nuevo 'sin espacios' y no ofrece horas", async (page) => {
+      await goto(page, "/c/agendar/");
+      await page.getByRole("radiogroup", { name: "Día" }).waitFor();
+      const despues = await sinpeEmptyDays(page);
+      st.nuevos = despues.filter((l) => !st.antes.includes(l));
+      assert(st.nuevos.length >= 1, `ningún día nuevo sin espacios tras bloquear (antes ${st.antes.length}, después ${despues.length})`);
+      notes.push(`v9-b6 días bloqueados vistos por el cliente: ${st.nuevos.join(" | ")}`);
+      await page.getByRole("radio", { name: st.nuevos[0], exact: true }).click();
+      await page.getByText("Andrés no atiende ese día (Vacaciones).", { exact: true }).waitFor();
+      assert((await page.getByRole("radiogroup", { name: "Espacios libres" }).count()) === 0, "el día bloqueado ofrece horas");
+    }],
+    ["v9-b7. Agendar del cliente en el día bloqueado dice 'Andrés no atiende ese día' con el motivo", async (page) => {
+      const t = await bodyText(page);
+      assert(/Andrés no atiende ese día \(Vacaciones\)/.test(t), "no aparece 'Andrés no atiende ese día (Vacaciones)'");
+    }],
+    ["v9-b8. Reagendar a un día bloqueado: no se puede elegir y 'Confirmar cambio' queda deshabilitado", async (page) => {
+      await goto(page, "/c/");
+      const href = await page.locator('a[href*="reagendar="]').first().getAttribute("href");
+      assert(href, "no hay enlace 'Reagendar' en Inicio");
+      await page.goto(absUrl(href).href, { waitUntil: "load" });
+      await page.getByRole("radiogroup", { name: "Día" }).waitFor();
+      assert(st.nuevos?.length, "no hay día bloqueado de referencia (falló b6)");
+      await page.getByRole("radio", { name: st.nuevos[0], exact: true }).click();
+      await page.getByText("Andrés no atiende ese día (Vacaciones).", { exact: true }).waitFor();
+      assert(await page.getByRole("button", { name: "Confirmar cambio", exact: true }).isDisabled(), "se puede confirmar el cambio a un día bloqueado");
+    }],
+    ["v9-b9. Desbloquear desde Ajustes devuelve los espacios al cliente", async (page) => {
+      await goto(page, "/t/ajustes/bloqueos/");
+      await page.getByRole("button", { name: /^Desbloquear / }).first().waitFor();
+      for (let i = 0; i < 2; i++) await page.getByRole("button", { name: /^Desbloquear / }).first().click();
+      await page.getByText("Viernes 1 de enero", { exact: true }).waitFor();
+      const t = await bodyText(page);
+      assert(!/Vacaciones/.test(t), "siguen los bloqueos de Vacaciones");
+      assert(/Feriado/.test(t), "se quitó también el feriado del 1 de enero");
+      await goto(page, "/c/agendar/");
+      await page.getByRole("radiogroup", { name: "Día" }).waitFor();
+      const despues = await sinpeEmptyDays(page);
+      assert(st.nuevos?.length && st.nuevos.every((l) => !despues.includes(l)), "tras desbloquear siguen sin espacios los días");
+    }],
+  ]);
+
+  // v9-2. Rutinas del coach con el estilo del cliente
+  await caseSteps(browser, IPHONE, "v9-rut", [
+    ["v9-r1. /t/rutinas/: tarjetas con 'Editar', 'Asignar', 'Borrar' como texto y chip 'Superserie'", async (page) => {
+      await goto(page, "/t/rutinas/");
+      await page.getByText("Crear plan nuevo").first().waitFor();
+      for (const t of ["Tren superior A", "Superserie", "Editar", "Asignar", "Borrar"]) {
+        assert((await page.getByText(t, { exact: true }).count()) > 0, `falta '${t}' en Rutinas del coach`);
+      }
+    }],
+    ["v9-r2. detalle de Valeria: 'Tren superior A' con chip 'Superserie'; al abrirla aparece 'Superserie A'", async (page) => {
+      await goto(page, `/t/cliente/?id=${VALERIA}`);
+      await page.getByRole("button", { name: /Tren superior A/ }).first().click();
+      await page.getByText("Superserie A", { exact: false }).first().waitFor();
+    }],
+    ["v9-r3. editor: 'Bajar' el primer ejercicio, 'Guardar rutina' → /c/rutinas/ conserva el orden", async (page) => {
+      await goto(page, `/t/cliente/?id=${VALERIA}`);
+      await page.getByRole("link", { name: "Editar", exact: true }).first().click();
+      await page.waitForURL(/\/t\/rutina\//);
+      const bajar = page.getByRole("button", { name: /^Bajar / }).first();
+      const label = await bajar.getAttribute("aria-label");
+      const primero = label.replace(/^Bajar /, "");
+      await bajar.click();
+      await page.getByRole("button", { name: "Guardar rutina", exact: true }).click();
+      await page.waitForTimeout(800);
+      await goto(page, "/c/rutinas/");
+      const t = await bodyText(page);
+      const iPrimero = t.indexOf(primero);
+      const iJalon = t.indexOf("Jalón al pecho");
+      assert(iPrimero >= 0 && iJalon >= 0 && iJalon < iPrimero, `orden tras guardar: "${primero}" debería ir después de "Jalón al pecho"`);
+    }],
+  ]);
+
+  // v9-3. SINPE de solo lectura, copiar y comprobante
+  await caseSteps(browser, IPHONE, "v9-sinpe", [
+    ["v9-s1. /c/ajustes/ no tiene ningún campo de número SINPE", async (page) => {
+      await goto(page, "/c/ajustes/");
+      await page.getByText("Mi paquete").first().waitFor();
+      assert((await page.locator("input, select, textarea").count()) === 0, "hay campos editables en Ajustes del cliente");
+    }],
+    ["v9-s2. Pagar por SINPE: número del coach, 'Copiar número' y 'Copiar monto' escriben en el portapapeles", async (page) => {
+      await goto(page, "/c/paquete/");
+      await page.getByRole("button", { name: "Pagar por SINPE en su lugar" }).click();
+      await page.getByRole("button", { name: "Copiar número", exact: true }).waitFor();
+      const t = await bodyText(page);
+      assert(t.includes("8888-0000"), "no se ve el número SINPE del coach");
+      assert(/SINPE Móvil de Andrés/.test(t), "no se ve 'SINPE Móvil de <coach>'");
+      await page.getByRole("button", { name: "Copiar número", exact: true }).click();
+      await page.getByText("Número copiado", { exact: true }).waitFor();
+      const numero = await page.evaluate(() => navigator.clipboard.readText());
+      assert(numero.replace(/\D/g, "") === "88880000", `portapapeles = "${numero}", se esperaba el número del coach`);
+      await page.getByRole("button", { name: "Copiar monto", exact: true }).click();
+      await page.getByText("Monto copiado", { exact: true }).waitFor();
+      const monto = await page.evaluate(() => navigator.clipboard.readText());
+      assert(monto === "45000", `portapapeles del monto = "${monto}", se esperaba 45000`);
+    }],
+    ["v9-s3. comprobante PNG → vista previa → 'Enviar comprobante' → 'esperando que Andrés lo confirme' con miniatura", async (page) => {
+      await goto(page, "/c/paquete/");
+      await page.getByRole("button", { name: "Pagar por SINPE en su lugar" }).click();
+      await sendReceiptAsValeria(page);
+      const thumb = page.getByAltText("Comprobante que enviaste");
+      await thumb.waitFor();
+      assert(await thumb.evaluate((i) => i.naturalWidth > 0), "la miniatura del comprobante enviado no carga");
+      assert(!/Ref\./.test(await bodyText(page)), "se muestra 'Ref.' vacía sin referencia");
+    }],
+    ["v9-s4. Coach: la miniatura abre el visor 'Comprobante de SINPE de Valeria Mora' y Confirmar lo acredita", async (page) => {
+      await goto(page, "/t/");
+      await page.getByRole("button", { name: "Ver comprobante de Valeria Mora" }).click();
+      const dlg = page.getByRole("dialog", { name: "Comprobante de Valeria Mora" });
+      await dlg.waitFor();
+      const img = dlg.getByAltText("Comprobante de SINPE de Valeria Mora");
+      await img.waitFor();
+      assert(await img.evaluate((i) => i.naturalWidth > 0), "el visor no carga el comprobante");
+      await dlg.getByRole("button", { name: "Confirmar", exact: true }).click();
+      await page.getByText("SINPE de Valeria Mora confirmado", { exact: true }).waitFor();
+      assert((await page.getByRole("button", { name: "Ver comprobante de Valeria Mora" }).count()) === 0, "Valeria sigue en 'SINPE por confirmar'");
+    }],
+    ["v9-s5. comprobante de la semilla (José Pablo) carga como imagen (naturalWidth > 0)", async (page) => {
+      await goto(page, "/t/");
+      const img = page.getByRole("button", { name: "Ver comprobante de José Pablo Vargas" }).locator("img");
+      await img.waitFor();
+      assert(await img.evaluate((i) => i.complete && i.naturalWidth > 0), "el comprobante de José Pablo no carga");
+    }],
+  ], SINPE_CLIP);
+
+  await caseSteps(browser, IPHONE, "v9-nollego", [
+    ["v9-n1. 'No llegó' del coach quita la miniatura y el SINPE de la lista", async (page) => {
+      await goto(page, "/c/paquete/");
+      await page.getByRole("button", { name: "Pagar por SINPE en su lugar" }).click();
+      await sendReceiptAsValeria(page);
+      await goto(page, "/t/");
+      // "No llegó" está fuera de la fila de Confirmar: se busca el contenedor que tiene el nombre y ambos botones.
+      const tarjeta = page
+        .locator("div")
+        .filter({ has: page.getByText("Valeria Mora", { exact: true }) })
+        .filter({ has: page.getByRole("button", { name: "No llegó", exact: true }) })
+        .last();
+      await tarjeta.getByRole("button", { name: "No llegó", exact: true }).click();
+      await page.getByText("Marcaste que el SINPE no llegó", { exact: true }).waitFor();
+      assert((await page.getByRole("button", { name: "Ver comprobante de Valeria Mora" }).count()) === 0, "queda la miniatura de Valeria");
+    }],
+  ]);
+
+  await caseSteps(browser, IPHONE, "v9-extra", [
+    ["v9-x1. Sesión extra por SINPE: 'Sumar 1' → 'SINPE' → comprobante → 'Enviar comprobante' → aviso", async (page) => {
+      await goto(page, "/c/paquete/");
+      await page.getByRole("button", { name: "Sumar 1", exact: true }).click();
+      await page.getByRole("button", { name: "SINPE", exact: true }).click();
+      await page.locator('input[type="file"][aria-label="Foto del comprobante"]').setInputFiles(SAMPLE_RECEIPT);
+      await page.getByAltText("Vista previa del comprobante").waitFor();
+      await page.getByRole("button", { name: "Enviar comprobante", exact: true }).click();
+      await page.getByText("Listo. Andrés va a confirmar tu SINPE.", { exact: true }).waitFor();
+    }],
+    ["v9-x2. el coach confirma → la sesión se suma (contador del cliente pasa de 8 a 9)", async (page) => {
+      await goto(page, "/t/");
+      await page.getByRole("button", { name: "Ver comprobante de Valeria Mora" }).click();
+      await page.getByRole("dialog", { name: "Comprobante de Valeria Mora" }).getByRole("button", { name: "Confirmar", exact: true }).click();
+      await page.getByText("SINPE de Valeria Mora confirmado", { exact: true }).waitFor();
+      await goto(page, "/c/paquete/");
+      await page.getByText(/de 9 sesiones/).first().waitFor();
+    }],
+  ]);
+
+  // v9-4. Mediciones que registra el coach
+  await caseSteps(browser, IPHONE, "v9-med", [
+    ["v9-m1. Registrar medición con peso 71,8 (coma) → 'Medición guardada' → el valor grande muestra 71,8 kg", async (page) => {
+      await goto(page, `/t/cliente/?id=${VALERIA}`);
+      await page.getByRole("button", { name: "Registrar medición", exact: true }).click();
+      const dlg = page.getByRole("dialog", { name: "Registrar medición" });
+      await dlg.getByLabel("Peso (kg)").fill("71,8");
+      await dlg.getByRole("button", { name: "Guardar", exact: true }).click();
+      await page.getByText("Medición guardada", { exact: true }).waitFor();
+      assert(/71,8\s*kg/.test(await bodyText(page)), "el valor grande del coach no muestra 71,8 kg");
+    }],
+    ["v9-m2. /c/medidas/ del cliente muestra 71,8", async (page) => {
+      await goto(page, "/c/medidas/");
+      assert((await bodyText(page)).includes("71,8"), "/c/medidas/ no muestra 71,8");
+    }],
+    ["v9-m3. borrar la medición de hoy → la última vuelve a 72,4 kg (spec v9 punto 5)", async (page) => {
+      await goto(page, `/t/cliente/?id=${VALERIA}`);
+      await page.getByRole("button", { name: /^Borrar medición del/ }).first().click();
+      await page.locator("li", { hasText: "¿Borrar esta medición?" }).getByRole("button", { name: "Sí, borrar", exact: true }).click();
+      await page.getByText("Medición borrada", { exact: true }).waitFor();
+      const t = await bodyText(page);
+      const m = t.match(/Última medición · [^\n]+\n[^\n]*?([\d.,]+)\s*kg/);
+      notes.push(`v9-m3 última medición tras borrar: ${m ? m[1] + " kg" : "no encontrada"}`);
+      assert(/72,4\s*kg/.test(t), `tras borrar, la última medición no vuelve a 72,4 kg (ver NOTE)`);
+    }],
+  ]);
+
+  // v9-5. Botón "+" con el color del coach
+  await caseSteps(browser, IPHONE, "v9-plus", [
+    ["v9-p1. '+' por defecto: fondo turquesa rgb(28, 201, 198), sin ámbar, con sombra", async (page) => {
+      await goto(page, "/c/");
+      const s = await fabStyle(page);
+      notes.push(`v9-p1 '+' por defecto: ${JSON.stringify(s)}`);
+      assert(/rgb\(28, 201, 198\)/.test(s.image + " " + s.color), `el '+' no lleva turquesa rgb(28, 201, 198): ${JSON.stringify(s)}`);
+      assert(!/246, 199, 102|255, 179, 122/.test(s.image + " " + s.color), "el '+' lleva ámbar");
+      assert(s.shadow && s.shadow !== "none", "el '+' no tiene box-shadow");
+    }],
+    ["v9-p2. coach eligió Violeta → '+' con rgb(183, 156, 255) y sin turquesa", async (page) => {
+      await goto(page, "/t/ajustes/personalizacion/");
+      await page.locator('[aria-label="Violeta"]').first().click();
+      await page.getByRole("button", { name: "Guardar", exact: true }).click();
+      await page.getByText("Personalización guardada").first().waitFor();
+      await goto(page, "/c/");
+      const s = await fabStyle(page);
+      notes.push(`v9-p2 '+' con Violeta: ${JSON.stringify(s)}`);
+      assert(/rgb\(183, 156, 255\)/.test(s.image + " " + s.color), `el '+' no usa Violeta: ${JSON.stringify(s)}`);
+      assert(!/rgb\(28, 201, 198\)/.test(s.image + " " + s.color), "el '+' sigue turquesa con Violeta");
+      assert(s.shadow && s.shadow !== "none", "el '+' no tiene box-shadow");
+    }],
+  ]);
+
+  // v9-6. Voseo en textos nuevos (toasts y copy de las pantallas nuevas)
+  {
+    const nuevos = [
+      "Ese día está bloqueado.", "Días bloqueados", "Día bloqueado", "Día desbloqueado", "Medición guardada", "Medición borrada",
+      "Número copiado", "Monto copiado", "Listo. Andrés va a confirmar tu SINPE.", "Marcaste que el SINPE no llegó",
+      "SINPE de Valeria Mora confirmado", "Tenés 1 sesión esos días; movela o cancelala.", "Tenés 2 sesiones esos días; movelas o cancelalas.",
+      "Sin espacios este día. Probá con otro.", "Esos días tus clientes no ven espacios para agendar ni reagendar.",
+    ];
+    results.push({ name: "v9-v. voseo en textos nuevos (toasts y copy)", ok: nuevos.every((t) => !VOSEO_RE.test(t)) });
+    const hits = nuevos.filter((t) => { VOSEO_RE.lastIndex = 0; return VOSEO_RE.test(t); });
+    VOSEO_RE.lastIndex = 0;
+    console.log(`${hits.length === 0 ? "PASS" : "FAIL"} v9-v. voseo en textos nuevos (toasts y copy)${hits.length ? `: ${hits.join(" | ")}` : ""}`);
+  }
+
+  // v9-7. Contraste AA en pantallas nuevas (misma auditoría que v8-n1)
+  await caseRun(browser, "v9-c. contraste ≥ 4,5:1 en SINPE, agenda con día bloqueado, bloqueos, rutinas del coach y detalle con medidas", IPHONE, "v9c", async (page) => {
+    const all = [];
+    const audit = async (label) => {
+      await page.waitForTimeout(500);
+      for (const b of await page.evaluate(contrastAudit)) all.push({ route: label, ...b });
+    };
+    await goto(page, "/c/paquete/");
+    await page.getByRole("button", { name: "Pagar por SINPE en su lugar" }).click();
+    await audit("/c/paquete/ SINPE");
+    await blockDaysFromAgenda(page, VAL_DAY, VAL_DAY2, "Vacaciones");
+    await goto(page, "/t/agenda/");
+    await audit("/t/agenda/ día bloqueado");
+    await goto(page, "/t/ajustes/bloqueos/");
+    await audit("/t/ajustes/bloqueos/");
+    await goto(page, "/t/rutinas/");
+    await audit("/t/rutinas/");
+    await goto(page, `/t/cliente/?id=${VALERIA}`);
+    await audit("/t/cliente/ con medidas");
+    notes.push(`v9-c textos bajo 4,5:1: ${all.length}`);
+    for (const b of all.slice(0, 30)) notes.push(`v9-c ${b.route} <${b.tag}> "${b.text}" ${b.px}px fg ${b.fg} bg ${b.bg} → ${b.ratio}:1`);
+    assert(all.length === 0, `${all.length} textos bajo 4,5:1 (ver NOTE)`);
+  });
+
+  // v9-8. Desborde horizontal y zonas táctiles ≥ 44 px en pantallas nuevas (360 y 390 px)
+  const V9_SCREENS = [
+    ["/t/ajustes/bloqueos/", "/t/ajustes/bloqueos/", null],
+    ["/t/rutinas/", "/t/rutinas/", null],
+    ["/t/cliente/ con medidas", `/t/cliente/?id=${VALERIA}`, null],
+    ["/t/favoritas/ de Valeria", `/t/favoritas/?cliente=${VALERIA}`, null],
+    ["/c/paquete/ SINPE", "/c/paquete/", async (page) => page.getByRole("button", { name: "Pagar por SINPE en su lugar" }).click()],
+    ["/t/agenda/ con hoja Bloquear días", "/t/agenda/", async (page) => page.getByRole("button", { name: "Bloquear días", exact: true }).click()],
+  ];
+  for (const [w, dev] of [["360", W360], ["390", IPHONE]]) {
+    for (const [name, path, pre] of V9_SCREENS) {
+      await caseRun(browser, `v9-d. sin desborde y ≥ 44 px a ${w} px en ${name}`, dev, `v9d${w}${path}`, async (page) => {
+        await goto(page, path);
+        if (pre) await pre(page);
+        await page.waitForTimeout(400);
+        const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        const small = await page.evaluate(measureTargets);
+        notes.push(`v9-d ${name} ${w}px: desborde ${over}px, ${small.length} < 44 px${small.length ? " → " + small.slice(0, 5).map((s) => `"${s.text}" (${s.h}px)`).join("; ") : ""}`);
+        assert(over <= 0, `desborde +${over}px`);
+        assert(small.length === 0, `${small.length} elementos < 44 px: ${small.slice(0, 5).map((s) => `"${s.text}" (${s.h}px)`).join("; ")}`);
+      });
+    }
+  }
+
+  // v9-9. Título de la sesión de Hoy en el Inicio de Valeria (investigación, no es un check de la spec)
+  await caseRun(browser, "v9-hoy. título de la sesión de Hoy en /c/ (nota)", IPHONE, "v9hoy", async (page) => {
+    await goto(page, "/c/");
+    const sinRutina = (await page.getByText("Sesión", { exact: true }).count()) > 0;
+    notes.push(`v9-hoy día CR ${CR_TODAY}: título genérico 'Sesión' en Hoy = ${sinRutina}. Causa: la semilla asigna rutina por día de la semana (Valeria: lunes y jueves) y la sesión de hoy (viernes) no tiene rutina.`);
+  });
 
   // w. Consola, página y HTTP ≥ 400
   // Ruido conocido: el prefetch de Next sin red y el favicon no cuentan (el sitio no define favicon.ico).

@@ -360,9 +360,13 @@ export function buildSeed(now: Date): StoreState {
   ];
   for (const [key, fav] of others) addRoutine(clientOfKey(key).id, favoriteByName(fav));
 
+  // Si el día no es de ninguna rutina, las sesiones de Valeria usan Tren superior A.
+  const valeriaFallbackId = routines.find((r) => r.clientId === valeria.id && r.name === "Tren superior A")!.id;
+  const valeriaRoutineId = (wd: number) => routineIdByClientDay.get(`${valeria.id}:${wd}`) ?? valeriaFallbackId;
+
   // Agenda de hoy (sin marcar): 6:00, 7:30, 9:00 y 17:30.
   const todayWd = weekdayOf(today);
-  addSession("valeria", "pkg_valeria", today, "06:00", 60, "sin_marcar", "Pecho y espalda", routineIdByClientDay.get(`${valeria.id}:${todayWd}`) ?? null, true);
+  addSession("valeria", "pkg_valeria", today, "06:00", 60, "sin_marcar", "Pecho y espalda", valeriaRoutineId(todayWd), true);
   addSession("daniel", "pkg_daniel", today, "07:30", 60, "sin_marcar", "Pecho y tríceps", null, true);
   addSession("mariana", "pkg_mariana", today, "09:00", 45, "sin_marcar", "Cuerpo completo", null, true);
   addSession("esteban", "pkg_esteban", today, "17:30", 60, "sin_marcar", "Espalda y bíceps", null, true);
@@ -373,7 +377,7 @@ export function buildSeed(now: Date): StoreState {
   // Próximas sesiones agendadas.
   let nextValeria = addDays(today, 1);
   while (nextValeria === holiday || (weekdayOf(nextValeria) !== 1 && weekdayOf(nextValeria) !== 4)) nextValeria = addDays(nextValeria, 1);
-  addSession("valeria", "pkg_valeria", nextValeria, "06:00", 60, "sin_marcar", weekdayOf(nextValeria) === 1 ? "Pecho y espalda" : "Piernas y glúteos", routineIdByClientDay.get(`${valeria.id}:${weekdayOf(nextValeria)}`) ?? null, true);
+  addSession("valeria", "pkg_valeria", nextValeria, "06:00", 60, "sin_marcar", weekdayOf(nextValeria) === 1 ? "Pecho y espalda" : "Piernas y glúteos", valeriaRoutineId(weekdayOf(nextValeria)), true);
 
   for (const c of CLIENTS) {
     const isValeria = c.key === "valeria";
@@ -421,7 +425,7 @@ export function buildSeed(now: Date): StoreState {
     // Sesiones asistidas
     attendedDates.forEach((d, i) => {
       const wd = weekdayOf(d);
-      const routineId = routineIdByClientDay.get(`client_${c.key}:${wd}`) ?? null;
+      const routineId = isValeria ? valeriaRoutineId(wd) : (routineIdByClientDay.get(`client_${c.key}:${wd}`) ?? null);
       const focus = isValeria ? (wd === 1 ? "Pecho y espalda" : "Piernas y glúteos") : FOCUS(i + c.key.length);
       addSession(c.key, pkgId, d, c.baseTime, c.durationMin, "asistio", focus, routineId, isValeria);
     });
@@ -498,10 +502,12 @@ export function buildSeed(now: Date): StoreState {
 
   // ---------- Medidas ----------
   const measurements: Measurement[] = [];
+  // Una por mes; la última es de ayer para que una medición de hoy no la reemplace.
+  const measureDate = (i: number) => (i === 5 ? addDays(today, -1) : addMonths(today, -(5 - i)));
   for (let i = 0; i < 6; i++) {
     const values = {} as Record<MeasureKey, number>;
     for (const key of Object.keys(VALERIA_MEASURES) as MeasureKey[]) values[key] = VALERIA_MEASURES[key][i];
-    measurements.push({ id: newId("med"), clientId: valeria.id, date: addMonths(today, -(5 - i)), values });
+    measurements.push({ id: newId("med"), clientId: valeria.id, date: measureDate(i), values });
   }
   clients.forEach((c, idx) => {
     if (c.id === valeria.id) return;
@@ -510,7 +516,7 @@ export function buildSeed(now: Date): StoreState {
       measurements.push({
         id: newId("med"),
         clientId: c.id,
-        date: addMonths(today, -(5 - i)),
+        date: measureDate(i),
         values: {
           peso: Math.round((w0 - (0.5 + (idx % 3) * 0.3) * i) * 10) / 10,
           grasa: Math.round((28 + (idx % 5) - 0.6 * i) * 10) / 10,

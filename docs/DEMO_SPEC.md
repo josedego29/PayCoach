@@ -592,7 +592,7 @@ viene para poder reagendar.
    Feriado" con "Desbloquear". Si hay sesiones agendadas en esos días, la hoja avisa "Tenés 2
    sesiones esos días; movelas o cancelalas" con enlace a cada una (no se cancelan solas).
    Clientes: esos días no ofrecen espacios en Agendar ni Reagendar (el día aparece atenuado con
-   "Sin espacios: Andrés no atiende"). Lista de días bloqueados próximos también en Ajustes >
+   "Andrés no atiende ese día (motivo)" y en la tira "No atiende"). Lista de días bloqueados próximos también en Ajustes >
    "Días bloqueados". Semilla: 1 de enero bloqueado como "Feriado".
 2. **Rutinas del coach como las del cliente**: `/t/rutinas/`, favoritas y detalle de rutinas del
    cliente usan el mismo lenguaje visual que `/c/rutinas/` (tarjetas numeradas, chips de tipo de
@@ -606,7 +606,7 @@ viene para poder reagendar.
 4. **Comprobante de SINPE**: después de hacer el SINPE, el cliente **sube la foto del
    comprobante** (input file image/*, con cámara en el teléfono) → vista previa → "Enviar
    comprobante". La referencia pasa a opcional. Se reduce en el navegador a ≤ 1280 px y
-   ≤ 400 KB. Sirve para paquetes y para la sesión extra. El coach ve una miniatura en "SINPE por
+   ≤ 300 KB. Sirve para paquetes y para la sesión extra. El coach ve una miniatura en "SINPE por
    confirmar" (Panel y cliente); al tocarla se abre a pantalla completa para comparar antes de
    Confirmar / No llegó. Semilla: un SINPE pendiente con comprobante de ejemplo generado (imagen
    de muestra hecha en SVG/canvas que diga "Comprobante de ejemplo", nunca un comprobante real).

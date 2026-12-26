@@ -2098,3 +2098,14 @@ export function deleteMeasurement(trainerId: string, measurementId: string): voi
   s.measurements = s.measurements.filter((m) => m.id !== measurementId);
   commit();
 }
+
+/** Días bloqueados del coach del cliente, desde `from` (incluido) y por `days` días (1–90), sin ids. */
+export function listBlockedDaysForClient(accessToken: string, from: ISODate, days: number): { date: ISODate; reason: string | null }[] {
+  const client = requireClientByToken(accessToken);
+  if (!isValidDate(from)) fail("La fecha no es válida.");
+  if (!Number.isInteger(days) || days < 1 || days > 90) fail("Los días a mostrar deben ser de 1 a 90.");
+  const to = addDays(from, days - 1);
+  return listBlockedDays(client.trainerId, from)
+    .filter((b) => b.date <= to)
+    .map(({ date, reason }) => ({ date, reason }));
+}

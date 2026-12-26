@@ -7,6 +7,7 @@ import {
   bookSession,
   getClientHome,
   getRescheduleAllowance,
+  listBlockedDaysForClient,
   listFreeSlots,
   rescheduleMySession,
   today as serviceToday,
@@ -15,7 +16,7 @@ import { BackHeader } from "@/components/BackHeader";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { Skeleton } from "@/components/useDemo";
-import { IconCalendar, IconCheck } from "@/components/icons";
+import { IconCalendar, IconCheck, IconLock } from "@/components/icons";
 import { errorMessage } from "@/components/run-action";
 import { showToast } from "@/components/toast";
 import { ClientGate, InvalidLink } from "../_components/gate";
@@ -154,6 +155,8 @@ function Picker({
   const [busy, setBusy] = useState(false);
 
   const day = pickedDay ?? days.find((d) => slots.some((s) => s.date === d)) ?? days[0];
+  const blockedDays = listBlockedDaysForClient(token, days[0], days.length);
+  const blockedDay = blockedDays.find((b) => b.date === day);
   const daySlots = slots.filter((s) => s.date === day);
   const slot = daySlots.find((s) => s.start === pickedStart) ?? null;
 
@@ -201,14 +204,15 @@ function Picker({
       <div role="radiogroup" aria-label="Día" className="mt-5 grid grid-cols-7 gap-1.5">
         {days.map((d) => {
           const on = d === day;
-          const empty = !slots.some((s) => s.date === d);
+          const blocked = blockedDays.some((b) => b.date === d);
+          const empty = blocked || !slots.some((s) => s.date === d);
           return (
             <button
               key={d}
               type="button"
               role="radio"
               aria-checked={on}
-              aria-label={empty ? `${fullDay(d)}, sin espacios` : fullDay(d)}
+              aria-label={blocked ? `${fullDay(d)}, no atiende` : empty ? `${fullDay(d)}, sin espacios` : fullDay(d)}
               onClick={() => {
                 setPickedDay(d);
                 setPickedStart(null);
@@ -219,15 +223,16 @@ function Picker({
                   : on
                     ? "border-accent bg-accent text-on-accent"
                     : "border-line2 text-ink"
-              }`}
+              } ${blocked ? "opacity-60" : ""}`}
             >
               <span className="text-xs font-bold">{weekdayAbbrOf(d)}</span>
               <span className="font-display text-xl font-semibold leading-6">{dayNumber(d)}</span>
+              {blocked && <IconLock className="h-3 w-3" />}
               {empty && (
                 <span aria-hidden="true" className="text-center text-[9px] leading-[10px]">
-                  Sin
+                  {blocked ? "No" : "Sin"}
                   <br />
-                  espacios
+                  {blocked ? "atiende" : "espacios"}
                 </span>
               )}
             </button>
@@ -236,7 +241,11 @@ function Picker({
       </div>
 
       <h2 className="mb-3 mt-6 font-display text-lg font-semibold">Espacios libres · {shortDay(day)}</h2>
-      {daySlots.length === 0 ? (
+      {blockedDay ? (
+        <p className="rounded-2xl border border-line p-4 text-sm text-muted">
+          {coachFirst} no atiende ese día{blockedDay.reason ? ` (${blockedDay.reason})` : ""}.
+        </p>
+      ) : daySlots.length === 0 ? (
         <p className="rounded-2xl border border-line p-4 text-sm text-muted">Sin espacios este día. Probá con otro.</p>
       ) : (
         <div role="radiogroup" aria-label="Espacios libres" className="grid grid-cols-3 gap-2.5">

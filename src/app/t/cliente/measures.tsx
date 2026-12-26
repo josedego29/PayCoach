@@ -120,7 +120,7 @@ export function ClientMeasures({ trainerId, clientId }: { trainerId: string; cli
           </ul>
         </Card>
       )}
-      {adding && <MeasureSheet trainerId={trainerId} clientId={clientId} last={last} onClose={() => setAdding(false)} />}
+      {adding && <MeasureSheet trainerId={trainerId} clientId={clientId} last={last} takenDates={measurements.map((m) => m.date)} onClose={() => setAdding(false)} />}
     </>
   );
 }
@@ -129,11 +129,13 @@ function MeasureSheet({
   trainerId,
   clientId,
   last,
+  takenDates,
   onClose,
 }: {
   trainerId: string;
   clientId: string;
   last: Measurement | undefined;
+  takenDates: string[];
   onClose: () => void;
 }) {
   const [date, setDate] = useState(today());
@@ -143,12 +145,13 @@ function MeasureSheet({
     musculo: last ? decimalEs(last.values.musculo) : "",
   }));
   const hintId = useId();
+  const replaces = takenDates.includes(date);
 
   function submit(e: FormEvent) {
     e.preventDefault();
     const parse = (v: string) => (v.trim() ? Number(v.trim().replace(",", ".")) : Number.NaN);
     const numbers = { peso: parse(values.peso), grasa: parse(values.grasa), musculo: parse(values.musculo) };
-    if (tryAction(() => addMeasurement(trainerId, clientId, date, numbers), "Medición guardada")) onClose();
+    if (tryAction(() => addMeasurement(trainerId, clientId, date, numbers), replaces ? "Medición actualizada" : "Medición guardada")) onClose();
   }
 
   return (
@@ -160,6 +163,11 @@ function MeasureSheet({
         <Field label="Fecha">
           {(id) => <input id={id} type="date" required max={today()} value={date} onChange={(e) => setDate(e.target.value)} className={inputClass} />}
         </Field>
+        {replaces && (
+          <p role="status" className="text-sm font-semibold">
+            Ya hay una medición ese día; se va a reemplazar.
+          </p>
+        )}
         <div className="grid grid-cols-3 gap-2.5">
           {MEASURES.map((m) => (
             <Field key={m.key} label={m.field}>

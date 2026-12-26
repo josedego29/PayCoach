@@ -51,6 +51,25 @@ describe("días bloqueados", () => {
     expect(() => svc.unblockDay(FAKE, created[1].id)).toThrow();
   });
 
+  it("el cliente ve los días bloqueados de su coach, sin ids", () => {
+    const token = tokenOf("Valeria");
+    expect(svc.listBlockedDaysForClient(token, svc.today(), 14)).toEqual([{ date: "2027-01-01", reason: "Feriado" }]);
+    expect(svc.listBlockedDaysForClient(token, svc.today(), 11)).toEqual([]);
+    expect(() => svc.listBlockedDaysForClient("falso", svc.today(), 7)).toThrow(/enlace/);
+    expect(() => svc.listBlockedDaysForClient(token, "ayer", 7)).toThrow(/fecha/);
+    for (const days of [0, 91, 1.5]) expect(() => svc.listBlockedDaysForClient(token, svc.today(), days)).toThrow(/1 a 90/);
+  });
+
+  it("la semilla: última medición ayer y la sesión de hoy de Valeria tiene rutina", () => {
+    for (let day = 21; day <= 27; day++) {
+      const state = buildSeed(new Date(`2026-12-${day}T18:00:00Z`));
+      const ses = state.sessions.filter((s) => s.clientId === "client_valeria");
+      expect(ses.every((s) => s.routineId)).toBe(true);
+      const last = state.measurements.filter((m) => m.clientId === "client_valeria").map((m) => m.date).sort().at(-1);
+      expect(last).toBe(`2026-12-${day - 1}`);
+    }
+  });
+
   it("hoy se puede; rango máximo de 60 días y motivo de 40 caracteres", () => {
     expect(svc.blockDays(T, svc.today(), svc.today(), "")[0].reason).toBeNull();
     expect(svc.blockDays(T, "2027-02-01", "2027-04-01", "x".repeat(40))).toHaveLength(60);
