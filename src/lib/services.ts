@@ -61,6 +61,7 @@ import {
   type ExerciseProgress,
   type BlockedDay,
   type RecurringSlot,
+  type Weekday,
 } from "@/lib/domain/types";
 import {
   AGENDA_FIRST_START,
